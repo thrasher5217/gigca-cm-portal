@@ -141,4 +141,26 @@ async function sync({ readState, mergeState, log = console.log } = {}) {
   })().finally(() => { running = null; });
   return running;
 }
-module.exports = { sync, previewRemoval, removeCreator, enabled: () => !!KEY() };
+// Relay formats for each campaign (GET /programs/{id}/relay-formats): status, setup issues, delivery counts and each clip's brief.
+async function relayFormats(programs) {
+  const out = { fetchedAt: new Date().toISOString(), campaigns: {} };
+  for (const { cid, name, programId } of programs) {
+    if (!programId) { out.campaigns[cid] = { name, error: 'no LaunchPoint program id yet' }; continue; }
+    try {
+      const list = await all(`/programs/${encodeURIComponent(programId)}/relay-formats`, {}, 100);
+      out.campaigns[cid] = { name, formats: list.map(f => {
+        const ae = f.layout && f.layout.autoEdit, inc = f.included || {};
+        return { id: f.id, name: f.name || '(untitled format)', status: f.status, shownInApp: !!f.shownInApp, setupComplete: f.setupComplete, setupIssues: f.setupIssues || [],
+          delivered: f.deliveredPackageCount || 0, verified: f.verifiedPostCount || 0, editedAt: f.lastEditedAt ? new Date(f.lastEditedAt).toISOString() : null,
+          editedBy: f.lastEditedBy ? f.lastEditedBy.name || (f.lastEditedBy.type === 'api_key' ? 'API key' : f.lastEditedBy.type === 'system' ? 'System' : null) : null,
+          mode: f.layout ? f.layout.editingMode || null : null, canvas: ae && ae.canvas ? `${ae.canvas.width}×${ae.canvas.height}` : null,
+          blocks: ae ? (ae.blocks || []).length : 0, layers: ae ? (ae.layers || []).length : 0, captions: ae ? !!ae.captions : null,
+          clips: (inc.clips || []).map(c => ({ n: c.position, input: c.inputKind, capture: c.captureMethod, bg: c.backgroundMode || null,
+            script: String(c.script || '').slice(0, 1500), directions: String(c.directions || '').slice(0, 1500), introScript: String(c.introScript || '').slice(0, 800), introDirections: String(c.introDirections || '').slice(0, 800),
+            minAssets: c.minAssetCount || 1, workflows: c.workflowCount || 0, demoSteps: c.demoStepCount || 0 })),
+          examples: (inc.exampleVideoUrls || []).slice(0, 6) }; }) };
+    } catch (e) { out.campaigns[cid] = { name, error: /404/.test(String(e.message)) ? 'LaunchPoint has not turned on Relay formats in the API for this campaign yet' : String(e.message || e).slice(0, 200) }; }
+  }
+  return out;
+}
+module.exports = { sync, previewRemoval, removeCreator, relayFormats, enabled: () => !!KEY() };

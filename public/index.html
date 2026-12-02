@@ -350,10 +350,11 @@ const ICON={
   people:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/>',
   chat:'<path d="M4 5h16v11H8l-4 4z"/>',
   doc:'<path d="M6 3h9l5 5v13H6z"/><path d="M14 3v6h6"/>',
+  film:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/>',
   sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   gear:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'};
 const svg=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICON[k]}</svg>`;
-const VIEWS=[['today','Today','today'],['capcut','CapCut','camp'],['artlist','Artlist','camp'],['creatify','Creatify','camp'],['melius','Melius','camp'],['yri','YRI','camp'],['calendar','Calendar','today'],['coaches','Coaches server','chat'],['creators','Creators & flags','people'],['slack','Slack & DMs','chat'],['audits','Weekly audits','doc'],['brief','Daily brief','sun'],['settings','Settings','gear']];
+const VIEWS=[['today','Today','today'],['capcut','CapCut','camp'],['artlist','Artlist','camp'],['creatify','Creatify','camp'],['melius','Melius','camp'],['yri','YRI','camp'],['calendar','Calendar','today'],['formats','Relay formats','film'],['coaches','Coaches server','chat'],['creators','Creators & flags','people'],['slack','Slack & DMs','chat'],['audits','Weekly audits','doc'],['brief','Daily brief','sun'],['settings','Settings','gear']];
 // CapCut Discord channels used in the welcome message (<#id> renders as a channel link in Discord).
 const CH={startHere:'1569757043642867835',tyAnn:'1570964214728630322'};
 const CHNAME={[CH.startHere]:'🏁-start-here',[CH.tyAnn]:'team-ty-announcements'};
@@ -843,7 +844,7 @@ function render(){
     (ls.part?`<span class="pillinfo" title="Only part of the data was refreshed">Recheck · ${esc(describeScope(ls.part.runScope||ls.part.scope))} <b>${ago(ls.part.finishedAt)}</b></span>`:'');
   const probs=statusLines().filter(l=>l.k!=='on');
   $('#banner').innerHTML=(probs.length?`<div class="mstatus ${probs.some(l=>l.k==='bad')?'':probs.some(l=>l.k==='off')?'warn':'info'}">${probs.map(stLine).join('')}</div>`:'')+(offline?'<div class="sample"><b>Can\'t reach the portal server right now</b> (it may be restarting). Showing the last data loaded; retrying every few seconds.</div>':S.sample?'<div class="sample"><b>Sample data.</b> Names and numbers are made up to show the layout.</div>':'');
-  $('#view').innerHTML=CAMPS.includes(v)?vCampaign(v,sub):({today:vToday,calendar:vCalendar,coaches:vCoaches,creators:vCreators,slack:vSlack,audits:vAudits,brief:vBrief,settings:vSettings}[v]||vToday)();
+  $('#view').innerHTML=CAMPS.includes(v)?vCampaign(v,sub):({today:vToday,calendar:vCalendar,formats:vFormats,coaches:vCoaches,creators:vCreators,slack:vSlack,audits:vAudits,brief:vBrief,settings:vSettings}[v]||vToday)();
   if($('#menu').classList.contains('on'))renderMenu();
   renderProgress();renderJob();if(!$('#chatpanel'))renderChat();
 }
@@ -1374,6 +1375,38 @@ async function weeklySend(){
   if(!confirm(`Send the weekly reminder to ${list.map(a=>a.channel).join(', ')}?`))return;
   if(await act(list)){toast(live?`${plural(list.length,'reminder')} queued · the Mac Mini posts them as you`:'Queued (preview)');render()}
 }
+/* ---------- Relay formats (LaunchPoint API) ---------- */
+const ISSUE={no_clips:'No clips',no_reference_video:'No reference video',no_package_limit:'No package limit',auto_edit_without_recipe:'Auto edit has no recipe',workflow_clip_without_workflow:'Workflow clip has no workflow',workflow_clip_names_removed_workflow:'Clip uses a removed workflow',workflow_clip_names_unfinished_workflow:'Clip uses an unfinished workflow',unlinked:'Not linked to a brief'};
+const CAPTURE={record:'Record in app',upload:'Upload',workflow_demo:'Workflow demo'};
+let FMC='all',FMF='active',FMOPEN={},FMQ='';
+const fmStatus=f=>f.status==='archived'?'archived':(f.setupIssues||[]).length||f.setupComplete===false?'issues':!f.shownInApp?'hidden':'live';
+const FMTAG={live:['Live in app','grn'],hidden:['Hidden','amb'],issues:['Needs setup','red'],archived:['Archived','']};
+function vFormats(){
+  const F=S.formats, camps=oversee().filter(o=>o.active).map(o=>o.id);
+  let h=`<div class="bar"><span class="hint">${F?'From the LaunchPoint API · updated '+ago(F.fetchedAt)+' · refreshes every hour':'Not loaded yet'}</span><span class="sp"></span><button class="sm" data-fmrefresh="1">↻ Refresh formats</button></div>`;
+  if(!F)return h+`<div class="empty">${live?'Relay formats load from the LaunchPoint API within a minute of the server starting, or press Refresh.':'Preview: formats load on the live portal.'}</div>`;
+  const all=[];Object.entries(F.campaigns||{}).forEach(([k,v])=>(v.formats||[]).forEach(f=>all.push({...f,cid:k,cname:v.name})));
+  const inC=all.filter(f=>FMC==='all'?camps.includes(f.cid)||!oversee().some(o=>o.id===f.cid):f.cid===FMC);
+  const cnt=k=>inC.filter(f=>k==='all'||(k==='active'?f.status==='active':fmStatus(f)===k)).length;
+  h+=`<div class="kpis">${kpi(inC.filter(f=>f.status==='active').length,'Active formats')}${kpi(inC.filter(f=>fmStatus(f)==='live').length,'Live in app','grn')}${kpi(inC.filter(f=>fmStatus(f)==='issues').length,'Need setup',inC.some(f=>fmStatus(f)==='issues')?'red':'')}${kpi(fmtN(inC.reduce((a,f)=>a+f.delivered,0)),'Packages delivered')}${kpi(fmtN(inC.reduce((a,f)=>a+f.verified,0)),'Verified posts')}</div>`;
+  h+=`<div class="bar" style="margin-top:16px"><div class="seg">${[['all','All campaigns'],...Object.entries(F.campaigns||{}).map(([k,v])=>[k,v.name])].map(([k,l])=>`<span class="${FMC===k?'on':''}" data-fmc="${esc(k)}">${esc(l)}</span>`).join('')}</div>
+    <div class="seg">${[['active','Active'],['live','Live in app'],['issues','Needs setup'],['hidden','Hidden'],['archived','Archived'],['all','All']].map(([k,l])=>`<span class="${FMF===k?'on':''}" data-fmf="${k}">${l}<i>${cnt(k)}</i></span>`).join('')}</div>
+    <input id="fmq" placeholder="Search formats or scripts…" value="${esc(FMQ)}" style="flex:1;min-width:200px"></div>`;
+  const errs=Object.entries(F.campaigns||{}).filter(([k,v])=>v.error&&(FMC==='all'||FMC===k));
+  if(errs.length)h+=`<p class="hint">${errs.map(([k,v])=>`${esc(v.name)}: ${esc(v.error)}`).join(' · ')}</p>`;
+  const q=FMQ.trim().toLowerCase(), shown=inC.filter(f=>FMF==='all'||(FMF==='active'?f.status==='active':fmStatus(f)===FMF)).filter(f=>!q||(f.name+' '+f.clips.map(c=>c.script+' '+c.directions+' '+c.introScript).join(' ')).toLowerCase().includes(q))
+    .sort((a,b)=>({issues:0,hidden:1,live:2,archived:3}[fmStatus(a)]-{issues:0,hidden:1,live:2,archived:3}[fmStatus(b)])||b.delivered-a.delivered);
+  if(!shown.length)return h+'<div class="empty">No formats match.</div>';
+  return h+`<div class="list">${shown.map(f=>{const st=FMTAG[fmStatus(f)],open=!!FMOPEN[f.id];
+    return `<div class="item" style="grid-template-columns:1fr"><div><div class="ihead" data-fmopen="${esc(f.id)}" style="cursor:pointer"><span class="chev" style="display:inline-block;transform:rotate(${open?90:0}deg)">›</span><b style="font-size:15px">${esc(f.name)}</b><span class="tag ${st[1]}">${st[0]}</span>${FMC==='all'?`<span class="meta">${esc(f.cname)}</span>`:''}<span class="sp"></span>
+        <span class="meta"><b style="color:var(--text)">${fmtN(f.delivered)}</b> delivered · <b style="color:var(--text)">${fmtN(f.verified)}</b> verified posts · ${plural(f.clips.length,'clip')}${f.mode?' · '+(f.mode==='auto'?'Auto edit':'Human edit'):''}</span></div>
+      ${(f.setupIssues||[]).length?`<div style="margin-top:6px">${f.setupIssues.map(i=>`<span class="tag red" style="margin-right:4px">${esc(ISSUE[i]||i)}</span>`).join('')}</div>`:''}
+      <div class="hint" style="margin-top:4px">${f.editedAt?`Last edited ${ago(f.editedAt)}${f.editedBy?' by '+esc(f.editedBy):''}`:'No edits recorded'}${f.canvas?' · '+esc(f.canvas):''}${f.captions?' · captions':''}${f.examples.length?' · '+f.examples.map((u,i)=>`<a class="lk" href="${esc(u)}" target="_blank" rel="noopener">Example ${i+1} ↗</a>`).join(' '):''}</div>
+      ${open?`<div style="margin-top:10px">${f.clips.length?f.clips.map(c=>`<div class="card" style="margin-top:8px;padding:14px 16px;box-shadow:none"><div class="ihead"><b>Clip ${c.n+1}</b><span class="tag">${esc(CAPTURE[c.capture]||c.capture)}</span><span class="tag">${esc(c.input)}</span>${c.bg?`<span class="tag">${esc(c.bg==='greenscreen'?'Green screen':'Voiceover')}</span>`:''}${c.minAssets>1?`<span class="tag">${c.minAssets}+ assets</span>`:''}${c.workflows?`<span class="tag blu">${plural(c.workflows,'workflow')}</span>`:''}${c.demoSteps?`<span class="tag blu">${plural(c.demoSteps,'demo step')}</span>`:''}</div>
+          ${c.introScript?`<div class="hint" style="margin-top:8px">Intro script</div><div class="quote">${esc(c.introScript)}</div>`:''}${c.introDirections?`<div class="hint" style="margin-top:6px">Intro directions</div><div class="quote mute">${esc(c.introDirections)}</div>`:''}
+          ${c.script?`<div class="hint" style="margin-top:8px">Script</div><div class="quote">${esc(c.script)}</div>`:''}${c.directions?`<div class="hint" style="margin-top:6px">Directions</div><div class="quote mute">${esc(c.directions)}</div>`:''}
+          ${!c.script&&!c.directions&&!c.introScript?'<div class="hint" style="margin-top:6px">No script or directions on this clip.</div>':''}</div>`).join(''):'<div class="hint">No clips.</div>'}</div>`:''}</div></div>`}).join('')}</div>`;
+}
 /* ---------- Ask the portal (chat) ---------- */
 let CHAT=[], CHATOPEN=false, CHATBUSY=false;
 const mdLite=t=>esc(t).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/^[-•] (.*)$/gm,'<span class="cb">• $1</span>').replace(/\n/g,'<br>');
@@ -1578,7 +1611,7 @@ async function sendTo(ids,text){
 }
 async function rescan(scope){if(await act([{type:'rescan',scope}]))toast(fireMsg());$('#menu').classList.remove('on');render()}
 document.addEventListener('click',async e=>{
-  const t=e.target.closest('[data-rescan],[data-recheck],[data-copyreply],[data-welcome],[data-copyta],[data-bulk],[data-cancel],[data-fc],[data-ff],[data-who],[data-tf],[data-markread],[data-unread],[data-showread],[data-sendreply],[data-sendcoach],[data-cof],[data-sendwelcome],[data-rank],[data-clearq],[data-rcamp],[data-runaudit],[data-openmenu],[data-fullaudit],[data-jobinfo],[data-jobclose],[data-jobstop],[data-det],[data-detclose],[data-dismiss],[data-brief],[data-chat],[data-savesettings],[data-resetsettings],[data-mmsend],[data-mmreset],[data-offboard],[data-calday],[data-ccheck],[data-ccsave],[data-payopen],[data-saverates],[data-savetpl],[data-weeklysend],#mm_send,#scanbtn,#runparts')||e.target, d=t.dataset||{};
+  const t=e.target.closest('[data-rescan],[data-recheck],[data-copyreply],[data-welcome],[data-copyta],[data-bulk],[data-cancel],[data-fc],[data-ff],[data-who],[data-tf],[data-markread],[data-unread],[data-showread],[data-sendreply],[data-sendcoach],[data-cof],[data-sendwelcome],[data-rank],[data-clearq],[data-rcamp],[data-runaudit],[data-openmenu],[data-fullaudit],[data-jobinfo],[data-jobclose],[data-jobstop],[data-det],[data-detclose],[data-dismiss],[data-brief],[data-chat],[data-savesettings],[data-resetsettings],[data-mmsend],[data-mmreset],[data-offboard],[data-calday],[data-ccheck],[data-ccsave],[data-payopen],[data-saverates],[data-fmc],[data-fmf],[data-fmopen],[data-fmrefresh],[data-savetpl],[data-weeklysend],#mm_send,#scanbtn,#runparts')||e.target, d=t.dataset||{};
   if(d.dismiss){e.preventDefault();const ids=d.dismiss.split(',');(S.queue||[]).forEach(a=>{if(ids.includes(a.id))a.dismissed=true});render();
     if(live)try{const r=await fetch('api/actions/dismiss',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids})});if(!r.ok)throw 0;await load()}catch(err){toast('Could not clear it')}return}
   if(d.chat){if(d.chat==='open')CHATOPEN=true;else if(d.chat==='close')CHATOPEN=false;else if(d.chat==='clear')CHAT=[];renderChat();return}
@@ -1589,6 +1622,10 @@ document.addEventListener('click',async e=>{
   if(d.offboard){offboard(d.offboard);return}
   if(d.calday){CALDAY=d.calday;render();return}
   if(d.ccheck){clientCheck(d.ccheck);return}
+  if(d.fmc){FMC=d.fmc;render();return}
+  if(d.fmf){FMF=d.fmf;render();return}
+  if(d.fmopen){FMOPEN[d.fmopen]=!FMOPEN[d.fmopen];render();return}
+  if(d.fmrefresh){if(!live)return toast('Preview: formats load on the live portal');toast('Loading Relay formats from LaunchPoint…');try{const r=await fetch('api/formats/refresh',{method:'POST'}),j=await r.json();if(!r.ok||j.error)throw new Error(j.error||'failed');toast('Relay formats updated');await load()}catch(err){toast('Could not load: '+err.message)}return}
   if(d.payopen){PAYOPEN[d.payopen]=!PAYOPEN[d.payopen];render();return}
   if(d.saverates){const cms={};document.querySelectorAll('[data-cms]').forEach(i=>cms[i.dataset.cms]=i.value);saveSettings({rates:{cm:+$('#rate_cm').value,coach:+$('#rate_coach').value},cms},'Pay settings saved');return}
   if(d.weeklysend){weeklySend();return}
@@ -1662,7 +1699,7 @@ document.addEventListener('change',e=>{
   else if(d.t){T[d.t]=Number(t.value)||0;try{localStorage.setItem('gk_thresholds',JSON.stringify(T))}catch(e){}render()}
 });
 document.addEventListener('submit',e=>{if(e.target.id==='chatform'){e.preventDefault();const q=$('#chatq'),v=q&&q.value.trim();if(v&&!CHATBUSY)askChat(v.slice(0,2000))}});
-document.addEventListener('input',e=>{const d=e.target.dataset||{};if(d.mmtext!=null)MMD[d.mmtext]=e.target.value;if(d.offtext!=null)OFFD[d.offtext]=e.target.value;if(e.target.id==='tpl_clientCheck')TPLD.clientCheck=e.target.value;if(e.target.id==='tpl_weekly')TPLD.weekly=e.target.value;if(d.setname!=null&&SET)SET[+d.setname].name=e.target.value;if(e.target.id==='wl_text'){WLT[e.target.dataset.c]=e.target.value;$('#wl_prev').innerHTML=mentions(fill(e.target.value,'Jordan'))}});
+document.addEventListener('input',e=>{const d=e.target.dataset||{};if(d.mmtext!=null)MMD[d.mmtext]=e.target.value;if(d.offtext!=null)OFFD[d.offtext]=e.target.value;if(e.target.id==='tpl_clientCheck')TPLD.clientCheck=e.target.value;if(e.target.id==='tpl_weekly')TPLD.weekly=e.target.value;if(e.target.id==='fmq'){FMQ=e.target.value;clearTimeout(window.__fmq);window.__fmq=setTimeout(()=>{render();const i=$('#fmq');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}},250)}if(d.setname!=null&&SET)SET[+d.setname].name=e.target.value;if(e.target.id==='wl_text'){WLT[e.target.dataset.c]=e.target.value;$('#wl_prev').innerHTML=mentions(fill(e.target.value,'Jordan'))}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){$('#menu').classList.remove('on');JOB=null;renderJob();DET=null;renderDet()}});
 addEventListener('hashchange',()=>{render();scrollTo(0,0)});
 load();

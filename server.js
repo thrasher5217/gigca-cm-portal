@@ -232,7 +232,9 @@ app.post('/api/runner/progress/:id', runnerAuth, (req, res) => {
 // Everything the portal knows, compact: for the daily brief and the chat.
 function portalDigest() {
   const st = getState(), d = auditDigest({ kind: '7d' }), set = getSettings();
-  return { now: new Date().toISOString(), calendar: readJson(CAL, null), campaignsIOversee: set.campaigns, lastWeekAudits: readJson(AUDITS, {}), latestBrief: readJson(BRIEF, null),
+  const fm = readJson(FORMATS, null);
+  return { now: new Date().toISOString(), calendar: readJson(CAL, null),
+    relayFormats: fm ? Object.fromEntries(Object.entries(fm.campaigns || {}).map(([k, v]) => [k, v.error ? { error: v.error } : (v.formats || []).map(f => ({ name: f.name, status: f.status, shownInApp: f.shownInApp, setupComplete: f.setupComplete, setupIssues: f.setupIssues, delivered: f.delivered, verified: f.verified, editedAt: f.editedAt, clips: f.clips.length }))])) : null, campaignsIOversee: set.campaigns, lastWeekAudits: readJson(AUDITS, {}), latestBrief: readJson(BRIEF, null),
     campaigns: d.campaigns.map(c => { const cur = (st.campaigns || []).find(x => x.id === c.id) || {};
       return { ...c, analyticsUpdatedAt: cur.scannedAt || null, lastWeekTotals: cur.lastWeek || null, waitingOnReplyNow: (cur.unanswered || []).length, taggedTy: (cur.tagged || []).length }; }),
     coachesServer: st.coaches ? { scannedAt: st.coaches.scannedAt, needsTy: (st.coaches.items || []).map(i => ({ channel: i.channel, category: i.category, kind: i.kind, from: i.from, hoursWaiting: Math.round(i.waitingMin / 60), text: String(i.text || '').slice(0, 300) })),
@@ -273,6 +275,7 @@ app.post('/api/runner/offboard/:id', runnerAuth, async (req, res) => {
     if (c) { c.creators = (c.creators || []).filter(x => x.id !== a.creatorId); c.unanswered = (c.unanswered || []).filter(u => u.channelId !== a.channelId); c.tagged = (c.tagged || []).filter(u => u.channelId !== a.channelId); writeJson(STATE, st); } }
 });
 // What LaunchPoint would remove (shown in the confirm popup before offboarding). Changes nothing.
+app.post('/api/formats/refresh', async (req, res) => { if (!lpApi.enabled()) return res.status(400).json({ error: 'LAUNCHPOINT_API_KEY is not set on the server' }); const r = await syncFormats(); res.json(r || { error: 'could not load Relay formats' }); });
 app.get('/api/offboard/preview', async (req, res) => {
   const st = readJson(STATE, null), c = st && (st.campaigns || []).find(x => x.id === req.query.campaign), x = c && (c.creators || []).find(y => y.id === req.query.creatorId);
   if (!x) return res.status(404).json({ error: 'creator not found' });
@@ -332,6 +335,17 @@ const AUDITS = path.join(DATA_DIR, 'campaign-audits.json'); // in-depth weekly c
 const BRIEF = path.join(DATA_DIR, 'brief.json'); // daily brief: calendar, Granola, Slack, bottlenecks, end-of-day report
 const SETTINGS = path.join(DATA_DIR, 'settings.json');
 const CAL = path.join(DATA_DIR, 'calendar.json');
+const FORMATS = path.join(DATA_DIR, 'formats.json');
+// Relay formats from the LaunchPoint API: every hour, and when Ty presses Refresh on the Relay formats page.
+let fmtBusy = null;
+function syncFormats() {
+  if (!lpApi.enabled()) return Promise.resolve(null);
+  if (fmtBusy) return fmtBusy;
+  const st = readJson(STATE, null) || {}, progs = (st.campaigns || []).map(c => ({ cid: c.id, name: c.name, programId: c.lpId || null }));
+  fmtBusy = lpApi.relayFormats(progs).then(r => { writeJson(FORMATS, r); return r; }).catch(e => { console.error('relay formats', e); return null; }).finally(() => { fmtBusy = null; });
+  return fmtBusy;
+}
+setTimeout(syncFormats, 60000); setInterval(syncFormats, 60 * 60000);
 // Today's and tomorrow's Google Calendar events, refreshed every 15 minutes (and when the day changes).
 async function syncCal() {
   if (!gcal.enabled()) return;
@@ -347,7 +361,7 @@ const DEFAULT_CAMPAIGNS = [
   { id: 'astrocade', name: 'Astrocade', role: 'GigaCM', active: false }];
 const getSettings = () => { const s = readJson(SETTINGS, {}); const by = new Map((s.campaigns || []).map(c => [c.id, c]));
   return { ...s, campaigns: [...DEFAULT_CAMPAIGNS.map(d => ({ ...d, ...(by.get(d.id) || {}) })), ...(s.campaigns || []).filter(c => !DEFAULT_CAMPAIGNS.some(d => d.id === c.id))] }; };
-app.get('/api/state', (req, res) => res.json({ ...getState(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), settings: getSettings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
+app.get('/api/state', (req, res) => res.json({ ...getState(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), settings: getSettings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
 app.post('/api/settings', (req, res) => {
   const b = req.body || {}, cur = readJson(SETTINGS, {}), list = getSettings().campaigns;
   if (Array.isArray(b.campaigns)) cur.campaigns = list.map(c => { const u = b.campaigns.find(x => x && x.id === c.id) || {};
