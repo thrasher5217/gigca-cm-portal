@@ -108,7 +108,7 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
   const scope = mergeScopes(picked.map(a => SCOPE_OK.test(String(a.scope || 'all')) ? String(a.scope || 'all') : 'all'));
   // With the LaunchPoint API on, the Mac Mini only does Discord and Slack; LaunchPoint is pulled by the server.
   let send = scope;
-  if (lpApi.enabled()) {
+  if (lpApi.enabled() && !picked.some(a => a.force)) {
     const rest = toParts(scope).filter(p => !p.startsWith('lp.'));
     if (toParts(scope).some(p => p.startsWith('lp.'))) syncLp();
     if (!rest.length) { picked.forEach(a => { a.status = 'done'; a.startedAt = a.finishedAt = now; a.runScope = scope; a.detail = 'LaunchPoint pulled by the API'; }); writeJson(QUEUE, q); writeJson(RUNNER, rn); return res.json({ scope: null }); }
@@ -297,7 +297,7 @@ app.post('/api/actions', async (req, res) => {
     if (live && String(a.text).length > 2000) return res.status(400).json({ error: 'Discord messages are limited to 2000 characters' });
     out.push({ id: crypto.randomUUID(), type: a.type, campaign: a.campaign || null, creator: a.creator || null,
       channel: a.channel || null, channelId: a.channelId || null, guildId: live ? String(a.guildId) : null, live: live || undefined,
-      text: a.text || null, scope: a.scope || null, ...(a.type === 'audit' ? { range: cleanRange(a.range) } : {}), status: 'pending', createdAt: new Date().toISOString() });
+      text: a.text || null, scope: a.scope || null, ...(a.type === 'audit' ? { range: cleanRange(a.range) } : {}), ...(a.type === 'rescan' && a.force === true ? { force: true } : {}), status: 'pending', createdAt: new Date().toISOString() });
   }
   // Rescans wait in the queue until the Mac Mini claims them (it asks every 30s). Only fixed scope formats are accepted,
   // and a scope that is already waiting is not queued twice.
@@ -339,5 +339,14 @@ app.use(express.static(path.join(__dirname, 'public')));
 // LaunchPoint API: pull every 15 minutes (and shortly after start) when a key is set.
 function syncLp() { return lpApi.sync({ readState: () => readJson(STATE, null), mergeState }).catch(e => console.error('lp api', e)); }
 if (lpApi.enabled()) { setTimeout(syncLp, 5000); setInterval(syncLp, 15 * 60000); console.log('LaunchPoint API sync on'); }
+// Speed test: time the API sync now, and queue a forced Chrome LaunchPoint scan on the Mac Mini to compare.
+app.post('/api/speedtest', async (req, res) => {
+  if (!lpApi.enabled()) return res.status(400).json({ error: 'LAUNCHPOINT_API_KEY is not set on the server' });
+  const t0 = Date.now(), r = await syncLp(), apiMs = Date.now() - t0, q = getQueue();
+  const a = { id: crypto.randomUUID(), type: 'rescan', scope: 'parts:lp.capcut,lp.artlist,lp.creatify,lp.melius,lp.yri', force: true, speedtest: true, status: 'pending', createdAt: new Date().toISOString() };
+  q.push(a); writeJson(QUEUE, q);
+  const rn = readJson(RUNNER, {}); rn.speedtest = { at: a.createdAt, apiMs, apiOk: !!(r && r.ok), apiCampaigns: (r && r.campaigns) || [], chromeId: a.id }; writeJson(RUNNER, rn);
+  res.json(rn.speedtest);
+});
 app.post('/api/lp-sync', async (req, res) => { if (!lpApi.enabled()) return res.status(400).json({ error: 'LAUNCHPOINT_API_KEY is not set on the server' }); res.json(await syncLp()); });
 app.listen(process.env.PORT || 3000, () => console.log('gigacm-portal up'));

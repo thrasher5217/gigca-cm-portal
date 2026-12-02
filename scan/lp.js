@@ -109,7 +109,7 @@
   if (out.length) {
     let fr = document.getElementById('__pf'); if (!fr) { fr = document.createElement('iframe'); fr.name = '__pf'; fr.id = '__pf'; fr.style.display = 'none'; document.body.appendChild(fr); }
     const f = document.createElement('form'); f.method = 'POST'; f.action = PORTAL; f.target = '__pf'; f.style.display = 'none';
-    const payload = { campaigns: out, scanStatus: { lp: Object.keys(errs).length ? 'partial' : 'ok', lpAt: new Date().toISOString() } };
+    const payload = { campaigns: out, scanStatus: { lp: Object.keys(errs).length ? 'partial' : 'ok', lpAt: new Date().toISOString(), lpAtChrome: new Date().toISOString() } };
     for (const [k, v] of [['token', TOKEN], ['payload', JSON.stringify(payload)]]) { const i = document.createElement('input'); i.type = 'hidden'; i.name = k; i.value = v; f.appendChild(i); }
     document.body.appendChild(f); f.submit(); f.remove();
   }

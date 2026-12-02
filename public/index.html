@@ -1108,6 +1108,16 @@ function vAudits(){
 }
 
 /* ---------- rescan menu ---------- */
+// API vs Chrome: the API time is measured on the server; Chrome's is the Mac Mini run (total, and its LaunchPoint step alone).
+function speedLine(){
+  const t=(S.runner||{}).speedtest;if(!t)return 'Times the API against a Chrome scan of the same campaigns.';
+  const fmt=ms=>ms<60000?(ms/1000).toFixed(1)+'s':wait(Math.round(ms/6e4)), a=(S.queue||[]).find(x=>x.id===t.chromeId);
+  let ch='Chrome: queued';
+  if(a&&a.status==='running')ch=`Chrome: running · ${wait(Math.round((Date.now()-+new Date(a.startedAt))/6e4))}`;
+  else if(a&&a.status==='done'){const tot=+new Date(a.finishedAt)-+new Date(a.startedAt),lpAt=(S.scanStatus||{}).lpAtChrome,step=lpAt&&+new Date(lpAt)>+new Date(a.startedAt)?+new Date(lpAt)-+new Date(a.startedAt):null;ch=`Chrome: ${fmt(tot)} total${step?` (LaunchPoint step ${fmt(step)})`:''}`}
+  else if(a&&a.status==='failed')ch='Chrome: failed ('+(a.detail||'')+')';
+  return `${ago(t.at)}: API ${fmt(t.apiMs)}${t.apiOk?'':' (with errors)'} · ${ch}`;
+}
 function renderMenu(){
   const hist=history().slice(0,8), keep=new Set([...document.querySelectorAll('[data-part]:checked')].map(i=>i.dataset.part));
   $('#menu').innerHTML=`<div class="mi" data-rescan="all"><div class="ic">↻</div><div><div class="ttl">Full check without audits</div><div class="d">Every campaign's analytics and Discord, the coaches server, your DMs and Slack · about 15 min</div></div></div>
@@ -1121,6 +1131,7 @@ function renderMenu(){
   <label><input type="checkbox" data-part="slack" ${keep.has('slack')?'checked':''}> Slack</label><span></span><span></span></div>
   <div class="bar" style="margin:10px 0 2px"><span class="hint">Messages = Discord replies waiting. Analytics = LaunchPoint posts, views, CPM. The audit also runs by itself every 2 days.</span><span class="sp"></span><button class="pri sm" id="runparts">Run selected</button></div></div>
   ${scans().some(a=>a.status==='pending')?`<div class="msec"><div class="bar" style="margin:0"><span class="hint">${plural(scans().filter(a=>a.status==='pending').length,'scan')} waiting for the Mac Mini</span><span class="sp"></span><button class="sm" data-clearq="scans">Cancel waiting scans</button></div></div>`:''}
+  ${(S.scanStatus||{}).lpSource==='api'?`<div class="msec"><div class="bar" style="margin:0"><span><b style="font-weight:600">LaunchPoint speed test</b><br><span class="hint">${speedLine()}</span></span><span class="sp"></span><button class="sm" data-speedtest="1">Run test</button></div></div>`:''}
   <div class="msec"><div class="h">Recent scans</div><div class="hist">${hist.length?hist.map(a=>`<div><span class="tag ${a.status==='done'?'grn':a.status==='failed'?'red':a.status==='running'?'acc':''}">${a.status==='done'?'Done':a.status==='failed'?'Failed':a.status==='running'?'Running':a.status==='pending'?'Queued':esc(a.status)}</span><span>${a.type==='audit'?'Campaign audit':esc(describeScope(a.runScope||a.scope))}${a.source==='schedule'?' <span class="faint">· scheduled</span>':''}${a.status==='failed'&&a.detail?`<br><span class="red" style="font-size:11.5px">${esc(a.detail)}</span>`:''}</span><span class="w">${ago(a.finishedAt||a.startedAt||a.createdAt)}</span></div>`).join(''):'<span class="faint">No scans yet.</span>'}</div></div>`;
 }
 
@@ -1188,11 +1199,12 @@ async function sendTo(ids,text){
 }
 async function rescan(scope){if(await act([{type:'rescan',scope}]))toast(fireMsg());$('#menu').classList.remove('on');render()}
 document.addEventListener('click',async e=>{
-  const t=e.target.closest('[data-rescan],[data-recheck],[data-copyreply],[data-welcome],[data-copyta],[data-bulk],[data-cancel],[data-fc],[data-ff],[data-who],[data-tf],[data-markread],[data-unread],[data-showread],[data-sendreply],[data-sendcoach],[data-cof],[data-sendwelcome],[data-rank],[data-clearq],[data-rcamp],[data-runaudit],[data-openmenu],[data-fullaudit],[data-jobinfo],[data-jobclose],[data-jobstop],[data-det],[data-detclose],[data-dismiss],#mm_send,#scanbtn,#runparts')||e.target, d=t.dataset||{};
+  const t=e.target.closest('[data-rescan],[data-recheck],[data-copyreply],[data-welcome],[data-copyta],[data-bulk],[data-cancel],[data-fc],[data-ff],[data-who],[data-tf],[data-markread],[data-unread],[data-showread],[data-sendreply],[data-sendcoach],[data-cof],[data-sendwelcome],[data-rank],[data-clearq],[data-rcamp],[data-runaudit],[data-openmenu],[data-fullaudit],[data-jobinfo],[data-jobclose],[data-jobstop],[data-speedtest],[data-det],[data-detclose],[data-dismiss],#mm_send,#scanbtn,#runparts')||e.target, d=t.dataset||{};
   if(d.dismiss){e.preventDefault();const ids=d.dismiss.split(',');(S.queue||[]).forEach(a=>{if(ids.includes(a.id))a.dismissed=true});render();
     if(live)try{const r=await fetch('api/actions/dismiss',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids})});if(!r.ok)throw 0;await load()}catch(err){toast('Could not clear it')}return}
   if(d.det){hideTip();DET=d.det;renderDet();return}
   if(d.detclose||e.target.id==='detpanel'){DET=null;renderDet();if(!d.detclose||t.tagName!=='A')return}
+  if(d.speedtest){toast('Timing the API… (Chrome runs on the Mac Mini after)');try{const r=await fetch('api/speedtest',{method:'POST'}),j=await r.json();if(!r.ok)throw new Error(j.error);toast(`API: ${(j.apiMs/1000).toFixed(1)}s · Chrome queued on the Mac Mini`);await load();renderMenu()}catch(err){toast('Failed: '+err.message)}return}
   if(d.jobinfo){e.preventDefault();JOB=d.jobinfo;renderJob();return}
   if(d.jobclose||e.target.id==='jobpanel'){JOB=null;renderJob();return}
   if(d.jobstop){if(!confirm('Stop this audit? If the Mac Mini is still writing it, the result is still saved when it finishes, but the Mac Mini is freed for other jobs now.'))return;
