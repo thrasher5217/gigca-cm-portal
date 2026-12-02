@@ -13,6 +13,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
 const writeJson = (f, v) => { fs.writeFileSync(f + '.tmp', JSON.stringify(v)); fs.renameSync(f + '.tmp', f); };
+const lpApi = require('./lp-api'); // LaunchPoint Public API (when LAUNCHPOINT_API_KEY is set)
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 const same = (a, b) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const getState = () => readJson(STATE, null) || readJson(SAMPLE, { campaigns: [], slack: [], audits: [] });
@@ -105,10 +106,18 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
     writeJson(RUNNER, rn); return res.json({ scope: null });
   }
   const scope = mergeScopes(picked.map(a => SCOPE_OK.test(String(a.scope || 'all')) ? String(a.scope || 'all') : 'all'));
+  // With the LaunchPoint API on, the Mac Mini only does Discord and Slack; LaunchPoint is pulled by the server.
+  let send = scope;
+  if (lpApi.enabled()) {
+    const rest = toParts(scope).filter(p => !p.startsWith('lp.'));
+    if (toParts(scope).some(p => p.startsWith('lp.'))) syncLp();
+    if (!rest.length) { picked.forEach(a => { a.status = 'done'; a.startedAt = a.finishedAt = now; a.runScope = scope; a.detail = 'LaunchPoint pulled by the API'; }); writeJson(QUEUE, q); writeJson(RUNNER, rn); return res.json({ scope: null }); }
+    send = rest.length === 1 && rest[0] === 'coaches' ? 'coaches' : 'parts:' + rest.join(',');
+  }
   picked.forEach(a => { a.status = 'running'; a.startedAt = now; a.runScope = scope; });
   if (scope === 'all' && slot) rn.lastSlot = slot; // a manual full scan in the slot window counts as the scheduled one
   writeJson(QUEUE, q); writeJson(RUNNER, rn);
-  res.json({ scope, ids: picked.map(a => a.id) });
+  res.json({ scope: send, ids: picked.map(a => a.id) });
 });
 app.post('/api/runner/finish', runnerAuth, (req, res) => {
   const b = req.body || {}, ids = new Set(Array.isArray(b.ids) ? b.ids : []), q = getQueue(), now = new Date().toISOString();
@@ -297,6 +306,7 @@ app.post('/api/actions', async (req, res) => {
   const keep = out.filter(a => a.type === 'audit' ? !q.some(x => x.type === 'audit' && (x.status === 'pending' || x.status === 'running')) : a.type !== 'rescan' || (SCOPE_OK.test(a.scope || 'all') && !q.some(x => x.type === 'rescan' && x.status === 'pending' && x.scope === (a.scope || 'all'))));
   keep.forEach(a => { if (a.type === 'rescan') a.scope = a.scope || 'all'; });
   writeJson(QUEUE, q.concat(keep));
+  if (lpApi.enabled() && keep.some(a => a.type === 'rescan' && toParts(a.scope || 'all').some(p => p.startsWith('lp.')))) syncLp();
   res.json({ queued: keep, runner: readJson(RUNNER, {}) });
 });
 // Clear queue. kind=messages: cancel every waiting message (optionally one campaign's) and drop finished ones from the list.
@@ -326,4 +336,8 @@ app.delete('/api/actions/:id', (req, res) => {
   a.status = 'cancelled'; writeJson(QUEUE, q); res.json(a);
 });
 app.use(express.static(path.join(__dirname, 'public')));
+// LaunchPoint API: pull every 15 minutes (and shortly after start) when a key is set.
+function syncLp() { return lpApi.sync({ readState: () => readJson(STATE, null), mergeState }).catch(e => console.error('lp api', e)); }
+if (lpApi.enabled()) { setTimeout(syncLp, 5000); setInterval(syncLp, 15 * 60000); console.log('LaunchPoint API sync on'); }
+app.post('/api/lp-sync', async (req, res) => { if (!lpApi.enabled()) return res.status(400).json({ error: 'LAUNCHPOINT_API_KEY is not set on the server' }); res.json(await syncLp()); });
 app.listen(process.env.PORT || 3000, () => console.log('gigacm-portal up'));

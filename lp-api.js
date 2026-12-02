@@ -1,0 +1,128 @@
+// LaunchPoint Public API sync (https://docs.launchpointhq.com). When LAUNCHPOINT_API_KEY is set on the server, the portal
+// pulls each campaign's creators and posts straight from LaunchPoint every 15 minutes, with no Chrome or Mac Mini involved,
+// and builds the same fields the Chrome scan (scan/lp.js) produced. Discord still comes from the Mac Mini.
+// Only the fields the portal uses are kept (no phone numbers, no pay amounts beyond what CPM needs).
+const BASE = process.env.LAUNCHPOINT_API_BASE || 'https://dashboard.launchpointhq.com/api/v1';
+const KEY = () => process.env.LAUNCHPOINT_API_KEY || '';
+const SCOPE = () => (process.env.LAUNCHPOINT_SCOPE === 'agency' ? 'agency' : 'company');
+const TZ = 'America/Chicago';
+// Saved program ids (same as the Chrome scan). YRI, or any id that stops working, is looked up by name.
+const CAMPAIGNS = [
+  { id: 'ad9ce1e9-4ec7-470a-a8f0-5ff9f415cdf6', name: 'CapCut', cid: 'capcut', role: 'cm', re: /\bcap\s?cut\b/i },
+  { id: '4caad8fb-2d1d-4207-86c6-0386a84418bc', name: 'Artlist', cid: 'artlist', role: 'oversight', re: /\bartlist\b/i },
+  { id: 'a54e33c7-1fef-48bb-8afd-f7e7212225ab', name: 'Creatify', cid: 'creatify', role: 'oversight', re: /\bcreatify\b/i },
+  { id: '82b90bac-8d38-4d08-b101-39702efb9b1c', name: 'Melius', cid: 'melius', role: 'oversight', re: /\bmelius\b/i },
+  { id: null, name: 'YRI', cid: 'yri', role: 'cm', re: /\bYRI\b/i },
+];
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const chiDate = t => new Date(t).toLocaleDateString('en-CA', { timeZone: TZ });
+const addDay = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+const cpm = (cents, views) => (views && cents ? +((cents / 100) / views * 1000).toFixed(2) : null);
+const slug = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_]+/g, '-');
+
+async function get(path, params = {}) {
+  const u = new URL(BASE + path);
+  for (const [k, v] of Object.entries({ scope: SCOPE(), ...params })) (Array.isArray(v) ? v : [v]).forEach(x => x != null && u.searchParams.append(k, String(x)));
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const r = await fetch(u, { headers: { 'x-api-key': KEY(), accept: 'application/json' } });
+    if (r.status === 429) { const reset = +r.headers.get('x-ratelimit-reset') || 0; await sleep(Math.min(60000, Math.max(2000, reset > 1e9 ? reset * (reset < 1e12 ? 1000 : 1) - Date.now() : 15000))); continue; }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(`${path} ${r.status}${j.error ? ': ' + j.error : ''}`);
+    return j;
+  }
+  throw new Error(`${path}: rate limited`);
+}
+async function all(path, params, limit) {
+  const out = []; let page = 1;
+  for (;;) {
+    const j = await get(path, { ...params, page, limit });
+    out.push(...(j.data || []));
+    const pages = j.totalPages || Math.ceil((j.total || 0) / limit) || 1;
+    if (page >= pages || !(j.data || []).length || page > 200) break; page++;
+  }
+  return out;
+}
+async function findProgram(re) {
+  for (const term of ['YRI', 'Artlist', 'CapCut', 'Creatify', 'Melius']) {
+    if (!re.test(term)) continue;
+    const j = await get('/programs', { search: term, limit: 25 }).catch(() => null);
+    const hit = (j && j.data || []).find(p => re.test(p.name) && p.status !== 'archived' && p.status !== 'draft') || (j && j.data || []).find(p => re.test(p.name));
+    if (hit) return hit.id;
+  }
+  return null;
+}
+
+// Build one campaign in the portal's shape from LaunchPoint's creators and posts.
+function build(camp, programId, creators, posts, prev) {
+  const now = Date.now(), today = chiDate(now), yday = addDay(today, -1);
+  const days7 = Array.from({ length: 7 }, (_, i) => addDay(today, i - 6)), days30 = Array.from({ length: 30 }, (_, i) => addDay(today, i - 29));
+  const lwEnd = addDay(today, -(((new Date(today + 'T12:00:00Z').getUTCDay() + 6) % 7) + 1)), lwStart = addDay(lwEnd, -6), pwStart = addDay(lwStart, -7), pwEnd = addDay(lwStart, -1);
+  const prevBy = new Map(((prev && prev.creators) || []).map(x => [x.name, x]));
+  const chans = Object.entries(((prev && prev.discord) || {}).channels || {}).filter(([, v]) => !v.general);
+  const chanOf = name => { const p = prevBy.get(name); if (p && p.channelId) return [p.channelId, p.channel]; const s = slug(name); const hit = chans.find(([, v]) => v.name === s) || chans.find(([, v]) => s && (v.name.startsWith(s) || s.startsWith(v.name))); return hit ? [hit[0], '#' + hit[1].name] : [null, '']; };
+  // posts per creator; a "video" is one cross-post group (the strip counts unique videos per day)
+  const by = new Map();
+  for (const p of posts) { if (!p.creatorId) continue; (by.get(p.creatorId) || by.set(p.creatorId, []).get(p.creatorId)).push({ g: p.crossPostGroupId || p.id, d: chiDate(p.uploadedAt), t: p.uploadedAt, v: p.views || 0, c: (p.payment && p.payment.earnedCents) || Math.round((p.earnings || 0) * 100), p }); }
+  const win = (list, from, to) => list.filter(x => x.d >= from && x.d <= to);
+  const sum = (list, k) => list.reduce((a, x) => a + x[k], 0), uniq = list => new Set(list.map(x => x.g)).size;
+  const rng = list => ({ v: sum(list, 'v'), posts: uniq(list), cpm: cpm(sum(list, 'c'), sum(list, 'v')) });
+  const out = [];
+  for (const cr of creators) {
+    const ca = (cr.campaigns || []).find(x => x.programId === programId && x.contractStatus === 'active'); if (!ca) continue;
+    const ps = by.get(cr.id) || [], p = prevBy.get(cr.name) || {}, [channelId, channel] = chanOf(cr.name), w7 = win(ps, days7[0], today), last = ps.reduce((m, x) => Math.max(m, x.t || 0), 0);
+    const daily = days7.map(d => uniq(ps.filter(x => x.d === d))), d30 = days30.map(d => uniq(ps.filter(x => x.d === d)));
+    out.push({
+      id: cr.id, name: cr.name || 'Unknown', handle: ((ca.handles || []).find(h => h.platform !== 'discord') || {}).handle || '',
+      coach: (ca.coach && ca.coach.name) || 'Unassigned', lpCoach: ca.coach ? ca.coach.name : null, channel, channelId,
+      postsToday: daily[6], postsYesterday: daily[5], posts7d: uniq(w7), views7d: sum(w7, 'v'), cpm: cpm(sum(w7, 'c'), sum(w7, 'v')),
+      viewsAllTime: sum(ps, 'v'), postsAllTime: uniq(ps), cpmAllTime: cpm(sum(ps, 'c'), sum(ps, 'v')),
+      daily, d30, rng: { t: rng(win(ps, today, today)), y: rng(win(ps, yday, yday)), m: rng(win(ps, days30[0], today)), w: rng(win(ps, lwStart, lwEnd)) },
+      expectedPerDay: p.expectedPerDay || (prev && prev.expectedPerDay) || 3,
+      inDiscord: !!channelId || (ca.handles || []).some(h => h.platform === 'discord'), responseRate: null,
+      daysOnCampaign: ca.joinedAt ? Math.max(1, Math.round((now - ca.joinedAt) / 864e5)) : (p.daysOnCampaign || null), joinedAt: ca.joinedAt || null,
+      step: ca.step ? ca.step.name : null, everPosted: ps.length > 0, lastPostAt: last ? new Date(last).toISOString() : null,
+      trial: ca.trial ? { state: ca.trial.state, posts: (ca.trial.progress || {}).postCount ?? null, best: (ca.trial.progress || {}).bestPostViews ?? null, target: ((ca.trial.goal || {}).targetViews) ?? null, limit: ca.trial.limit || null, endsAt: ca.trial.endsAt || null } : null,
+      accounts: (ca.handles || []).filter(h => h.platform !== 'discord').map(h => ({ platform: h.platform[0].toUpperCase() + h.platform.slice(1), handle: h.handle, followers: h.followers ?? null, health: null, posts: null })),
+    });
+  }
+  const P = posts.filter(p => out.some(x => x.id === p.creatorId)), pw = list => ({ v: list.reduce((a, p) => a + (p.views || 0), 0), c: list.reduce((a, p) => a + ((p.payment && p.payment.earnedCents) || 0), 0), n: new Set(list.map(p => p.crossPostGroupId || p.id)).size });
+  const inR = (from, to) => P.filter(p => { const d = chiDate(p.uploadedAt); return d >= from && d <= to; });
+  const w7 = pw(inR(days7[0], today)), lw = pw(inR(lwStart, lwEnd)), prw = pw(inR(pwStart, pwEnd)), at = pw(P);
+  return {
+    id: camp.cid, lpId: programId, name: camp.name, role: camp.role, targetCpm: (prev && prev.targetCpm) || 4, expectedPerDay: (prev && prev.expectedPerDay) || 3,
+    cpm: cpm(w7.c, w7.v), views7d: w7.v, cpmAllTime: cpm(at.c, at.v), viewsAllTime: at.v,
+    days7, days30, postsByDay: days7.map(d => ({ date: d, posts: out.reduce((a, x) => a + x.daily[days7.indexOf(d)], 0) })),
+    lastWeek: { start: lwStart, end: lwEnd, views: lw.v, prevViews: prw.v, posts: lw.n, prevPosts: prw.n, cpm: cpm(lw.c, lw.v), prevCpm: cpm(prw.c, prw.v),
+      creators: new Set(inR(lwStart, lwEnd).map(p => p.creatorId)).size, top: inR(lwStart, lwEnd).sort((a, b) => (b.views || 0) - (a.views || 0)).slice(0, 5).map(p => ({ creator: (out.find(x => x.id === p.creatorId) || {}).name || p.contractorName || '', platform: p.platform, views: p.views || 0, url: p.url || null })) },
+    scannedAt: new Date().toISOString(), source: 'api', creators: out,
+  };
+}
+
+let running = null;
+// Pull every campaign and merge it into the portal's state. Returns a short summary; never throws.
+async function sync({ readState, mergeState, log = console.log } = {}) {
+  if (!KEY()) return { ok: false, error: 'no LAUNCHPOINT_API_KEY' };
+  if (running) return running;
+  running = (async () => {
+    const t0 = Date.now(), cur = readState() || { campaigns: [] }, done = [], errs = {}, notes = {};
+    for (const camp of CAMPAIGNS) {
+      try {
+        let pid = camp.id;
+        if (!pid) { pid = await findProgram(camp.re); if (!pid) { notes[camp.cid] = `${camp.name} not found in LaunchPoint`; continue; } }
+        let creators;
+        try { creators = await all('/creators', { programId: pid }, 100); }
+        catch (e) { const alt = await findProgram(camp.re); if (!alt || alt === pid) throw e; pid = alt; notes[camp.cid] = `saved program id failed; found ${camp.name} by name`; creators = await all('/creators', { programId: pid }, 100); }
+        const posts = await all('/posts', { program: pid }, 500);
+        done.push(build(camp, pid, creators, posts, (cur.campaigns || []).find(c => c.id === camp.cid)));
+      } catch (e) { errs[camp.cid] = String(e.message || e).slice(0, 200); }
+    }
+    const status = Object.keys(errs).length ? 'partial: ' + Object.entries(errs).map(([k, v]) => `${k} ${v}`).join('; ') : 'ok';
+    if (done.length) mergeState({ campaigns: done, scanStatus: { lp: status, lpAt: new Date().toISOString(), lpSource: 'api' } });
+    else mergeState({ scanStatus: { lp: status, lpSource: 'api', lpError: new Date().toISOString() } });
+    const r = { ok: !Object.keys(errs).length, campaigns: done.map(c => `${c.name} ${c.creators.length}`), errs, notes, ms: Date.now() - t0 };
+    log('launchpoint api sync', JSON.stringify(r));
+    return r;
+  })().finally(() => { running = null; });
+  return running;
+}
+module.exports = { sync, enabled: () => !!KEY() };

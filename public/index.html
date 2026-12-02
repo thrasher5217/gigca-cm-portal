@@ -564,7 +564,7 @@ async function load(){
   S.queue=S.queue||[];S.slack=S.slack||[];S.audits=S.audits||[];S.read=S.read||{};S.allSlack=S.slack;S.allDms=S.dms||null;
   S.campaigns.forEach(c=>{c.unanswered=c.unanswered||[];c.tagged=c.tagged||[];c.allTag=c.tagged;c.creators=c.creators||[];c.name=c.name||NAMES[c.id]||c.id;c.role=c.role||(MINE.includes(c.id)?'cm':'oversight');c.targetCpm=c.targetCpm||4;c.expectedPerDay=c.expectedPerDay||3;
     if(c.discord){const ch=c.discord.channels||{},byCh={};
-      c.creators.forEach(x=>{const d=x.channelId&&ch[x.channelId];if(d){x.coach=d.coach;x.responseRate=d.responseRate;x.channel='#'+d.name;byCh[x.channelId]=x}else if(c.discordScannedAt)x.coach='Unassigned'});
+      c.creators.forEach(x=>{const d=x.channelId&&ch[x.channelId];if(d){x.coach=d.coach;x.responseRate=d.responseRate;x.channel='#'+d.name;byCh[x.channelId]=x}else if(c.discordScannedAt)x.coach=x.lpCoach||'Unassigned'});
       c.unanswered.forEach(u=>{const x=byCh[u.channelId];if(x){u.creator=x.name;u.creatorId=x.id}});}
     c.coachNames=[...new Set([...Object.keys((c.discord||{}).coachStats||{}),...Object.values((c.discord||{}).channels||{}).filter(v=>!v.general).map(v=>v.coach),...c.creators.map(x=>x.coach)])].filter(n=>n&&n!=='Unassigned')
       .sort((a,b)=>c.creators.filter(x=>x.coach===b).length-c.creators.filter(x=>x.coach===a).length);
@@ -702,6 +702,9 @@ function statusLines(){
   const snd=run.filter(a=>a.live);if(snd.length)out.push({k:'busy',t:`Sending ${plural(snd.length,'reply')} · ${wait(Math.max(...snd.map(mins)))}`,s:'Typing in Discord in a Chrome tab on the Mac Mini'+long(snd[0],10)});
   const wq=q.filter(a=>a.status==='pending'&&(a.type==='rescan'||a.type==='audit'||a.live));
   if(wq.length)out.push({k:'busy',t:`${plural(wq.length,'job')} waiting`,s:wq.map(a=>a.type==='audit'?'campaign audit':a.live?'reply':describeScope(a.scope)).slice(0,3).join(', ')+(run.length?' · starts when the current one finishes':age!=null&&age<2?' · starts within 30 seconds':' · starts when the Mac Mini checks in'),menu:!wq.every(a=>a.type==='audit'),job:wq.every(a=>a.type==='audit')?wq[0].id:null});
+  const ss=S.scanStatus||{};
+  if(ss.lpSource==='api'){const bad=ss.lpError&&(!ss.lpAt||+new Date(ss.lpError)>+new Date(ss.lpAt)), part=/^partial/.test(ss.lp||'');
+    out.push(bad?{k:'bad',t:'LaunchPoint API failed',s:(ss.lp||'')+' · the last good data stays up'}:part?{k:'off',t:'LaunchPoint API: some campaigns failed',s:ss.lp.replace(/^partial: /,'')}:{k:'on',t:`LaunchPoint via API · ${ago(ss.lpAt)}`});}
   if(age!=null&&age<2&&rn.chrome===false)out.push({k:'off',t:'Chrome is closed',s:'Scans and sends will fail until Chrome is open on the Mac Mini'});
   else if(age!=null&&age<2&&rn.chrome===true)out.push({k:'on',t:'Chrome open'});
   // the most recent finished scan failed (any later success clears it)
