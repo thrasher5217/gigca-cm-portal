@@ -321,13 +321,57 @@ a.actrow:hover span{text-decoration:underline}
 .calrow .t{color:var(--t2);font-variant-numeric:tabular-nums;white-space:nowrap}
 @media(max-width:1100px){.hero{grid-template-columns:1fr 1fr}.hcard.main{grid-column:1/-1}.duo{grid-template-columns:1fr}}
 @media(max-width:860px){.ptitle h1{font-size:30px}.ptitle .pdate{font-size:14px}.hero{grid-template-columns:1fr}.top{padding:12px 16px}.crumb{display:none}.calrow{grid-template-columns:110px 1fr}.calrow>:nth-child(3){display:none}}
+
+/* ---------- phones ---------- */
+.menubtn,#navshade{display:none}
+@media(max-width:860px){
+  body{display:block}
+  nav{position:fixed;top:0;left:0;bottom:0;width:284px;max-width:86vw;height:100vh;height:100dvh;flex-direction:column;flex-wrap:nowrap;overflow-y:auto;padding:18px 14px calc(18px + env(safe-area-inset-bottom));gap:2px;border-right:1px solid var(--line);border-bottom:0;transform:translateX(-102%);transition:transform .22s ease;z-index:90;background:var(--side)}
+  body.navopen nav{transform:none;box-shadow:0 0 40px rgba(0,0,0,.4)}
+  nav .brand{display:flex}nav .navsec{display:block}nav .foot{display:flex}
+  nav a{white-space:normal;font-size:15px;padding:10px 12px}
+  #navshade{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:85}
+  body.navopen #navshade{display:block}
+  .menubtn{display:grid;place-items:center;width:38px;height:38px;padding:0;border-radius:10px;background:var(--s1);border:1px solid var(--line2);font-size:18px;flex:none}
+  .top{padding:10px 14px;padding-top:calc(10px + env(safe-area-inset-top));gap:8px;flex-wrap:nowrap}
+  .crumb{display:flex;flex:1;min-width:0;font-size:16px}.crumb>span,.crumb>i{display:none}.crumb b{overflow:hidden;text-overflow:ellipsis}
+  .crumb .ws{display:none}
+  .scanline{display:none}
+  .themebtn{width:38px;height:38px}
+  #scanbtn{padding:8px 12px}
+  .menu{position:fixed;top:60px;left:12px;right:12px;width:auto;max-height:calc(100vh - 80px);overflow-y:auto}
+  .wrap{padding:16px 14px 90px}
+  .ptitle{flex-direction:column;align-items:flex-start;gap:2px;margin-bottom:16px}
+  .ptitle h1{font-size:30px}.ptitle .pdate{border:0;padding:0;font-size:14px}
+  .hero{grid-template-columns:1fr 1fr;gap:10px}.hcard{min-height:0;padding:16px;gap:10px}
+  .hcard.main{grid-column:1/-1;flex-direction:row;align-items:flex-end;gap:16px}
+  .hcard .hv{font-size:38px}.hcard.main .hv{font-size:52px}.hcard .hl{font-size:15px}.hcard .hl svg{width:20px;height:20px}.hcard.main .hl{font-size:19px}.hcard.main .go{font-size:15px}
+  .duo,.cards,.sumgrid{grid-template-columns:1fr}
+  h2{font-size:19px;margin:26px 0 10px}h2 .sub{display:block;margin-top:2px}
+  .card{padding:16px}.card h3{font-size:16px}
+  th,td{padding:10px 12px}.perf td{font-size:14px}.perf td.cpm{font-size:15px}
+  .tw{-webkit-overflow-scrolling:touch}
+  .kpi{flex:1 1 45%}.kpi .v{font-size:21px}
+  .actrow span{font-size:15px}.actrow b{font-size:22px}
+  .calrow{grid-template-columns:118px 1fr;font-size:14px}.calrow>:nth-child(3){grid-column:2}
+  .item{padding:12px 14px;grid-template-columns:28px 1fr;gap:10px}.av{width:28px;height:28px}
+  .tabs a{padding:9px 10px}
+  .bar{gap:6px}
+  #chatpanel .chatbox{right:8px;left:8px;bottom:8px;width:auto;height:calc(100dvh - 16px)}
+  #chatpanel .chatfab{right:14px;bottom:calc(14px + env(safe-area-inset-bottom))}
+  .mmsend{bottom:0}
+  .ci ul{columns:1}
+  .pillinfo{white-space:normal}
+  .seg{max-width:100%;overflow-x:auto;flex-wrap:nowrap}
+}
 </style>
 </head>
 <body>
-<nav id="nav"></nav>
+<nav id="nav"></nav><div id="navshade"></div>
 <main>
   <div class="top">
-    <div class="crumb">Workspace <span>/</span> <b id="title"></b></div>
+    <button class="menubtn" id="menubtn" aria-label="Open menu">☰</button>
+    <div class="crumb"><span class="ws">Workspace</span> <span>/</span> <b id="title"></b></div>
     <div class="scanline" id="stamp"></div>
     <button class="themebtn" id="themebtn" title="Switch light / dark mode" aria-label="Switch light or dark mode"></button>
     <div class="menuwrap"><button class="pri" id="scanbtn">↻ Rescan <span style="opacity:.7">▾</span></button><div class="menu" id="menu"></div></div>
@@ -1215,22 +1259,34 @@ const paceOf=x=>{const d=x.d30&&x.d30.length?x.d30:null,days=Math.max(1,Math.min
 const acuOf=c=>c?c.creators.filter(x=>paceOf(x)>=30).length:null;
 /* ---------- estimated pay: ACU x rate by role (CM $200, coach $160 by default) ---------- */
 const RATES=()=>Object.assign({cm:200,coach:160},(S.settings||{}).rates||{});
+const CLOSE=20; // on pace for 20-29 posts a month = close to an ACU
 const cmsOf=id=>((S.settings||{}).cms||{})[id]||[];
 function payRows(c){
   const o=oversee().find(x=>x.id===c.id)||{}, r=RATES(), by={};
   c.creators.forEach(x=>{const n=x.coach&&x.coach!=='Unassigned'?x.coach:null;if(!n)return;(by[n]=by[n]||[]).push(x)});
   return Object.entries(by).map(([name,xs])=>{const cm=cmsOf(c.id).some(m=>m.toLowerCase()===name.toLowerCase())||(isTy(name)&&o.role==='CM'),acu=xs.filter(x=>paceOf(x)>=30).length;
-    return {name,role:cm?'CM':'Coach',creators:xs.length,acu,rate:cm?r.cm:r.coach,pay:acu*(cm?r.cm:r.coach)}}).sort((a,b)=>b.pay-a.pay||a.name.localeCompare(b.name));
+    const rate=cm?r.cm:r.coach, close=xs.filter(x=>{const p=paceOf(x);return p>=CLOSE&&p<30}).map(x=>({x,pace:paceOf(x),perWeek:Math.round(paceOf(x)/30*7*10)/10,need:Math.max(1,Math.ceil(7-paceOf(x)/30*7))})).sort((a,b)=>b.pace-a.pace);
+    return {name,role:cm?'CM':'Coach',creators:xs.length,acu,rate,pay:acu*rate,close,could:(acu+close.length)*rate}}).sort((a,b)=>b.pay-a.pay||a.name.localeCompare(b.name));
 }
 const usd=n=>'$'+Math.round(n).toLocaleString('en-US');
+const INCOPEN={};
+// The incentive message for one coach: where they are, and what a few more posts from their close creators would add.
+const incMsg=(c,x)=>`Hey ${first(x.name)}! Quick ${c.name} update: you're at ${x.acu} active creator unit${x.acu===1?'':'s'} right now (creators on pace for 30+ posts a month), about ${usd(x.pay)}/mo.\n\n${x.close.length} of your creators ${x.close.length===1?'is':'are'} close:\n${x.close.map(k=>`• ${k.x.name}: posting ~${k.perWeek}/week, needs ${k.need} more a week`).join('\n')}\n\nGet them posting daily and you'd be at ${x.acu+x.close.length} ACU, about ${usd(x.could)}/mo (+${usd(x.could-x.pay)}).`;
+function incRow(c,x){
+  const id='inc_'+(c.id+'_'+x.name).replace(/[^a-z0-9]/gi,'_');
+  return `<tr><td colspan="9" style="padding:6px 18px 16px 62px;white-space:normal"><div class="card" style="box-shadow:none;padding:14px 16px">
+    <div style="font-weight:700;margin-bottom:6px">${esc(x.name)}: ${usd(x.pay)} now → <span class="grn">${usd(x.could)}</span> if ${x.close.length===1?'this creator posts':'these '+x.close.length+' creators post'} daily</div>
+    <div class="tw" style="box-shadow:none;margin:8px 0"><table><thead><tr><th>Creator</th><th class="n">Pace / month</th><th class="n">Posting / week</th><th class="n">Needs / week</th><th class="n">Adds</th></tr></thead><tbody>${x.close.map(k=>`<tr><td><b>${esc(k.x.name)}</b> <span class="faint">${esc(k.x.channel||'')}</span></td><td class="n">${k.pace}</td><td class="n">${k.perWeek}</td><td class="n amb">+${k.need}</td><td class="n grn">+${usd(x.rate)}</td></tr>`).join('')}</tbody></table></div>
+    <textarea id="${id}" rows="6">${esc(incMsg(c,x))}</textarea><div class="actions"><button class="sm pri" data-copyta="${id}">Copy message for ${esc(first(x.name))}</button><span class="hint">Close = on pace for ${CLOSE}–29 posts a month. An ACU is 30+.</span></div></div></td></tr>`;
+}
 const payOf=c=>c?payRows(c).reduce((a,r)=>a+r.pay,0):null;
 const PAYOPEN={};
 function payTable(){
   const camps=oversee().filter(o=>o.active).map(o=>camp(o.id)).filter(c=>c&&c.creators.length), r=RATES();
   if(!camps.length)return '';
-  return `<h2>Estimated pay <span class="sub">per month · ACU × $${r.cm} for CMs, × $${r.coach} for coaches · <a class="lk" href="#settings">rates &amp; CMs</a></span></h2><div class="tw"><table><thead><tr><th>Campaign / person</th><th>Role</th><th class="n">Creators</th><th class="n">ACU (est.)</th><th class="n">Rate</th><th class="n">Est. pay</th></tr></thead><tbody>${camps.map(c=>{const rows=payRows(c),open=!!PAYOPEN[c.id],tot=rows.reduce((a,x)=>a+x.pay,0),un=c.creators.filter(x=>!x.coach||x.coach==='Unassigned').length;
-    return `<tr data-payopen="${esc(c.id)}" style="cursor:pointer"><td><div class="cname"><span class="chev" style="display:inline-block;transform:rotate(${open?90:0}deg)">›</span><span class="clogo">${esc(c.name[0])}</span>${esc(c.name)} <span class="faint" style="font-weight:400;font-size:12.5px">${rows.length===1?'1 person':rows.length+' people'}</span></div></td><td></td><td class="n">${c.creators.length}</td><td class="n"><b>${acuOf(c)}</b></td><td></td><td class="n" style="font-weight:800;font-size:16px">${usd(tot)}</td></tr>`+
-      (open?rows.map(x=>`<tr><td style="padding-left:62px">${esc(x.name)}</td><td><span class="tag ${x.role==='CM'?'acc':'blu'}">${x.role}</span></td><td class="n">${x.creators}</td><td class="n">${x.acu}</td><td class="n mute">$${x.rate}</td><td class="n"><b>${usd(x.pay)}</b></td></tr>`).join('')+(un?`<tr><td colspan="6" class="hint" style="padding-left:62px">${plural(un,'creator')} with no coach in LaunchPoint are left out</td></tr>`:''):'')}).join('')}</tbody></table></div>`;
+  return `<h2>Estimated pay <span class="sub">per month · ACU × $${r.cm} for CMs, × $${r.coach} for coaches · <a class="lk" href="#settings">rates &amp; CMs</a></span></h2><div class="tw"><table><thead><tr><th>Campaign / person</th><th>Role</th><th class="n">Creators</th><th class="n">ACU (est.)</th><th class="n">Rate</th><th class="n">Est. pay</th><th class="n" title="Creators on pace for 20 to 29 posts a month: a few more posts each and they count as an ACU">Close to ACU</th><th class="n">Could make</th><th></th></tr></thead><tbody>${camps.map(c=>{const rows=payRows(c),open=!!PAYOPEN[c.id],tot=rows.reduce((a,x)=>a+x.pay,0),un=c.creators.filter(x=>!x.coach||x.coach==='Unassigned').length;
+    return `<tr data-payopen="${esc(c.id)}" style="cursor:pointer"><td><div class="cname"><span class="chev" style="display:inline-block;transform:rotate(${open?90:0}deg)">›</span><span class="clogo">${esc(c.name[0])}</span>${esc(c.name)} <span class="faint" style="font-weight:400;font-size:12.5px">${rows.length===1?'1 person':rows.length+' people'}</span></div></td><td></td><td class="n">${c.creators.length}</td><td class="n"><b>${acuOf(c)}</b></td><td></td><td class="n" style="font-weight:800;font-size:16px">${usd(tot)}</td><td class="n">${rows.reduce((a,x)=>a+x.close.length,0)||''}</td><td class="n grn" style="font-weight:700">${rows.some(x=>x.close.length)?usd(rows.reduce((a,x)=>a+x.could,0)):''}</td><td></td></tr>`+
+      (open?rows.map(x=>`<tr><td style="padding-left:62px">${esc(x.name)}</td><td><span class="tag ${x.role==='CM'?'acc':'blu'}">${x.role}</span></td><td class="n">${x.creators}</td><td class="n">${x.acu}</td><td class="n mute">$${x.rate}</td><td class="n"><b>${usd(x.pay)}</b></td><td class="n">${x.close.length||'—'}</td><td class="n">${x.close.length?`<b class="grn">${usd(x.could)}</b> <span class="tag grn">+${usd(x.could-x.pay)}</span>`:'—'}</td><td>${x.close.length?`<button class="sm ghost" data-incopen="${esc(c.id+'|'+x.name)}">${INCOPEN[c.id+'|'+x.name]?'Hide':'Who'}</button>`:''}</td></tr>${x.close.length&&INCOPEN[c.id+'|'+x.name]?incRow(c,x):''}`).join('')+(un?`<tr><td colspan="9" class="hint" style="padding-left:62px">${plural(un,'creator')} with no coach in LaunchPoint are left out</td></tr>`:''):'')}).join('')}</tbody></table></div>`;
 }
 /* ---------- campaigns I oversee (Settings) + overview ---------- */
 const DEFCAMPS=[{id:'capcut',name:'CapCut',role:'CM',active:true},{id:'yri',name:'YRI',role:'Coach',active:true},{id:'artlist',name:'Artlist',role:'GigaCM',active:true},{id:'creatify',name:'Creatify',role:'GigaCM',active:true},{id:'melius',name:'Melius',role:'GigaCM',active:true},{id:'weave',name:'Weave (Figma)',role:'GigaCM',active:false},{id:'astrocade',name:'Astrocade',role:'GigaCM',active:false}];
@@ -1611,7 +1667,7 @@ async function sendTo(ids,text){
 }
 async function rescan(scope){if(await act([{type:'rescan',scope}]))toast(fireMsg());$('#menu').classList.remove('on');render()}
 document.addEventListener('click',async e=>{
-  const t=e.target.closest('[data-rescan],[data-recheck],[data-copyreply],[data-welcome],[data-copyta],[data-bulk],[data-cancel],[data-fc],[data-ff],[data-who],[data-tf],[data-markread],[data-unread],[data-showread],[data-sendreply],[data-sendcoach],[data-cof],[data-sendwelcome],[data-rank],[data-clearq],[data-rcamp],[data-runaudit],[data-openmenu],[data-fullaudit],[data-jobinfo],[data-jobclose],[data-jobstop],[data-det],[data-detclose],[data-dismiss],[data-brief],[data-chat],[data-savesettings],[data-resetsettings],[data-mmsend],[data-mmreset],[data-offboard],[data-calday],[data-ccheck],[data-ccsave],[data-payopen],[data-saverates],[data-fmc],[data-fmf],[data-fmopen],[data-fmrefresh],[data-savetpl],[data-weeklysend],#mm_send,#scanbtn,#runparts')||e.target, d=t.dataset||{};
+  const t=e.target.closest('[data-rescan],[data-recheck],[data-copyreply],[data-welcome],[data-copyta],[data-bulk],[data-cancel],[data-fc],[data-ff],[data-who],[data-tf],[data-markread],[data-unread],[data-showread],[data-sendreply],[data-sendcoach],[data-cof],[data-sendwelcome],[data-rank],[data-clearq],[data-rcamp],[data-runaudit],[data-openmenu],[data-fullaudit],[data-jobinfo],[data-jobclose],[data-jobstop],[data-det],[data-detclose],[data-dismiss],[data-brief],[data-chat],[data-savesettings],[data-resetsettings],[data-mmsend],[data-mmreset],[data-offboard],[data-calday],[data-ccheck],[data-ccsave],[data-payopen],[data-saverates],[data-incopen],[data-fmc],[data-fmf],[data-fmopen],[data-fmrefresh],[data-savetpl],[data-weeklysend],#mm_send,#scanbtn,#runparts')||e.target, d=t.dataset||{};
   if(d.dismiss){e.preventDefault();const ids=d.dismiss.split(',');(S.queue||[]).forEach(a=>{if(ids.includes(a.id))a.dismissed=true});render();
     if(live)try{const r=await fetch('api/actions/dismiss',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids})});if(!r.ok)throw 0;await load()}catch(err){toast('Could not clear it')}return}
   if(d.chat){if(d.chat==='open')CHATOPEN=true;else if(d.chat==='close')CHATOPEN=false;else if(d.chat==='clear')CHAT=[];renderChat();return}
@@ -1626,6 +1682,7 @@ document.addEventListener('click',async e=>{
   if(d.fmf){FMF=d.fmf;render();return}
   if(d.fmopen){FMOPEN[d.fmopen]=!FMOPEN[d.fmopen];render();return}
   if(d.fmrefresh){if(!live)return toast('Preview: formats load on the live portal');toast('Loading Relay formats from LaunchPoint…');try{const r=await fetch('api/formats/refresh',{method:'POST'}),j=await r.json();if(!r.ok||j.error)throw new Error(j.error||'failed');toast('Relay formats updated');await load()}catch(err){toast('Could not load: '+err.message)}return}
+  if(d.incopen){INCOPEN[d.incopen]=!INCOPEN[d.incopen];render();return}
   if(d.payopen){PAYOPEN[d.payopen]=!PAYOPEN[d.payopen];render();return}
   if(d.saverates){const cms={};document.querySelectorAll('[data-cms]').forEach(i=>cms[i.dataset.cms]=i.value);saveSettings({rates:{cm:+$('#rate_cm').value,coach:+$('#rate_coach').value},cms},'Pay settings saved');return}
   if(d.weeklysend){weeklySend();return}
@@ -1639,6 +1696,8 @@ document.addEventListener('click',async e=>{
   if(d.jobstop){if(!confirm('Stop this audit? If the Mac Mini is still writing it, the result is still saved when it finishes, but the Mac Mini is freed for other jobs now.'))return;
     try{const r=await fetch('api/actions/'+d.jobstop,{method:'DELETE'});if(!r.ok)throw new Error((await r.json()).error);toast('Audit stopped');await load()}catch(err){toast('Failed: '+err.message)}return}
   if(d.openmenu){e.preventDefault();const m=$('#menu');m.classList.add('on');renderMenu();scrollTo(0,0);return}
+  if(e.target.closest('#menubtn')){document.body.classList.add('navopen');return}
+  if(e.target.id==='navshade'){document.body.classList.remove('navopen');return}
   if(e.target.closest('#themebtn')){toggleTheme();return}
   if(t.id==='scanbtn'){const m=$('#menu');m.classList.toggle('on');if(m.classList.contains('on'))renderMenu();return}
   if(!e.target.closest('.menuwrap'))$('#menu').classList.remove('on');
@@ -1701,7 +1760,7 @@ document.addEventListener('change',e=>{
 document.addEventListener('submit',e=>{if(e.target.id==='chatform'){e.preventDefault();const q=$('#chatq'),v=q&&q.value.trim();if(v&&!CHATBUSY)askChat(v.slice(0,2000))}});
 document.addEventListener('input',e=>{const d=e.target.dataset||{};if(d.mmtext!=null)MMD[d.mmtext]=e.target.value;if(d.offtext!=null)OFFD[d.offtext]=e.target.value;if(e.target.id==='tpl_clientCheck')TPLD.clientCheck=e.target.value;if(e.target.id==='tpl_weekly')TPLD.weekly=e.target.value;if(e.target.id==='fmq'){FMQ=e.target.value;clearTimeout(window.__fmq);window.__fmq=setTimeout(()=>{render();const i=$('#fmq');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}},250)}if(d.setname!=null&&SET)SET[+d.setname].name=e.target.value;if(e.target.id==='wl_text'){WLT[e.target.dataset.c]=e.target.value;$('#wl_prev').innerHTML=mentions(fill(e.target.value,'Jordan'))}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){$('#menu').classList.remove('on');JOB=null;renderJob();DET=null;renderDet()}});
-addEventListener('hashchange',()=>{render();scrollTo(0,0)});
+addEventListener('hashchange',()=>{document.body.classList.remove('navopen');render();scrollTo(0,0)});
 load();
 setInterval(()=>{if(live&&!typing()&&!$('#menu').classList.contains('on'))load()},30000);
 </script>
