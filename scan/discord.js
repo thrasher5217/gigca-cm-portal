@@ -82,9 +82,11 @@
       if (u) author = u.innerText.trim();
       const tm = li.querySelector('time[datetime]');
       const ct = [...li.querySelectorAll('[id^="message-content-"]')].find(e => !e.closest('[id^="message-reply-context-"]'));
-      const acc = li.querySelector('[id^="message-accessories-"]'), txt = (ct ? ct.innerText : '').trim();
+      const acc = li.querySelector('[id^="message-accessories-"]'), isB = !!li.querySelector('[class*="botTag"],[class*="appTag"]');
+      // bot posts (e.g. "video submitted for review", "video approved") often keep their text in an embed
+      const txt = ((ct ? ct.innerText : '') + (isB && acc ? ' ' + acc.innerText : '')).trim();
       const rc = li.querySelector('[id^="message-reply-context-"]'), ru = rc && rc.querySelector('[id^="message-username-"],[class*="username"]');
-      if (author && tm) out.push({ id: li.id.split('-').pop(), a: author, t: tm.getAttribute('datetime'), x: txt.slice(0, 400) || (acc && acc.children.length ? '[attachment]' : ''), b: !!li.querySelector('[class*="botTag"],[class*="appTag"]'), r: ru ? ru.innerText.replace(/^@/, '').trim() : null,
+      if (author && tm) out.push({ id: li.id.split('-').pop(), a: author, t: tm.getAttribute('datetime'), x: txt.slice(0, 400) || (acc && acc.children.length ? '[attachment]' : ''), b: isB, r: ru ? ru.innerText.replace(/^@/, '').trim() : null,
         // me = Ty (the logged-in account) reacted to this message: Discord marks his own reactions as pressed
         me: !!li.querySelector('[id^="message-reactions-"] [aria-pressed="true"], [class*="reactionMe"], [class*="reaction_"][class*="selected"]'),
         // rx = someone reacted to this message (Discord only shows who on hover). In a creator channel that's the coach.
@@ -106,7 +108,10 @@
   const QUESTION = /\?|\b(what|whats|what's|when|where|why|how|who|which|wdym|hbu)\b|^\s*(can|could|should|shall|do|does|did|is|are|am|was|were|would|have|has|any|anyone)\b/im;
   const PROBLEM = /\b(help|need|issue|problem|wrong|error|stuck|confused|can'?t|won'?t|not|banned|flagged|shadow ?banned|pay|paid|payment|money|invoice|link)\b/i;
   // No reply needed: a short acknowledgment ("ok", "thanks!", "🔥") with no question or problem in it. Attachments need a look.
-  const noReply = x => { x = String(x || '').trim(); return !x || (x.length <= 60 && x !== '[attachment]' && ACK.test(x) && !QUESTION.test(x) && !PROBLEM.test(x)); };
+  // Video review: a request always needs a reply; an approval (or rejection) of a video is a reply to everything before it.
+  const REVIEW = /\b(review|approv(e|al))\b[^\n]{0,40}\b(video|vid|post|draft|submission|content|clip|this)\b|\b(video|vid|post|draft|submission|content|clip)s?\b[^\n]{0,40}\b(review|approv(e|al)|submitted)\b|\b(submitted|uploaded|sent)\b[^\n]{0,30}\b(video|vid|post|draft|clip|submission)s?\b|\bready for (a )?review\b|\bneeds? (a )?review\b|\b(can|could|pls|please) (you |u )?(review|approve|check|look at)\b|\bthoughts on (this|my)\b/i;
+  const DECIDED = /\b(approved|rejected|declined|changes requested|request(ed)? changes|good to post|ok to post|okay to post|go ahead and post|lgtm)\b|✅/i;
+  const noReply = x => { x = String(x || '').trim(); if (REVIEW.test(x)) return false; return !x || (x.length <= 60 && x !== '[attachment]' && ACK.test(x) && !QUESTION.test(x) && !PROBLEM.test(x)); };
   // When the reply clock starts for a run of creator messages: at the first message that needs a reply (null = none does).
   // Ty reacting to a message counts as acknowledging it and everything before it in the run; only later messages can start it.
   // A reaction on a creator message (Ty's, or anyone's in a creator channel: that's the coach) acknowledges it and everything before it in the run.
@@ -148,12 +153,16 @@
     const staff = new Set(Object.keys(seenIn).filter(a => seenIn[a] >= 3)), now = Date.now(), wk = now - 7 * 864e5, mo = now - 31 * 864e5, un = [], tagged = [], channels = {}, rt = {}, wins = {}, winsBy = {}, posts = {}, resp = {}, acks = {};
     for (const c of chans) {
       const key = c.cat.replace(/['’]s Creators.*$/i, '').trim(), coach = opt.coach || COACH[key] || key, general = /announcement|general/i.test(c.name);
-      const hs = c.msgs.filter(m => !isBot(m)).map(m => ({ id: m.id, a: clean(m.a), t: +new Date(m.t), x: m.x, me: m.me, rx: m.rx, r: m.r, st: staffRe ? staffRe.test(clean(m.a)) || (opt.freq && staff.has(clean(m.a))) : staff.has(clean(m.a)) })), runs = [];
+      // Bots are skipped, except video review posts: a review request waits on the coach like a creator message,
+      // and an approval/rejection counts as the coach's (or Ty's) reply to the creator's earlier messages.
+      const hs = c.msgs.filter(m => !isBot(m) || DECIDED.test(m.x) || REVIEW.test(m.x)).map(m => { const bot = isBot(m), ap = bot ? DECIDED.test(m.x) : false;
+        const st = bot ? ap : staffRe ? staffRe.test(clean(m.a)) || (opt.freq && staff.has(clean(m.a))) : staff.has(clean(m.a));
+        return { id: m.id, a: clean(m.a), t: +new Date(m.t), x: m.x, me: m.me, rx: m.rx, r: m.r, st, ap: ap || (st && DECIDED.test(m.x) && /\b(approved|rejected|good to post|ok to post|okay to post|go ahead and post)\b|✅/i.test(m.x)), bot }; }), runs = [];
       for (const m of hs) { const L = runs[runs.length - 1]; if (L && L.st === m.st) { L.x += '\n' + m.x; L.end = m.t; L.n++; L.ms.push(m); } else runs.push({ st: m.st, a: m.a, t: m.t, end: m.t, x: m.x, n: 1, id: m.id, ms: [m] }); }
       // check-in windows per staff author; only the coach's own messages count (decided after all channels are read)
-      hs.forEach(m => { if (m.st && m.t > mo) { const w = win(m.t), by = (winsBy[coach] = winsBy[coach] || {}); posts[coach] = posts[coach] || {}; posts[coach][m.a] = (posts[coach][m.a] || 0) + 1; if (w) (by[m.a] = by[m.a] || new Set()).add(w); } });
+      hs.forEach(m => { if (m.st && !m.bot && m.t > mo) { const w = win(m.t), by = (winsBy[coach] = winsBy[coach] || {}); posts[coach] = posts[coach] || {}; posts[coach][m.a] = (posts[coach][m.a] || 0) + 1; if (w) (by[m.a] = by[m.a] || new Set()).add(w); } });
       // Someone wrote @Ty in this channel since Ty last spoke or reacted here: it's waiting on Ty himself, whoever the coach is.
-      let lastTyI = -1; hs.forEach((m, i) => { if (isTyName(m.a) || m.me) lastTyI = i; });
+      let lastTyI = -1; hs.forEach((m, i) => { if (isTyName(m.a) || m.me || m.ap) lastTyI = i; }); // approving a video answers an @Ty too
       const tagI = hs.findIndex((m, i) => i > lastTyI && !isTyName(m.a) && /@Ty\b|@tym0559/i.test(m.x) && now - m.t < 7 * 864e5);
       if (tagI >= 0) { const tm = hs[tagI], rest = hs.slice(tagI);
         tagged.push({ id: c.id + '-t' + tm.t, channelId: c.id, messageId: tm.id || null, startAt: new Date(tm.t).toISOString(), lastAt: new Date(rest[rest.length - 1].t).toISOString(), channel: '#' + c.name, coach, creator: tm.a,
