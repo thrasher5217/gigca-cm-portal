@@ -118,6 +118,9 @@
     lead: /^(Rich Lin|Andrew Shin|Henry Pan|RichBot|Robo-?Pan|benlemwomper|andrewcshin|henrypandisc)/i };
   const isTyName = a => /^Ty\b/i.test(a || '') || /^tym0559/i.test(a || '');
   const MENTION = /@Ty\b|@tym0559|@UGC Op/i, ALLPING = /@everyone|@here/i;
+  // a message from Ty that asks someone for something
+  const ASKRE = /\?|@\w|\b(please|pls|plz|need (you|u)|can (you|u)|could (you|u)|make sure|by (eod|tonight|tomorrow|today|end of day|\d)|send|post|update|fix|let me know|lmk|confirm|get (this|that|it|these)|have .{1,30} ready|follow up|reach out|remove|add)\b/i;
+  const EODRE = /\bEOD\b|end of day|daily (update|report|recap)|progress (update|report)|day recap/i;
   // One item per channel, or null when nothing there needs Ty. Ty replying in the channel clears it.
   function coachItem(ch, name, ms, now) {
     let lastTy = -1; ms.forEach((m, i) => { if (isTyName(m.a) || m.me) lastTy = i; }); // a reaction from Ty counts as his answer
@@ -241,14 +244,23 @@
       const G = COACHES; D.progress = 'coaches'; go(`/channels/${G.id}`); await sleep(3500);
       const sb = await sidebar(), list = sb.filter(x => !x.isCat && x.catName && G.cats.test(x.catName) && !G.skip.test(x.catName) && !G.skipIds.includes(x.id) && !G.skipCh.test(x.name) && !/voice channel|stage channel/i.test(x.name));
       if (!list.length) throw new Error('no matching categories (is the Launchpoint Coaches server in the server list?)');
-      const now = Date.now(), items = [];
+      const now = Date.now(), items = [], asks = [], eods = [];
       for (const [i, ch] of list.entries()) {
         D.progress = `coaches ${i}/${list.length}`;
         const name = ch.name.replace(/ \(.*$/, '').replace(/^unread, /, '').replace(/^\d+ mentions?, /, ''), unread = /unread|mention/i.test(ch.name);
         const ms = (await read(`/channels/${G.id}/${ch.id}`, ch.id).catch(() => [])).map(m => ({ ...m, a: clean(m.a), t: +new Date(m.t) })).filter(m => !isBot(m) || G.lead.test(m.a));
         const item = coachItem(ch, name, ms, now); if (item) items.push({ ...item, unread });
+        // Ty's latest request in this channel (last 7 days) and what happened after it
+        const ask = [...ms].reverse().find(m => isTyName(m.a) && now - m.t < 7 * 864e5 && String(m.x || '').length >= 12 && !noReply(m.x) && ASKRE.test(m.x));
+        if (ask) { const after = ms.filter(m => m.t > ask.t && !isTyName(m.a)), names = [...String(ask.x).matchAll(/@([A-Z][\w.'-]*(?: [A-Z][\w.'-]*)?)/g)].map(x => x[1]).filter(n => !/^(everyone|here|Ty)\b/i.test(n));
+          const to = names.length ? [...new Set(names)].join(', ') : /general|announce|ops/i.test(name) ? 'Team (#' + name + ')' : name.replace(/^[^\w]+/, '').split('-').map(w => w ? w[0].toUpperCase() + w.slice(1) : '').join(' ');
+          asks.push({ id: ch.id + '-' + ask.t, channelId: ch.id, messageId: ask.id || null, channel: '#' + name, category: ch.catName || '', to, at: new Date(ask.t).toISOString(), text: String(ask.x).slice(0, 500),
+            status: after.length ? 'replied' : 'no reply', reply: after.length ? after.slice(0, 3).map(m => m.a + ': ' + m.x).join(' / ').slice(0, 400) : null, repliedAt: after.length ? new Date(after[0].t).toISOString() : null, repliedBy: after.length ? after[0].a : null }); }
+        // samples of Ty's end-of-day reports, so the daily brief can match his format
+        ms.filter(m => isTyName(m.a) && String(m.x || '').length > 150 && EODRE.test(m.x) && now - m.t < 21 * 864e5).forEach(m => eods.push({ at: new Date(m.t).toISOString(), channel: '#' + name, text: String(m.x).slice(0, 1800) }));
       }
-      D.coaches = { guildId: G.id, scannedAt: new Date().toISOString(), channels: list.length, items: items.sort((a, b) => b.waitingMin - a.waitingMin) };
+      D.coaches = { guildId: G.id, scannedAt: new Date().toISOString(), channels: list.length, items: items.sort((a, b) => b.waitingMin - a.waitingMin),
+        asks: asks.sort((a, b) => (a.at < b.at ? 1 : -1)), eodSamples: eods.sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 3) };
     } catch (e) { D.errors.push('coaches: ' + e); }
     // Ty's own waiting creators (CapCut + YRI), keyed "#channel" for CapCut and "yri #channel" for YRI.
     const line = (cid, u) => `${dkey(cid, u.channel)} | ${Math.round(u.waitingMin / 60)}h | COACH SAID: ${u.context.replace(/\n/g, ' ').slice(-160)} | CREATOR: ${u.message.replace(/\n/g, ' / ').slice(0, 360)}`;
@@ -258,11 +270,13 @@
     // @Ty tags in any campaign's creator channels, keyed "tag <campaign> #channel"
     D.mine = D.mine.concat(D.campaigns.flatMap(c => (c.tagged || []).map(t => `tag ${c.id} ${t.channel} | ${Math.round(t.waitingMin / 60)}h | TAGGED TY (coach ${t.coach}) | LAST STAFF MSG: ${t.context.replace(/\n/g, ' ').slice(-160)} | MESSAGES: ${t.message.replace(/\n/g, ' / ').slice(0, 360)}`)));
     // Coaches server items, keyed "coaches #channel": who | why it needs Ty | what they said
+    D.askLines = (D.coaches ? D.coaches.asks : []).map(a => `ask ${a.channel} | to ${a.to} | asked ${a.at} | TY ASKED: ${a.text.replace(/\n/g, ' / ').slice(0, 300)} | AFTER: ${a.reply ? a.reply.replace(/\n/g, ' / ') : '(nothing yet)'}`);
     D.coachLines = (D.coaches ? D.coaches.items : []).map(it => `coaches ${it.channel} (${it.category}) | ${Math.round(it.waitingMin / 60)}h | ${it.kind} | TY LAST SAID: ${it.context.replace(/\n/g, ' ').slice(-120)} | THEY SAID: ${it.text.replace(/\n/g, ' / ').slice(0, 400)}`);
     D.progress = 'done'; D.done = true;
   })();
-  window.discSubmit = (drafts, acks, token) => {
-    const D = window.__disc; drafts = drafts || {}; acks = acks || [];
+  window.discSubmit = (drafts, acks, token, askStatus) => {
+    const D = window.__disc; drafts = drafts || {}; acks = acks || []; askStatus = askStatus || {};
+    if (D.coaches) D.coaches.asks = D.coaches.asks.map(a => { const v = askStatus['ask ' + a.channel]; return v && typeof v === 'object' && ['done', 'in progress', 'replied', 'no reply', 'not done'].includes(v.status) ? { ...a, status: v.status, note: String(v.note || '').slice(0, 200) } : a; });
     for (const c of D.campaigns) { c.unanswered.forEach(u => { const k = dkey(c.id, u.channel); if (acks.includes(k)) u.ack = true; if (MINE.includes(c.id) && drafts[k]) u.draft = drafts[k]; }); c.unanswered = c.unanswered.filter(u => !u.ack).map(({ ack, ...u }) => u); }
     for (const cu of D.channelUpdates || []) if (cu.item) { const k = dkey(cu.campaign, cu.item.channel); if (acks.includes(k)) cu.item = null; else { if (drafts[k]) cu.item.draft = drafts[k]; delete cu.item.ack; } }
     for (const c of D.campaigns) c.tagged = (c.tagged || []).filter(t => !acks.includes(`tag ${c.id} ${t.channel}`)).map(t => drafts[`tag ${c.id} ${t.channel}`] ? { ...t, draft: drafts[`tag ${c.id} ${t.channel}`] } : t);

@@ -140,6 +140,18 @@ a.lk{color:var(--acc);text-decoration:none;font-size:12px;font-weight:500;white-
 .empty{padding:28px;text-align:center;color:var(--t3);background:var(--s1);border:1px dashed var(--line2);border-radius:12px}
 
 /* job progress panel */
+#chatpanel .chatfab{position:fixed;right:20px;bottom:20px;z-index:60;border-radius:24px;padding:10px 20px;font-weight:600;background:var(--acc2);color:#fff;border:0;box-shadow:0 6px 24px rgba(0,0,0,.35);cursor:pointer}
+#chatpanel .chatbox{position:fixed;right:20px;bottom:20px;z-index:60;width:min(420px,calc(100vw - 32px));height:min(560px,calc(100vh - 40px));background:var(--s1);border:1px solid var(--line);border-radius:14px;display:flex;flex-direction:column;box-shadow:0 10px 40px rgba(0,0,0,.45)}
+.chathead{display:flex;align-items:center;gap:6px;padding:10px 12px;border-bottom:1px solid var(--line)}.chathead .sp{flex:1}
+.chatlog{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:8px}
+.chatlog .cm{padding:8px 11px;border-radius:10px;max-width:88%;line-height:1.45;font-size:13.5px;white-space:normal}
+.chatlog .cm.user{align-self:flex-end;background:var(--accbg);color:var(--text)}.chatlog .cm.assistant{align-self:flex-start;background:var(--s2)}
+.chatlog .cb{display:block;padding-left:4px}
+.chatin{display:flex;gap:6px;padding:10px;border-top:1px solid var(--line)}.chatin input{flex:1}
+.blist{margin:4px 0 8px 18px;padding:0}.blist li{margin:3px 0;line-height:1.45}
+.card h4{margin:12px 0 4px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--t2)}
+.mmrow{display:grid;grid-template-columns:22px 1fr;gap:8px;padding:10px 0;border-top:1px solid var(--line)}.mmrow textarea{min-height:52px;margin-top:6px}.mmrow.off{opacity:.55}
+.mmsend{position:sticky;bottom:0;background:var(--bg);padding:10px 0;z-index:5}
 #jobpanel,#detpanel{position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;padding:16px}
 #jobpanel.on,#detpanel.on{display:flex}
 #detpanel .box{background:var(--s1);border:1px solid var(--line2);border-radius:14px;box-shadow:var(--shadow);width:520px;max-width:100%;max-height:86vh;overflow:auto;padding:18px 20px;animation:pop .14s ease-out}#detpanel h3{margin:0 0 2px;font-size:15px;display:flex;align-items:center;gap:8px}
@@ -250,9 +262,11 @@ const ICON={
   camp:'<path d="M4 4h16v16H4z" opacity=".0"/><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',
   people:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/>',
   chat:'<path d="M4 5h16v11H8l-4 4z"/>',
-  doc:'<path d="M6 3h9l5 5v13H6z"/><path d="M14 3v6h6"/>'};
+  doc:'<path d="M6 3h9l5 5v13H6z"/><path d="M14 3v6h6"/>',
+  sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  gear:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'};
 const svg=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICON[k]}</svg>`;
-const VIEWS=[['today','Today','today'],['capcut','CapCut','camp'],['artlist','Artlist','camp'],['creatify','Creatify','camp'],['melius','Melius','camp'],['yri','YRI','camp'],['coaches','Coaches server','chat'],['creators','Creators & flags','people'],['slack','Slack & DMs','chat'],['audits','Weekly audits','doc']];
+const VIEWS=[['today','Today','today'],['capcut','CapCut','camp'],['artlist','Artlist','camp'],['creatify','Creatify','camp'],['melius','Melius','camp'],['yri','YRI','camp'],['coaches','Coaches server','chat'],['creators','Creators & flags','people'],['slack','Slack & DMs','chat'],['audits','Weekly audits','doc'],['brief','Daily brief','sun'],['settings','Settings','gear']];
 // CapCut Discord channels used in the welcome message (<#id> renders as a channel link in Discord).
 const CH={startHere:'1569757043642867835',tyAnn:'1570964214728630322'};
 const CHNAME={[CH.startHere]:'🏁-start-here',[CH.tyAnn]:'team-ty-announcements'};
@@ -733,9 +747,9 @@ function render(){
     (ls.part?`<span class="pillinfo" title="Only part of the data was refreshed">Recheck · ${esc(describeScope(ls.part.runScope||ls.part.scope))} <b>${ago(ls.part.finishedAt)}</b></span>`:'');
   const probs=statusLines().filter(l=>l.k!=='on');
   $('#banner').innerHTML=(probs.length?`<div class="mstatus ${probs.some(l=>l.k==='bad')?'':probs.some(l=>l.k==='off')?'warn':'info'}">${probs.map(stLine).join('')}</div>`:'')+(offline?'<div class="sample"><b>Can\'t reach the portal server right now</b> (it may be restarting). Showing the last data loaded; retrying every few seconds.</div>':S.sample?'<div class="sample"><b>Sample data.</b> Names and numbers are made up to show the layout.</div>':'');
-  $('#view').innerHTML=CAMPS.includes(v)?vCampaign(v,sub):({today:vToday,coaches:vCoaches,creators:vCreators,slack:vSlack,audits:vAudits}[v]||vToday)();
+  $('#view').innerHTML=CAMPS.includes(v)?vCampaign(v,sub):({today:vToday,coaches:vCoaches,creators:vCreators,slack:vSlack,audits:vAudits,brief:vBrief,settings:vSettings}[v]||vToday)();
   if($('#menu').classList.contains('on'))renderMenu();
-  renderProgress();renderJob();
+  renderProgress();renderJob();if(!$('#chatpanel'))renderChat();
 }
 const kpi=(v,l,cls='')=>`<div class="kpi"><div class="v ${cls}">${v}</div><div class="l">${l}</div></div>`;
 
@@ -780,6 +794,12 @@ function vToday(){
     kpi(mine.filter(r=>has(r,'missed')).length,'CapCut missed yesterday')+
     kpi(st('warming'),'Warming up (all campaigns)','blu')+
     kpi(rows.filter(r=>has(r,'cut')).length,'Cut candidates')+'</div>';
+  h+=campOverview();
+  const b=B_();
+  h+=`<div class="bar" style="margin-top:22px"><h2 style="margin:0">Today <span class="sub">${b?`brief ${ago(S.brief.generatedAt)}${b.summary?'':''}`:'no brief yet'}</span></h2><span class="sp"></span><a class="lk" href="#brief">Daily brief →</a></div>${b&&b.summary?`<p class="lede" style="margin-top:0">${esc(b.summary)}</p>`:''}`;
+  h+=`<div class="cards">${calendarCard()}${slackCard(false)||`<div class="card"><h3>Slack · last 48h</h3><div class="hint">${b?'Not in the latest brief.':'Waiting for the first brief.'}</div></div>`}</div>`;
+  h+=bottleneckCards();
+  h+=askTracker(6);
   h+=coachRanking();
   h+='<h2>Campaigns</h2><div class="cards">';
   for(const c of S.campaigns){
@@ -1042,17 +1062,11 @@ function vScale(c){
   const rows=c.creators.map(x=>({c,x,f:flags(c,x)})).filter(r=>has(r,'scale')&&r.x.inDiscord&&r.x.channel);
   return `<p class="lede">Under target CPM and hit expected posts yesterday.</p>`+bulk('scale',rows,'scale');
 }
-const QNOTE='<p class="hint">Replies you Send from Needs reply go out from the Mac Mini as you. Bulk and mass messages are only queued: they are not sent automatically yet. Use the copy buttons for those.</p>';
+const QNOTE='<p class="hint">Messages you Send go out from the Mac Mini as you, one at a time, each in that creator\'s channel.</p>';
 function bulk(id,rows,tpl){
   if(!rows.length)return '<div class="empty">Nobody right now.</div>';
   return `<div class="tw" style="margin-top:12px"><table><thead><tr><th><input type="checkbox" data-all="${id}" checked></th><th>Creator</th><th>Coach</th><th class="n">CPM</th><th class="n">Today</th><th class="n">Yest.</th><th class="n">7d</th></tr></thead><tbody>${rows.map(({x})=>`<tr><td><input type="checkbox" class="pick_${id}" value="${esc(x.id)}" checked></td><td><b>${esc(x.name)}</b> <span class="faint">${esc(x.channel)}</span></td><td class="mute">${esc(x.coach)}</td><td class="n">${money(x.cpm)}</td><td class="n">${x.postsToday}</td><td class="n">${x.postsYesterday}</td><td class="n">${x.posts7d}</td></tr>`).join('')}</tbody></table></div>
-  <div class="bar"><input id="bt_${id}" style="flex:1;min-width:240px" value="${esc(TEMPLATES[tpl].text)}"><button data-bulk="${id}">Queue for selected</button></div>${QNOTE}`;
-}
-function vMass(c){
-  const aud={all:c.creators.filter(x=>x.inDiscord&&x.channel),today:c.creators.filter(x=>x.inDiscord&&x.channel&&x.postsToday===0&&['posting','idle'].includes(cstat(c,x).k))};
-  return `<div class="card"><div class="bar"><label>To <select id="mm_aud"><option value="all">All CapCut creators in Discord (${aud.all.length})</option><option value="today">Active, no post yet today (${aud.today.length})</option></select></label>
-  <label>Template <select id="mm_tpl">${Object.entries(TEMPLATES).map(([k,t])=>`<option value="${k}">${esc(t.label)}</option>`).join('')}</select></label></div>
-  <textarea id="mm_text">${esc(TEMPLATES.checkin.text)}</textarea><div class="bar"><button id="mm_send">Queue for each creator's channel</button><span class="hint">{first} becomes each creator's first name</span></div>${QNOTE}</div>`;
+  <div class="bar"><input id="bt_${id}" style="flex:1;min-width:240px" value="${esc(TEMPLATES[tpl].text)}"><button data-bulk="${id}">Send to selected</button></div>${QNOTE}`;
 }
 function vQueue(id){
   const q=queue().filter(a=>a.type!=='rescan'&&(!id||a.campaign===id)), running=q.filter(a=>a.status==='running').length;
@@ -1067,6 +1081,7 @@ function vCoaches(){
   const C=S.coaches, all=S.coachItems||[], G=(C&&C.guildId)||'1552479657566142566';
   const head=`<div class="bar"><span class="hint">${C?`${C.channels} channels checked ${ago(C.scannedAt)}`:'Not scanned yet'} · CMs, coaches and leadership asking you something: @mentions, replies to you, your #ty-mcguire channel, leadership asks, and questions nobody has answered</span><span class="sp"></span><button class="sm" data-rescan="coaches">↻ Recheck coaches server</button></div>`;
   if(!C)return head+'<div class="empty">The Launchpoint Coaches server is checked in every full check. Run one, or press Recheck.</div>';
+  const tracker=askTracker();
   const groups=[...new Set(all.map(coGroup))], cur=COF==='all'||groups.includes(COF)?COF:'all', list=all.filter(it=>cur==='all'||coGroup(it)===cur).sort((a,b)=>b.waitingMin-a.waitingMin);
   let h=head+`<div class="bar"><div class="seg">${[['all','Everything'],...groups.map(g=>[g,g])].map(([k,l])=>{const n=all.filter(it=>k==='all'||coGroup(it)===k);return `<span class="${cur===k?'on':''}" data-cof="${esc(k)}">${esc(l)}<i class="${n.some(it=>it.kind==='mention'||it.kind==='your channel')?'red':''}">${n.length}</i></span>`}).join('')}</div></div>`;
   const pc={id:'coaches'}, row=(it,extra)=>{const url=`https://discord.com/channels/${G}/${it.channelId}${it.messageId?'/'+it.messageId:''}`,sd=sendOf(pc,it),busy=sd&&(sd.status==='pending'||sd.status==='running'),k=COKIND[it.kind]||[it.kind,''];
@@ -1075,7 +1090,154 @@ function vCoaches(){
     ${extra?`<div class="actions"><a class="lk" href="${esc(url)}" target="_blank" rel="noopener">Open message ↗</a><span class="sp"></span>${extra}</div>`:`<textarea id="d_${esc(it.id)}" style="margin-top:10px" placeholder="Write a reply…" ${busy?'disabled':''}>${esc(busy?sd.text:it.draft||'')}</textarea>
     <div class="actions"><button class="pri sm" data-sendcoach="${esc(it.id)}" ${busy?'disabled':''}>${busy?'Sending…':sd&&sd.status==='failed'?'Try again':'Send'}</button><button class="sm" data-copyreply="${esc(it.id)}" data-url="${esc(url)}">${copied.has(it.id)?'Copied ✓':'Copy & open'}</button>${sd?sendTag(sd):''}<a class="lk" href="${esc(url)}" target="_blank" rel="noopener">Open message ↗</a><span class="sp"></span>${readBtn(coKey(it),it.from+' '+it.channel)}<span class="hint">${it.draft?'AI draft':''}</span></div>`}</div></div>`};
   h+=list.length?`<p class="lede">${plural(list.length,'thread')} waiting on you${cur==='all'?'':' in '+esc(cur)}. Send posts your reply in that channel from the Mac Mini, as you.</p><div class="list">${list.map(it=>row(it)).join('')}</div>`:'<div class="empty">Nothing in the coaches server needs you right now.</div>';
-  return h+readSection(S.readCoach||[],coKey,(it,btn)=>row(it,btn));
+  return h+readSection(S.readCoach||[],coKey,(it,btn)=>row(it,btn))+tracker;
+}
+
+/* ---------- campaigns I oversee (Settings) + overview ---------- */
+const DEFCAMPS=[{id:'capcut',name:'CapCut',role:'CM',active:true},{id:'yri',name:'YRI',role:'Coach',active:true},{id:'artlist',name:'Artlist',role:'GigaCM',active:true},{id:'creatify',name:'Creatify',role:'GigaCM',active:true},{id:'melius',name:'Melius',role:'GigaCM',active:true},{id:'weave',name:'Weave (Figma)',role:'GigaCM',active:false},{id:'astrocade',name:'Astrocade',role:'GigaCM',active:false}];
+const oversee=()=>(S.settings&&S.settings.campaigns&&S.settings.campaigns.length?S.settings.campaigns:DEFCAMPS);
+const ROLETAG={CM:'acc',Coach:'blu',GigaCM:''};
+function campOverview(){
+  const rows=oversee().map(o=>({o,c:camp(o.id)})).sort((a,b)=>(b.o.active-a.o.active));
+  return `<h2>All campaigns <span class="sub">all-time CPM vs target · <a class="lk" href="#settings">edit list</a></span></h2><div class="tw"><table><thead><tr><th>Campaign</th><th>Your role</th><th>Status</th><th class="n">All-time CPM</th><th class="n">Target</th><th class="n">7d CPM</th><th class="n">Creators</th><th class="n">Posted today</th><th class="n">Waiting</th><th>Analytics</th></tr></thead><tbody>${rows.map(({o,c})=>{
+    const at=c&&c.cpmAllTime, tg=c?c.targetCpm:null, posted=c?c.creators.filter(x=>x.postsToday>0).length:null;
+    return `<tr class="${o.active?'':'faint'}"><td><b>${c&&o.active?`<a class="lk" href="#${o.id}" style="font-weight:600">${esc(o.name)}</a>`:esc(o.name)}</b></td><td><span class="tag ${ROLETAG[o.role]||''}">${esc(o.role)}</span></td><td>${o.active?'<span class="tag grn">Active</span>':'<span class="tag">Not active</span>'}</td>
+      <td class="n ${at==null?'':at>tg?'red':'grn'}" style="font-weight:600">${c?money(at):'—'}</td><td class="n mute">${c?money(tg):'—'}</td><td class="n ${!c||c.cpm==null?'':c.cpm>tg?'red':'grn'}">${c?money(c.cpm):'—'}</td>
+      <td class="n">${c?c.creators.length:'—'}</td><td class="n">${c?posted:'—'}</td><td class="n ${c&&waitingOn(c).length?'amb':''}">${c?waitingOn(c).length:'—'}</td><td class="mute">${c?ago(c.scannedAt):o.active?'no data yet':'—'}</td></tr>`}).join('')}</tbody></table></div>`;
+}
+let SET=null; // settings being edited
+function vSettings(){
+  if(!SET)SET=JSON.parse(JSON.stringify(oversee()));
+  return `<p class="lede">Campaigns you oversee right now and your role on each. Inactive campaigns stay on the overview, greyed out, and are left out of the daily brief.</p>
+  <div class="tw"><table><thead><tr><th>Campaign</th><th>Your role</th><th>Active</th></tr></thead><tbody>${SET.map((o,i)=>`<tr><td><input data-setname="${i}" value="${esc(o.name)}" style="width:220px"></td>
+    <td><select data-setrole="${i}">${['CM','Coach','GigaCM'].map(r=>`<option ${o.role===r?'selected':''}>${r}</option>`).join('')}</select></td>
+    <td><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-setactive="${i}" ${o.active?'checked':''}> ${o.active?'Active':'Not active'}</label></td></tr>`).join('')}</tbody></table></div>
+  <div class="bar"><button class="pri" data-savesettings="1">Save</button><button class="ghost" data-resetsettings="1">Undo changes</button>${live?'':'<span class="hint">Preview: not saved</span>'}</div>
+  <h2>Ask the portal</h2><div class="card"><div class="hint">${S.chat&&S.chat.enabled?'The Ask button (bottom right) is on. It answers from the data the portal holds.':'The Ask button needs an Anthropic API key: add <b>ANTHROPIC_API_KEY</b> in Railway → your service → Variables, then redeploy.'}</div></div>`;
+}
+
+/* ---------- Ty's requests to CMs and coaches ---------- */
+const ASKST={done:['Done','grn'],'in progress':['In progress','blu'],replied:['Replied','acc'],'not done':['Not done','red'],'no reply':['No reply','amb']};
+function askTracker(limit){
+  const C=S.coaches, G=(C&&C.guildId)||'1552479657566142566', asks=((C&&C.asks)||[]).slice(0,limit||99);
+  const head=`<h2>Your requests to CMs &amp; coaches <span class="sub">${C?`latest ask per channel, last 7 days · checked ${ago(C.scannedAt)}`:'not scanned yet'}</span>${limit&&C&&(C.asks||[]).length>limit?` <a class="lk" href="#coaches" style="font-size:12px">all ${C.asks.length} →</a>`:''}</h2>`;
+  if(!C)return head+'<div class="empty">Shows up after the next coaches server check.</div>';
+  if(!asks.length)return head+'<div class="empty">No requests from you in the coaches server in the last 7 days.</div>';
+  return head+`<div class="tw"><table><thead><tr><th>To</th><th>Asked</th><th>Your request</th><th>Status</th><th>What happened</th></tr></thead><tbody>${asks.map(a=>{const st=ASKST[a.status]||[a.status,''],late=a.status==='no reply'&&Date.now()-new Date(a.at)>24*H;
+    return `<tr><td><b>${esc(a.to)}</b><div class="faint" style="font-size:12px">${esc(a.channel)}</div></td><td class="mute" style="white-space:nowrap">${ago(a.at)}</td><td class="wrapc">${mentions(String(a.text).slice(0,220))}${String(a.text).length>220?'…':''} <a class="lk" href="https://discord.com/channels/${G}/${esc(a.channelId)}${a.messageId?'/'+esc(a.messageId):''}" target="_blank" rel="noopener">↗</a></td>
+      <td><span class="tag ${late?'red':st[1]}">${esc(st[0])}${late?' · '+wait((Date.now()-new Date(a.at))/6e4):''}</span></td><td class="wrapc mute" style="font-size:12.5px">${esc(a.note||'')}${a.note&&a.reply?'<br>':''}${a.reply?`<span class="faint">${esc(a.reply.slice(0,160))}${a.reply.length>160?'…':''}</span>`:''}</td></tr>`}).join('')}</tbody></table></div>`;
+}
+
+/* ---------- daily brief (calendar, Granola, Slack, bottlenecks, EOD) ---------- */
+const briefJob=()=>(S.queue||[]).filter(a=>a.type==='brief').sort((a,b)=>+new Date(b.createdAt)-+new Date(a.createdAt))[0];
+function briefStatus(){
+  const j=briefJob(), B=S.brief;
+  const st=j&&(j.status==='pending'||j.status==='running')?`<span class="tag acc">${j.status==='running'?'Writing the brief on the Mac Mini… (a few minutes)':'Queued · the Mac Mini writes it once it is free'}</span>`:j&&j.status==='failed'?`<span class="tag red" title="${esc(j.detail||'')}">Last brief failed: ${esc((j.detail||'').slice(0,80))}</span>`:'';
+  return `<div class="bar"><span class="hint">${B?`${B.mode==='evening'?'Evening':'Morning'} brief from ${ago(B.generatedAt)}`:'No brief yet'} · written at 8:31 AM and 8:31 PM from Google Calendar, Granola, Slack and the portal</span>${st}<span class="sp"></span><button class="sm" data-brief="auto" ${j&&(j.status==='pending'||j.status==='running')?'disabled':''}>↻ Refresh brief</button><button class="sm" data-brief="evening" ${j&&(j.status==='pending'||j.status==='running')?'disabled':''}>Write EOD report</button></div>`;
+}
+const B_=()=>S.brief&&S.brief.brief?S.brief.brief:S.brief||null;
+function calendarCard(){
+  const b=B_(), cal=b&&b.calendar;
+  return `<div class="card"><h3>Calendar today</h3>${!b?'<div class="hint">Waiting for the first brief.</div>':cal&&cal.length?cal.map(e=>`<div class="row"><span><b>${esc(e.title)}</b>${e.with?`<span class="faint"> · ${esc(e.with)}</span>`:''}</span><b class="num" style="white-space:nowrap">${esc(e.time)}</b></div>`).join(''):'<div class="hint">Nothing on the calendar.</div>'}</div>`;
+}
+function bottleneckCards(){
+  const b=B_(), bn=(b&&b.bottlenecks)||{}, act=oversee().filter(o=>o.active);
+  if(!b)return '';
+  return `<h2>Where each campaign stands</h2><div class="cards">${act.map(o=>{const x=bn[o.id];return `<div class="card"><h3>${esc(o.name)} <span class="tag ${ROLETAG[o.role]||''}">${esc(o.role)}</span><span class="sp"></span>${camp(o.id)?`<a class="lk" href="#${o.id}">Open →</a>`:''}</h3>${x?`<div style="margin-bottom:6px">${esc(x.status)}</div>${(x.bottlenecks||[]).length?`<ul class="blist">${x.bottlenecks.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:'<div class="hint">No bottlenecks called out.</div>'}`:'<div class="hint">Not covered in the latest brief.</div>'}</div>`}).join('')}</div>`;
+}
+function slackCard(full){
+  const b=B_(), sl=b&&b.slack; if(!sl)return '';
+  const sent=sl.sentiment||{}, sc={positive:'grn',neutral:'',concerned:'amb',frustrated:'red'}[String(sent.label||'').toLowerCase()]||'';
+  return `<div class="card"><h3>Slack · last 48h <span class="sp"></span>${sent.label?`<span class="tag ${sc}">${esc(sent.label)}</span>`:''}</h3>${sent.why?`<div class="hint" style="margin-bottom:8px">${esc(sent.why)}</div>`:''}
+    ${(sl.highlights||[]).length?`<ul class="blist">${sl.highlights.slice(0,full?20:4).map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:''}
+    ${(sl.openTasks||[]).length?`<h4>Open UGC tasks (internal channels)</h4><ul class="blist">${sl.openTasks.slice(0,full?30:5).map(t=>`<li><b>${esc(t.task)}</b>${t.owner?` · ${esc(t.owner)}`:''}${t.due?` · <span class="amb">due ${esc(t.due)}</span>`:''}${t.channel?` <span class="faint">${esc(t.channel)}</span>`:''}</li>`).join('')}</ul>`:''}
+    ${(sl.tagged||[]).length?`<h4>You were tagged</h4><ul class="blist">${sl.tagged.slice(0,full?30:5).map(t=>`<li><span class="tag ${t.replied?'grn':'red'}">${t.replied?'replied':'not replied'}</span> <b>${esc(t.from)}</b> <span class="faint">${esc(t.channel||'')} · ${esc(t.when||'')}</span><br>${esc(t.text)}</li>`).join('')}</ul>`:''}
+    ${!full?'<a class="lk" href="#brief">Full brief →</a>':''}</div>`;
+}
+function eodCard(){
+  const b=B_(); if(!b||!b.eod)return '';
+  return `<div class="card"><h3>End-of-day report <span class="sub">Discord format</span><span class="sp"></span><button class="sm pri" data-copyta="eod_text">Copy</button></h3><textarea id="eod_text" style="min-height:260px;font-family:ui-monospace,Menlo,monospace;font-size:12.5px">${esc(b.eod)}</textarea><div class="hint">${b.eod.length} / 2000 characters · edit, then Copy and paste it in Discord</div></div>`;
+}
+function vBrief(){
+  const b=B_();
+  let h=briefStatus();
+  if(!b)return h+'<div class="empty">No brief yet. Press Refresh brief: the Mac Mini reads your Google Calendar, Granola and Slack, then writes it (a few minutes).</div>';
+  if(b.summary)h+=`<p class="lede">${esc(b.summary)}</p>`;
+  h+=eodCard()?`<div style="margin:14px 0">${eodCard()}</div>`:'';
+  h+=`<div class="cards">${calendarCard()}${slackCard(true)}</div>`;
+  h+=bottleneckCards();
+  if((b.granola||[]).length)h+=`<h2>Calls (Granola)</h2><div class="cards">${b.granola.map(m=>`<div class="card"><h3>${esc(m.title)} <span class="sub">${esc(m.time||'')}</span></h3>${(m.points||[]).length?`<ul class="blist">${m.points.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:''}${(m.actions||[]).length?`<h4>Your action items</h4><ul class="blist">${m.actions.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:''}</div>`).join('')}</div>`;
+  if((b.dataGaps||[]).length)h+=`<p class="hint" style="margin-top:14px">Couldn't read: ${b.dataGaps.map(esc).join(' · ')}</p>`;
+  return h;
+}
+
+/* ---------- Ask the portal (chat) ---------- */
+let CHAT=[], CHATOPEN=false, CHATBUSY=false;
+const mdLite=t=>esc(t).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/^[-•] (.*)$/gm,'<span class="cb">• $1</span>').replace(/\n/g,'<br>');
+function renderChat(){
+  let el=$('#chatpanel'); if(!el){el=document.createElement('div');el.id='chatpanel';document.body.appendChild(el)}
+  const on=S.chat&&S.chat.enabled;
+  if(!CHATOPEN){el.innerHTML='<button class="chatfab" data-chat="open" aria-label="Ask the portal">Ask</button>';return}
+  el.innerHTML=`<div class="chatbox" role="dialog" aria-label="Ask the portal"><div class="chathead"><b>Ask about your campaigns</b><span class="sp"></span>${CHAT.length?'<button class="sm ghost" data-chat="clear">Clear</button>':''}<button class="sm ghost" data-chat="close" aria-label="Close">×</button></div>
+    <div class="chatlog" id="chatlog">${CHAT.length?CHAT.map(m=>`<div class="cm ${m.role}">${m.role==='user'?esc(m.content):mdLite(m.content)}</div>`).join(''):`<div class="hint">${on?'Ask anything about a campaign, coach or creator. Answers come from what the portal has on hand (LaunchPoint, Discord scans, audits, the daily brief).<br><br>Try: “Which Artlist coach is slowest to reply?” or “How did CapCut do last week?”':live?'Not set up yet: add ANTHROPIC_API_KEY in Railway → Variables, then redeploy.':'Preview mode: chat works on the live portal.'}</div>`}${CHATBUSY?'<div class="cm assistant faint">Thinking…</div>':''}</div>
+    <form class="chatin" id="chatform"><input id="chatq" placeholder="${on?'Ask a question…':'Chat is off'}" ${on&&!CHATBUSY?'':'disabled'} autocomplete="off"><button class="pri sm" ${on&&!CHATBUSY?'':'disabled'}>Ask</button></form></div>`;
+  const lg=$('#chatlog');if(lg)lg.scrollTop=lg.scrollHeight;
+  const q=$('#chatq');if(q&&!CHATBUSY)q.focus();
+}
+async function askChat(question){
+  CHAT.push({role:'user',content:question});CHATBUSY=true;renderChat();
+  try{const r=await fetch('api/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question,history:CHAT.slice(0,-1).slice(-12)})}),j=await r.json();
+    CHAT.push({role:'assistant',content:r.ok?j.answer:'⚠ '+(j.error||'Something went wrong')});}
+  catch(e){CHAT.push({role:'assistant',content:'⚠ Could not reach the portal server.'})}
+  CHATBUSY=false;renderChat();
+}
+
+/* ---------- CapCut mass message: groups with pre-drafted messages ---------- */
+const MMG=[
+  {k:'notstarted',label:'No first post past day 5',on:true,tpl:"Hey {first}, you're on day {day} and I haven't seen your first post yet. What's holding you up? Tell me what's blocking you and let's get it out today"},
+  {k:'warmlong',label:'Warming up over 7 days',on:true,tpl:"Hey {first}, you've been warming up for {day} days. Warm-up should only take about 2 days, so let's get your first post out today. Anything you need from me?"},
+  {k:'idle3',label:'3+ days with no post',on:true,tpl:"Hey {first}, I haven't seen a post from you in {idle} days. Everything okay? Let me know what's going on and let's get you back to posting today"},
+  {k:'missed',label:"Didn't post yesterday",on:true,tpl:TEMPLATES.missed.text},
+  {k:'health',label:'Account health issue',on:true,tpl:"Hey {first}, your {platform} account is showing a health warning. Can you check for any restrictions or warnings in the app and send me a screenshot?"},
+  {k:'lowviews',label:'Low views',on:false,tpl:"Hey {first}, your {platform} views are averaging around {views}. Let's try some new hooks: send me your next 2 drafts before posting and I'll give feedback"},
+  {k:'today',label:'No post yet today',on:false,tpl:TEMPLATES.checkin.text}];
+let MMD={}, MMOFF=new Set(), MMGOFF=new Set(MMG.filter(g=>!g.on).map(g=>g.k));
+function mmGroups(c){
+  const seen=new Set(), out={};
+  const ok=x=>x.inDiscord&&x.channelId;
+  for(const g of MMG){
+    out[g.k]=c.creators.filter(x=>{if(seen.has(x.id))return false;const s=cstat(c,x),f=flags(c,x),hv=k=>f.some(y=>y.k===k);
+      const m=g.k==='notstarted'?s.k==='notstarted':g.k==='warmlong'?s.k==='warming'&&x.daysOnCampaign>7:g.k==='idle3'?s.k==='idle'&&s.days>=3:g.k==='missed'?hv('missed'):g.k==='health'?hv('health'):g.k==='lowviews'?hv('lowviews'):hv('today');
+      if(m)seen.add(x.id);return m}).map(x=>({x,s:cstat(c,x),ok:ok(x)}));
+  }
+  return out;
+}
+const mmFill=(g,r)=>{const x=r.x,red=(x.accounts||[]).find(a=>a.health==='red'),low=(x.accounts||[]).find(a=>a.avgViews!=null&&a.avgViews<T.lowViews);
+  return fill(g.tpl,x.name).replaceAll('{day}',String(x.daysOnCampaign||'?')).replaceAll('{idle}',String(r.s.days||3)).replaceAll('{platform}',(red||low||{}).platform||'TikTok').replaceAll('{views}',String((low||{}).avgViews??''))};
+const mmText=(g,r)=>MMD[r.x.id]??mmFill(g,r);
+function vMass(c){
+  const G=mmGroups(c), today0=new Date(chiMid(Date.now())).toISOString();
+  let n=0;
+  let h=`<p class="lede">Creators grouped by what's going on, each with a message drafted for them. Edit any message, untick anyone you want to skip, then <b>Send selected</b>: the Mac Mini posts each one in that creator's channel, as you, one at a time.</p>`;
+  for(const g of MMG){const rows=G[g.k];if(!rows.length)continue;const gon=!MMGOFF.has(g.k);
+    h+=`<div class="card" style="margin-top:12px"><h3><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-mmgroup="${g.k}" ${gon?'checked':''}> ${esc(g.label)}</label><span class="tag">${rows.length}</span><span class="sp"></span><button class="sm ghost" data-mmreset="${g.k}">Reset drafts</button></h3>
+    ${rows.map(r=>{const x=r.x,sd=sendOf(c,{channelId:x.channelId,lastAt:today0}),busy=sd&&(sd.status==='pending'||sd.status==='running'),on=gon&&r.ok&&!MMOFF.has(x.id)&&!busy;if(on)n++;
+      return `<div class="mmrow ${on?'':'off'}"><input type="checkbox" data-mmpick="${esc(x.id)}" ${on?'checked':''} ${r.ok&&gon&&!busy?'':'disabled'}><div><div class="ihead"><b>${esc(x.name)}</b><span class="meta">${esc(x.channel||'')} · ${esc(x.coach||'')}${r.s.why?' · '+esc(r.s.why):''}</span><span class="sp"></span>${sd?sendTag(sd):''}${r.ok?'':'<span class="tag">not in Discord</span>'}</div>
+        <textarea data-mmtext="${esc(x.id)}" data-mmg="${g.k}" rows="2" ${busy?'disabled':''}>${esc(busy?sd.text:mmText(g,r))}</textarea></div></div>`}).join('')}</div>`;}
+  if(!n&&!MMG.some(g=>G[g.k].length))h+='<div class="empty">Nobody needs a nudge right now.</div>';
+  h+=`<div class="bar mmsend"><button class="pri" data-mmsend="1" ${n?'':'disabled'}>Send selected (${n})</button><span class="hint">{first}, {day}, {idle}, {platform}, {views} are filled in per creator</span></div>`;
+  h+=`<h2>Message everyone</h2><div class="card"><div class="bar"><label>To <select id="mm_aud"><option value="all">All CapCut creators in Discord (${c.creators.filter(x=>x.inDiscord&&x.channelId).length})</option><option value="today">Active, no post yet today (${c.creators.filter(x=>x.inDiscord&&x.channelId&&x.postsToday===0&&['posting','idle'].includes(cstat(c,x).k)).length})</option></select></label>
+  <label>Template <select id="mm_tpl">${Object.entries(TEMPLATES).map(([k,t])=>`<option value="${k}" ${k==='checkin'?'selected':''}>${esc(t.label)}</option>`).join('')}</select></label></div>
+  <textarea id="mm_text">${esc(TEMPLATES.checkin.text)}</textarea><div class="bar"><button id="mm_send">Send to each creator's channel</button><span class="hint">{first} becomes each creator's first name</span></div></div>`;
+  return h;
+}
+async function mmSend(){
+  const c=camp('capcut'),G=mmGroups(c),today0=new Date(chiMid(Date.now())).toISOString(),list=[];
+  for(const g of MMG){if(MMGOFF.has(g.k))continue;for(const r of G[g.k]){const x=r.x,sd=sendOf(c,{channelId:x.channelId,lastAt:today0});if(!r.ok||MMOFF.has(x.id)||(sd&&(sd.status==='pending'||sd.status==='running')))continue;
+    const text=mmText(g,r).trim();if(text&&text.length<=2000)list.push({type:'discord_send',live:true,campaign:'capcut',creator:x.name,channel:x.channel,channelId:x.channelId,guildId:c.guildId||GUILD.capcut,text})}}
+  if(!list.length)return toast('Nothing selected');
+  if(!confirm(`Send ${plural(list.length,'message')} from your Discord account, each in that creator's channel?`))return;
+  if(await act(list)){list.forEach(a=>{const x=c.creators.find(y=>y.channelId===a.channelId);if(x)delete MMD[x.id]});toast(live?`${plural(list.length,'message')} queued · the Mac Mini sends them as you`:'Queued (preview)');render()}
 }
 
 /* ---------- other pages ---------- */
@@ -1181,15 +1343,22 @@ setInterval(()=>{renderProgress();const p=progressInfo();++tick;if(live&&!typing
 /* ---------- actions ---------- */
 const cx=id=>camp('capcut').creators.find(x=>x.id===id);
 async function sendTo(ids,text){
-  const list=ids.map(cx).filter(x=>x&&x.inDiscord).map(x=>({type:'discord_send',campaign:'capcut',creator:x.name,channel:x.channel,channelId:x.channelId||null,text:fill(text,x.name)}));
-  if(!list.length||!text.trim())return toast('Nothing to queue');
-  if(await act(list)){toast(`Queued ${plural(list.length,'message')} · sending isn't turned on yet`);render()}
+  const c=camp('capcut'),list=ids.map(cx).filter(x=>x&&x.inDiscord&&x.channelId).map(x=>({type:'discord_send',live:true,campaign:'capcut',creator:x.name,channel:x.channel,channelId:x.channelId,guildId:c.guildId||GUILD.capcut,text:fill(text,x.name)}));
+  if(!list.length||!text.trim())return toast('Nothing to send');
+  if(!confirm(`Send ${plural(list.length,'message')} from your Discord account, each in that creator's channel?`))return;
+  if(await act(list)){toast(live?`${plural(list.length,'message')} queued · the Mac Mini sends them as you`:'Queued (preview)');render()}
 }
 async function rescan(scope){if(await act([{type:'rescan',scope}]))toast(fireMsg());$('#menu').classList.remove('on');render()}
 document.addEventListener('click',async e=>{
-  const t=e.target.closest('[data-rescan],[data-recheck],[data-copyreply],[data-welcome],[data-copyta],[data-bulk],[data-cancel],[data-fc],[data-ff],[data-who],[data-tf],[data-markread],[data-unread],[data-showread],[data-sendreply],[data-sendcoach],[data-cof],[data-sendwelcome],[data-rank],[data-clearq],[data-rcamp],[data-runaudit],[data-openmenu],[data-fullaudit],[data-jobinfo],[data-jobclose],[data-jobstop],[data-det],[data-detclose],[data-dismiss],#mm_send,#scanbtn,#runparts')||e.target, d=t.dataset||{};
+  const t=e.target.closest('[data-rescan],[data-recheck],[data-copyreply],[data-welcome],[data-copyta],[data-bulk],[data-cancel],[data-fc],[data-ff],[data-who],[data-tf],[data-markread],[data-unread],[data-showread],[data-sendreply],[data-sendcoach],[data-cof],[data-sendwelcome],[data-rank],[data-clearq],[data-rcamp],[data-runaudit],[data-openmenu],[data-fullaudit],[data-jobinfo],[data-jobclose],[data-jobstop],[data-det],[data-detclose],[data-dismiss],[data-brief],[data-chat],[data-savesettings],[data-resetsettings],[data-mmsend],[data-mmreset],#mm_send,#scanbtn,#runparts')||e.target, d=t.dataset||{};
   if(d.dismiss){e.preventDefault();const ids=d.dismiss.split(',');(S.queue||[]).forEach(a=>{if(ids.includes(a.id))a.dismissed=true});render();
     if(live)try{const r=await fetch('api/actions/dismiss',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids})});if(!r.ok)throw 0;await load()}catch(err){toast('Could not clear it')}return}
+  if(d.chat){if(d.chat==='open')CHATOPEN=true;else if(d.chat==='close')CHATOPEN=false;else if(d.chat==='clear')CHAT=[];renderChat();return}
+  if(d.brief){if(await act([{type:'brief',...(d.brief==='evening'?{mode:'evening'}:{})}])){toast(live?'Brief queued · the Mac Mini writes it in a few minutes':'Queued (preview)');render()}return}
+  if(d.savesettings){if(!live){toast('Preview: not saved');return}try{const r=await fetch('api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({campaigns:SET})}),j=await r.json();if(!r.ok)throw new Error(j.error);SET=null;toast('Saved');await load()}catch(err){toast('Could not save: '+err.message)}return}
+  if(d.resetsettings){SET=null;render();return}
+  if(d.mmsend){mmSend();return}
+  if(d.mmreset){const c=camp('capcut'),G=mmGroups(c);(G[d.mmreset]||[]).forEach(r=>delete MMD[r.x.id]);render();return}
   if(d.det){hideTip();DET=d.det;renderDet();return}
   if(d.detclose||e.target.id==='detpanel'){DET=null;renderDet();if(!d.detclose||t.tagName!=='A')return}
   if(d.jobinfo){e.preventDefault();JOB=d.jobinfo;renderJob();return}
@@ -1248,9 +1417,14 @@ document.addEventListener('change',e=>{
   else if(d.part==='audit'){renderMenu()}
   else if(t.id==='cust_from'||t.id==='cust_to'){if(t.value){CUST[t.id==='cust_from'?'from':'to']=t.value;render()}}
   else if(d.all)document.querySelectorAll('.pick_'+d.all).forEach(i=>i.checked=t.checked);
+  else if(d.mmgroup){t.checked?MMGOFF.delete(d.mmgroup):MMGOFF.add(d.mmgroup);render()}
+  else if(d.mmpick){t.checked?MMOFF.delete(d.mmpick):MMOFF.add(d.mmpick);render()}
+  else if(d.setrole!=null&&SET){SET[+d.setrole].role=t.value}
+  else if(d.setactive!=null&&SET){SET[+d.setactive].active=t.checked;render()}
   else if(d.t){T[d.t]=Number(t.value)||0;try{localStorage.setItem('gk_thresholds',JSON.stringify(T))}catch(e){}render()}
 });
-document.addEventListener('input',e=>{if(e.target.id==='wl_text'){WLT[e.target.dataset.c]=e.target.value;$('#wl_prev').innerHTML=mentions(fill(e.target.value,'Jordan'))}});
+document.addEventListener('submit',e=>{if(e.target.id==='chatform'){e.preventDefault();const q=$('#chatq'),v=q&&q.value.trim();if(v&&!CHATBUSY)askChat(v.slice(0,2000))}});
+document.addEventListener('input',e=>{const d=e.target.dataset||{};if(d.mmtext!=null)MMD[d.mmtext]=e.target.value;if(d.setname!=null&&SET)SET[+d.setname].name=e.target.value;if(e.target.id==='wl_text'){WLT[e.target.dataset.c]=e.target.value;$('#wl_prev').innerHTML=mentions(fill(e.target.value,'Jordan'))}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){$('#menu').classList.remove('on');JOB=null;renderJob();DET=null;renderDet()}});
 addEventListener('hashchange',()=>{render();scrollTo(0,0)});
 load();
