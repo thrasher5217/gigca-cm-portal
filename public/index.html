@@ -458,6 +458,12 @@ function cstat(c,x){
   const ch=chInfo(c,x), now=Date.now(), days=x.daysOnCampaign||null, last=x.lastPostAt?+new Date(x.lastPostAt):null;
   const warmAt=ch&&ch.warmAt?+new Date(ch.warmAt):null, warmRecent=warmAt&&now-warmAt<7*DAY&&(!last||warmAt>last);
   if(x.postsToday>0||x.postsYesterday>0||(last&&now-last<48*H))return {k:'posting'};
+  // LaunchPoint says whether the warm-up video was submitted: that beats guessing from Discord
+  if(x.warmup&&x.everPosted===false){
+    if(!x.warmup.submitted)return {k:'warming',why:`warm-up video not submitted yet${days?' · day '+days:''}`};
+    if(days==null||days<=5)return {k:'firstpost',why:`warm-up video submitted ${ago(x.warmup.at)} · first post due by day 5`};
+    return {k:'notstarted',why:`warm-up submitted ${ago(x.warmup.at)} but no first post · day ${days}`};
+  }
   if(warmRecent)return {k:'warming',why:`said “${ch.warmText}” ${ago(ch.warmAt)}`};
   if(x.everPosted===false&&days!=null&&days<=2)return {k:'warming',why:`joined ${plural(days,'day')} ago · warm-up is about 2 days`};
   if(x.everPosted===false&&days!=null&&days<=5)return {k:'firstpost',why:`day ${days} · first post due by day 5`};
@@ -895,6 +901,7 @@ function vToday(){
     <a class="actrow" href="#capcut/new">${HI.hand}<span>New CapCut creators to welcome</span><b>${cc?newJoiners(cc).filter(r=>r.needs).length:0}</b></a>
     <a class="actrow" href="#capcut/offboard">${HI.out}<span>CapCut ready to offboard</span><b class="${off?'red':''}">${off}</b></a>
     <a class="actrow" href="#creators">${HI.cut}<span>Cut candidates</span><b>${rows.filter(r=>has(r,'cut')).length}</b></a></div></div>`;
+  h+=payTable();
 
   const b=B_();
   h+=`<div class="bar" style="margin-top:22px"><h2 style="margin:0">Today <span class="sub">${b?`brief ${ago(S.brief.generatedAt)}${b.summary?'':''}`:'no brief yet'}</span></h2><span class="sp"></span><a class="lk" href="#brief">Daily brief →</a></div>${b&&b.summary?`<p class="lede" style="margin-top:0">${esc(b.summary)}</p>`:''}`;
@@ -1205,6 +1212,25 @@ function toggleTheme(){const t=isDark()?'light':'dark';document.documentElement.
 const paceOf=x=>{const d=x.d30&&x.d30.length?x.d30:null,days=Math.max(1,Math.min(d?d.length:7,x.daysOnCampaign||99));
   const n=d?d.slice(-days).reduce((a,b)=>a+(b||0),0):(x.posts7d||0)*Math.min(7,days)/7;return Math.round(n/days*30)};
 const acuOf=c=>c?c.creators.filter(x=>paceOf(x)>=30).length:null;
+/* ---------- estimated pay: ACU x rate by role (CM $200, coach $160 by default) ---------- */
+const RATES=()=>Object.assign({cm:200,coach:160},(S.settings||{}).rates||{});
+const cmsOf=id=>((S.settings||{}).cms||{})[id]||[];
+function payRows(c){
+  const o=oversee().find(x=>x.id===c.id)||{}, r=RATES(), by={};
+  c.creators.forEach(x=>{const n=x.coach&&x.coach!=='Unassigned'?x.coach:null;if(!n)return;(by[n]=by[n]||[]).push(x)});
+  return Object.entries(by).map(([name,xs])=>{const cm=cmsOf(c.id).some(m=>m.toLowerCase()===name.toLowerCase())||(isTy(name)&&o.role==='CM'),acu=xs.filter(x=>paceOf(x)>=30).length;
+    return {name,role:cm?'CM':'Coach',creators:xs.length,acu,rate:cm?r.cm:r.coach,pay:acu*(cm?r.cm:r.coach)}}).sort((a,b)=>b.pay-a.pay||a.name.localeCompare(b.name));
+}
+const usd=n=>'$'+Math.round(n).toLocaleString('en-US');
+const payOf=c=>c?payRows(c).reduce((a,r)=>a+r.pay,0):null;
+const PAYOPEN={};
+function payTable(){
+  const camps=oversee().filter(o=>o.active).map(o=>camp(o.id)).filter(c=>c&&c.creators.length), r=RATES();
+  if(!camps.length)return '';
+  return `<h2>Estimated pay <span class="sub">per month · ACU × $${r.cm} for CMs, × $${r.coach} for coaches · <a class="lk" href="#settings">rates &amp; CMs</a></span></h2><div class="tw"><table><thead><tr><th>Campaign / person</th><th>Role</th><th class="n">Creators</th><th class="n">ACU (est.)</th><th class="n">Rate</th><th class="n">Est. pay</th></tr></thead><tbody>${camps.map(c=>{const rows=payRows(c),open=!!PAYOPEN[c.id],tot=rows.reduce((a,x)=>a+x.pay,0),un=c.creators.filter(x=>!x.coach||x.coach==='Unassigned').length;
+    return `<tr data-payopen="${esc(c.id)}" style="cursor:pointer"><td><div class="cname"><span class="chev" style="display:inline-block;transform:rotate(${open?90:0}deg)">›</span><span class="clogo">${esc(c.name[0])}</span>${esc(c.name)} <span class="faint" style="font-weight:400;font-size:12.5px">${rows.length===1?'1 person':rows.length+' people'}</span></div></td><td></td><td class="n">${c.creators.length}</td><td class="n"><b>${acuOf(c)}</b></td><td></td><td class="n" style="font-weight:800;font-size:16px">${usd(tot)}</td></tr>`+
+      (open?rows.map(x=>`<tr><td style="padding-left:62px">${esc(x.name)}</td><td><span class="tag ${x.role==='CM'?'acc':'blu'}">${x.role}</span></td><td class="n">${x.creators}</td><td class="n">${x.acu}</td><td class="n mute">$${x.rate}</td><td class="n"><b>${usd(x.pay)}</b></td></tr>`).join('')+(un?`<tr><td colspan="6" class="hint" style="padding-left:62px">${plural(un,'creator')} with no coach in LaunchPoint are left out</td></tr>`:''):'')}).join('')}</tbody></table></div>`;
+}
 /* ---------- campaigns I oversee (Settings) + overview ---------- */
 const DEFCAMPS=[{id:'capcut',name:'CapCut',role:'CM',active:true},{id:'yri',name:'YRI',role:'Coach',active:true},{id:'artlist',name:'Artlist',role:'GigaCM',active:true},{id:'creatify',name:'Creatify',role:'GigaCM',active:true},{id:'melius',name:'Melius',role:'GigaCM',active:true},{id:'weave',name:'Weave (Figma)',role:'GigaCM',active:false},{id:'astrocade',name:'Astrocade',role:'GigaCM',active:false}];
 const oversee=()=>(S.settings&&S.settings.campaigns&&S.settings.campaigns.length?S.settings.campaigns:DEFCAMPS);
@@ -1213,11 +1239,11 @@ let OVF='active';
 function campOverview(){
   const all=oversee().map(o=>({o,c:camp(o.id)})), act=all.filter(r=>r.o.active), rows=(OVF==='active'?act:all).sort((a,b)=>b.o.active-a.o.active);
   return `<div class="bar" style="margin:34px 0 14px"><h2 style="margin:0">Campaign performance</h2><select class="ovsel" id="ovsel"><option value="active" ${OVF==='active'?'selected':''}>Active (${act.length})</option><option value="all" ${OVF==='all'?'selected':''}>All (${all.length})</option></select><span class="sp"></span><a class="lk" href="#settings">Edit campaigns</a></div>
-  <div class="tw perf"><table><thead><tr><th>Campaign</th><th class="n">Creators</th><th class="n" title="Active creator units: creators on pace to post 30+ times a month, from their average daily posting over the last 30 days">ACU (est.)</th><th class="n">Posted today</th><th class="n">All-time CPM</th><th class="n">Target</th><th class="n">7d CPM</th><th class="c">Waiting</th></tr></thead><tbody>${rows.map(({o,c})=>{
+  <div class="tw perf"><table><thead><tr><th>Campaign</th><th class="n">Creators</th><th class="n" title="Active creator units: creators on pace to post 30+ times a month, from their average daily posting over the last 30 days">ACU (est.)</th><th class="n">Posted today</th><th class="n">All-time CPM</th><th class="n">Target</th><th class="n">7d CPM</th><th class="n" title="ACU × rate for each coach and CM (see Estimated pay)">Est. pay / mo</th><th class="c">Waiting</th></tr></thead><tbody>${rows.map(({o,c})=>{
     const at=c&&c.cpmAllTime, tg=c?c.targetCpm:null, posted=c?c.creators.filter(x=>x.postsToday>0).length:null, w=c?waitingOn(c).length:null, acu=acuOf(c);
     return `<tr class="${o.active?'':'off'}"><td><div class="cname"><span class="clogo">${esc((o.name.match(/\p{L}|\d/u)||['?'])[0].toUpperCase())}</span>${c&&o.active?`<a href="#${o.id}">${esc(o.name)}</a>`:esc(o.name)}<span class="tag ${ROLETAG[o.role]||''}">${esc(o.role)}</span>${o.active?'':'<span class="tag">Not active</span>'}</div></td>
       <td class="n">${c?c.creators.length:'—'}</td><td class="n" title="${c?`${acu} of ${c.creators.length} creators on pace for 30+ posts a month`:''}"><b>${c?acu:'—'}</b></td><td class="n">${c?posted:'—'}</td>
-      <td class="n cpm ${at==null?'':at>tg?'red':'grn'}">${c&&at!=null?money(at):'—'}</td><td class="n mute">${c?money(tg):'—'}</td><td class="n ${!c||c.cpm==null?'':c.cpm>tg?'red':'grn'}">${c?money(c.cpm):'—'}</td>
+      <td class="n cpm ${at==null?'':at>tg?'red':'grn'}">${c&&at!=null?money(at):'—'}</td><td class="n mute">${c?money(tg):'—'}</td><td class="n ${!c||c.cpm==null?'':c.cpm>tg?'red':'grn'}">${c?money(c.cpm):'—'}</td><td class="n"><b>${c?usd(payOf(c)):'—'}</b></td>
       <td class="c">${c?`<span class="wpill ${w?'':'z'}">${w}</span>`:'—'}</td></tr>`}).join('')}</tbody></table></div>`;
 }
 let SET=null; // settings being edited
@@ -1228,6 +1254,10 @@ function vSettings(){
     <td><select data-setrole="${i}">${['CM','Coach','GigaCM'].map(r=>`<option ${o.role===r?'selected':''}>${r}</option>`).join('')}</select></td>
     <td><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-setactive="${i}" ${o.active?'checked':''}> ${o.active?'Active':'Not active'}</label></td></tr>`).join('')}</tbody></table></div>
   <div class="bar"><button class="pri" data-savesettings="1">Save</button><button class="ghost" data-resetsettings="1">Undo changes</button>${live?'':'<span class="hint">Preview: not saved</span>'}</div>
+  <h2>Estimated pay</h2><div class="card"><div class="bar"><label>CM $ per ACU <input id="rate_cm" type="number" class="num" value="${RATES().cm}" style="width:90px"></label><label>Coach $ per ACU <input id="rate_coach" type="number" class="num" value="${RATES().coach}" style="width:90px"></label></div>
+    <div class="hint" style="margin:6px 0 10px">LaunchPoint's API lists each creator's coach but has no CM role, so name the CMs on each campaign here (comma separated). Everyone else with creators counts as a coach. You count as CM on campaigns where your role is CM.</div>
+    ${oversee().filter(o=>o.active).map(o=>`<div class="bar" style="margin:6px 0"><span style="width:130px;font-weight:600">${esc(o.name)}</span><input data-cms="${esc(o.id)}" placeholder="CM names, e.g. Jane Doe" value="${esc(cmsOf(o.id).join(', '))}" style="flex:1"></div>`).join('')}
+    <div class="bar"><button class="pri sm" data-saverates="1">Save pay settings</button></div></div>
   <h2>Ask the portal</h2><div class="card"><div class="hint">${S.chat&&S.chat.enabled?'The Ask button (bottom right) is on. It answers from the data the portal holds.':'The Ask button needs an Anthropic API key: add <b>ANTHROPIC_API_KEY</b> in Railway → your service → Variables, then redeploy.'}</div></div>`;
 }
 
@@ -1548,7 +1578,7 @@ async function sendTo(ids,text){
 }
 async function rescan(scope){if(await act([{type:'rescan',scope}]))toast(fireMsg());$('#menu').classList.remove('on');render()}
 document.addEventListener('click',async e=>{
-  const t=e.target.closest('[data-rescan],[data-recheck],[data-copyreply],[data-welcome],[data-copyta],[data-bulk],[data-cancel],[data-fc],[data-ff],[data-who],[data-tf],[data-markread],[data-unread],[data-showread],[data-sendreply],[data-sendcoach],[data-cof],[data-sendwelcome],[data-rank],[data-clearq],[data-rcamp],[data-runaudit],[data-openmenu],[data-fullaudit],[data-jobinfo],[data-jobclose],[data-jobstop],[data-det],[data-detclose],[data-dismiss],[data-brief],[data-chat],[data-savesettings],[data-resetsettings],[data-mmsend],[data-mmreset],[data-offboard],[data-calday],[data-ccheck],[data-ccsave],[data-savetpl],[data-weeklysend],#mm_send,#scanbtn,#runparts')||e.target, d=t.dataset||{};
+  const t=e.target.closest('[data-rescan],[data-recheck],[data-copyreply],[data-welcome],[data-copyta],[data-bulk],[data-cancel],[data-fc],[data-ff],[data-who],[data-tf],[data-markread],[data-unread],[data-showread],[data-sendreply],[data-sendcoach],[data-cof],[data-sendwelcome],[data-rank],[data-clearq],[data-rcamp],[data-runaudit],[data-openmenu],[data-fullaudit],[data-jobinfo],[data-jobclose],[data-jobstop],[data-det],[data-detclose],[data-dismiss],[data-brief],[data-chat],[data-savesettings],[data-resetsettings],[data-mmsend],[data-mmreset],[data-offboard],[data-calday],[data-ccheck],[data-ccsave],[data-payopen],[data-saverates],[data-savetpl],[data-weeklysend],#mm_send,#scanbtn,#runparts')||e.target, d=t.dataset||{};
   if(d.dismiss){e.preventDefault();const ids=d.dismiss.split(',');(S.queue||[]).forEach(a=>{if(ids.includes(a.id))a.dismissed=true});render();
     if(live)try{const r=await fetch('api/actions/dismiss',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids})});if(!r.ok)throw 0;await load()}catch(err){toast('Could not clear it')}return}
   if(d.chat){if(d.chat==='open')CHATOPEN=true;else if(d.chat==='close')CHATOPEN=false;else if(d.chat==='clear')CHAT=[];renderChat();return}
@@ -1559,6 +1589,8 @@ document.addEventListener('click',async e=>{
   if(d.offboard){offboard(d.offboard);return}
   if(d.calday){CALDAY=d.calday;render();return}
   if(d.ccheck){clientCheck(d.ccheck);return}
+  if(d.payopen){PAYOPEN[d.payopen]=!PAYOPEN[d.payopen];render();return}
+  if(d.saverates){const cms={};document.querySelectorAll('[data-cms]').forEach(i=>cms[i.dataset.cms]=i.value);saveSettings({rates:{cm:+$('#rate_cm').value,coach:+$('#rate_coach').value},cms},'Pay settings saved');return}
   if(d.weeklysend){weeklySend();return}
   if(d.savetpl){const v=($('#tpl_'+d.savetpl)||{}).value||'';delete TPLD[d.savetpl];saveSettings({templates:{[d.savetpl]:v}},'Template saved');return}
   if(d.ccsave){const v=(document.querySelector(`[data-ccmatch="${CSS.escape(d.ccsave)}"]`)||{}).value||'';saveSettings({clientCallMatch:{[d.ccsave]:v}},v?'Saved: matching “'+v+'”':'Back to matching by campaign name');return}

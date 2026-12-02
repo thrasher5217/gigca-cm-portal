@@ -352,6 +352,10 @@ app.post('/api/settings', (req, res) => {
   const b = req.body || {}, cur = readJson(SETTINGS, {}), list = getSettings().campaigns;
   if (Array.isArray(b.campaigns)) cur.campaigns = list.map(c => { const u = b.campaigns.find(x => x && x.id === c.id) || {};
     return { id: c.id, name: String(u.name || c.name).slice(0, 60), role: ['CM', 'Coach', 'GigaCM'].includes(u.role) ? u.role : c.role, active: typeof u.active === 'boolean' ? u.active : c.active }; });
+  // estimated pay: $ per ACU for each role, and who is a CM on each campaign (the API only knows coaches)
+  if (b.rates && typeof b.rates === 'object') cur.rates = { cm: Math.max(0, Math.min(10000, +b.rates.cm || 0)), coach: Math.max(0, Math.min(10000, +b.rates.coach || 0)) };
+  if (b.cms && typeof b.cms === 'object') { cur.cms = cur.cms || {};
+    for (const [k, v] of Object.entries(b.cms).slice(0, 20)) if (/^[a-z0-9-]{1,30}$/.test(k)) cur.cms[k] = (Array.isArray(v) ? v : String(v || '').split(',')).map(x => String(x).trim().slice(0, 80)).filter(Boolean).slice(0, 10); }
   // message templates Ty edits on the Calendar page ({campaign} becomes the campaign name)
   if (b.templates && typeof b.templates === 'object') { cur.templates = cur.templates || {};
     for (const k of ['clientCheck', 'weekly']) if (typeof b.templates[k] === 'string') cur.templates[k] = b.templates[k].slice(0, 2000); }

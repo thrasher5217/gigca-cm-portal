@@ -82,18 +82,21 @@ function build(camp, programId, creators, posts, prev) {
   const out = [];
   for (const cr of creators) {
     const ca = (cr.campaigns || []).find(x => x.programId === programId && x.contractStatus === 'active'); if (!ca) continue;
-    const ps = by.get(cr.id) || [], p = prevBy.get(cr.name) || {}, [channelId, channel] = chanOf(cr.name), w7 = win(ps, days7[0], today), last = ps.reduce((m, x) => Math.max(m, x.t || 0), 0);
+    const ps = by.get(cr.id) || [], p = prevBy.get(cr.name) || {}, [mCh, mName] = chanOf(cr.name), linked = ca.discordChannelId && /^\d{15,22}$/.test(String(ca.discordChannelId)) ? String(ca.discordChannelId) : null,
+      // LaunchPoint's linked Discord channel wins over matching channel names
+      channelId = linked || mCh, channel = linked ? ((chans.find(([id]) => id === linked) || [])[1] ? '#' + chans.find(([id]) => id === linked)[1].name : (linked === mCh ? mName : '')) : mName, w7 = win(ps, days7[0], today), last = ps.reduce((m, x) => Math.max(m, x.t || 0), 0);
     const daily = days7.map(d => uniq(ps.filter(x => x.d === d))), d30 = days30.map(d => uniq(ps.filter(x => x.d === d)));
     out.push({
-      id: cr.id, name: cr.name || 'Unknown', handle: ((ca.handles || []).find(h => h.platform !== 'discord') || {}).handle || '', discordHandle: ((ca.handles || []).find(h => h.platform === 'discord') || {}).handle || null,
-      coach: (ca.coach && ca.coach.name) || 'Unassigned', lpCoach: ca.coach ? ca.coach.name : null, channel, channelId,
+      id: cr.id, name: cr.name || 'Unknown', handle: ((ca.handles || []).find(h => h.platform !== 'discord') || {}).handle || '', discordHandle: ((ca.handles || []).find(h => h.platform === 'discord') || {}).handle || null, discordUserId: ((ca.handles || []).find(h => h.platform === 'discord') || {}).userId || null, channelLinked: !!linked,
+      coach: (ca.coach && ca.coach.name) || 'Unassigned', lpCoach: ca.coach ? ca.coach.name : null, lpCoachId: ca.coach ? ca.coach.id || null : null, coachSince: ca.coach && ca.coach.assignedAt ? new Date(ca.coach.assignedAt).toISOString() : null, coachChannelId: ca.coach ? ca.coach.discordChannelId || null : null, channel, channelId,
       postsToday: daily[6], postsYesterday: daily[5], posts7d: uniq(w7), views7d: sum(w7, 'v'), cpm: cpm(sum(w7, 'c'), sum(w7, 'v')),
       viewsAllTime: sum(ps, 'v'), postsAllTime: uniq(ps), cpmAllTime: cpm(sum(ps, 'c'), sum(ps, 'v')),
       daily, d30, rng: { t: rng(win(ps, today, today)), y: rng(win(ps, yday, yday)), m: rng(win(ps, days30[0], today)), w: rng(win(ps, lwStart, lwEnd)) },
       expectedPerDay: p.expectedPerDay || (prev && prev.expectedPerDay) || 3,
       inDiscord: !!channelId || (ca.handles || []).some(h => h.platform === 'discord'), responseRate: null,
       daysOnCampaign: ca.joinedAt ? Math.max(1, Math.round((now - ca.joinedAt) / 864e5)) : (p.daysOnCampaign || null), joinedAt: ca.joinedAt || null,
-      step: ca.step ? ca.step.name : null, everPosted: ps.length > 0, lastPostAt: last ? new Date(last).toISOString() : null,
+      step: ca.step ? ca.step.name : null, everPosted: ps.length > 0 || !!ca.firstPostAt, firstPostAt: ca.firstPostAt ? new Date(ca.firstPostAt).toISOString() : null,
+      warmup: ca.warmup ? { submitted: !!ca.warmup.submitted, at: ca.warmup.submittedAt ? new Date(ca.warmup.submittedAt).toISOString() : null } : null, trialSkip: ca.trialSkipReason || null, lastPostAt: last ? new Date(last).toISOString() : null,
       trial: ca.trial ? { state: ca.trial.state, posts: (ca.trial.progress || {}).postCount ?? null, best: (ca.trial.progress || {}).bestPostViews ?? null, target: ((ca.trial.goal || {}).targetViews) ?? null, limit: ca.trial.limit || null, endsAt: ca.trial.endsAt || null } : null,
       accounts: (ca.handles || []).filter(h => h.platform !== 'discord').map(h => ({ platform: h.platform[0].toUpperCase() + h.platform.slice(1), handle: h.handle, followers: h.followers ?? null, health: null, posts: null })),
     });
