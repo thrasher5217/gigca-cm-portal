@@ -10,11 +10,11 @@ HARD RULES
 STEP 1: PORTAL DATA
 Read the JSON file named on the line INPUT_FILE=... at the end of this prompt. It holds the portal's current data: campaigns (LaunchPoint numbers, coach stats for the last 7 days, waiting creators), the Launchpoint Coaches server (what needs Ty, Ty's requests to coaches and their status, and samples of Ty's past end-of-day reports in Discord), Slack items waiting on Ty, Discord DMs, the latest weekly campaign audits, and the previous brief.
 
-STEP 2: BROWSER (Mac Mini only)
+STEP 2: BROWSER (Mac Mini only; needed for Granola and Slack)
 Use the Claude in Chrome tools (load them with one ToolSearch call: list_connected_browsers, select_browser, tabs_context_mcp, tabs_create_mcp, navigate, get_page_text, find, computer, javascript_tool, tabs_close_mcp). Call list_connected_browsers and select_browser with deviceId 901fbec1-ee36-465a-acee-5c71701b2a9a (Ty's Mac Mini). Never use any other browser; if that one isn't connected, skip the browser steps and note it in dataGaps. Create ONE new tab and do all browser work in it. Never touch Ty's existing tabs.
 
 STEP 3: GOOGLE CALENDAR (today)
-Open https://calendar.google.com/calendar/u/0/r/day and read today's events (use get_page_text). For each: start and end time (Central), title, and attendees or the meeting link host when shown. If it shows a login page, note "Google Calendar logged out".
+The portal data has a "calendar" field read from Google Calendar's private iCal link: calendar.today lists today's events (start/end are UTC ISO; convert to Central time), calendar.tomorrow tomorrow's. When calendar.ok is true, use it and do NOT open Google Calendar in the browser. Only if calendar is null or calendar.ok is false: open https://calendar.google.com/calendar/u/0/r/day and read today's events (get_page_text); if it shows a login page, note "Google Calendar logged out" in dataGaps.
 
 STEP 4: GRANOLA (recent meetings)
 Open https://notes.granola.ai and read the most recent meetings from today (and yesterday in the morning run): title, time, and from each meeting's notes the key points, decisions and action items for Ty. If it shows a login page or won't load, note "Granola logged out" and carry on.

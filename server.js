@@ -14,6 +14,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
 const writeJson = (f, v) => { fs.writeFileSync(f + '.tmp', JSON.stringify(v)); fs.renameSync(f + '.tmp', f); };
 const lpApi = require('./lp-api'); // LaunchPoint Public API (when LAUNCHPOINT_API_KEY is set)
+const gcal = require('./calendar'); // Google Calendar via its private iCal link (GOOGLE_CALENDAR_ICS_URL)
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 const same = (a, b) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const getState = () => readJson(STATE, null) || readJson(SAMPLE, { campaigns: [], slack: [], audits: [] });
@@ -231,7 +232,7 @@ app.post('/api/runner/progress/:id', runnerAuth, (req, res) => {
 // Everything the portal knows, compact: for the daily brief and the chat.
 function portalDigest() {
   const st = getState(), d = auditDigest({ kind: '7d' }), set = getSettings();
-  return { now: new Date().toISOString(), campaignsIOversee: set.campaigns, lastWeekAudits: readJson(AUDITS, {}), latestBrief: readJson(BRIEF, null),
+  return { now: new Date().toISOString(), calendar: readJson(CAL, null), campaignsIOversee: set.campaigns, lastWeekAudits: readJson(AUDITS, {}), latestBrief: readJson(BRIEF, null),
     campaigns: d.campaigns.map(c => { const cur = (st.campaigns || []).find(x => x.id === c.id) || {};
       return { ...c, analyticsUpdatedAt: cur.scannedAt || null, lastWeekTotals: cur.lastWeek || null, waitingOnReplyNow: (cur.unanswered || []).length, taggedTy: (cur.tagged || []).length }; }),
     coachesServer: st.coaches ? { scannedAt: st.coaches.scannedAt, needsTy: (st.coaches.items || []).map(i => ({ channel: i.channel, category: i.category, kind: i.kind, from: i.from, hoursWaiting: Math.round(i.waitingMin / 60), text: String(i.text || '').slice(0, 300) })),
@@ -240,7 +241,7 @@ function portalDigest() {
     slack: (st.slack || []).map(m => ({ channel: m.channel, from: m.from, hoursWaiting: Math.round((m.waitingMin || 0) / 60), text: String(m.text || '').slice(0, 300) })),
     discordDms: (st.dms || []).map(m => ({ from: m.from, hoursWaiting: Math.round((m.waitingMin || 0) / 60), text: String(m.text || '').slice(0, 200) })) };
 }
-app.get('/api/runner/brief-input', runnerAuth, (req, res) => res.json(portalDigest()));
+app.get('/api/runner/brief-input', runnerAuth, async (req, res) => { await syncCal(); res.json(portalDigest()); }); // fresh calendar for the brief
 app.post('/api/runner/brief', runnerAuth, (req, res) => {
   const b = req.body || {}, q = getQueue(), a = q.find(x => x.id === b.id && x.type === 'brief'), now = new Date().toISOString();
   if (!b.brief || typeof b.brief !== 'object' || Array.isArray(b.brief)) return res.status(400).json({ error: 'brief must be an object' });
@@ -330,6 +331,14 @@ const READ = path.join(DATA_DIR, 'read.json');
 const AUDITS = path.join(DATA_DIR, 'campaign-audits.json'); // in-depth weekly campaign audits written by the Mac Mini
 const BRIEF = path.join(DATA_DIR, 'brief.json'); // daily brief: calendar, Granola, Slack, bottlenecks, end-of-day report
 const SETTINGS = path.join(DATA_DIR, 'settings.json');
+const CAL = path.join(DATA_DIR, 'calendar.json');
+// Today's and tomorrow's Google Calendar events, refreshed every 15 minutes (and when the day changes).
+async function syncCal() {
+  if (!gcal.enabled()) return;
+  try { writeJson(CAL, await gcal.fetchCalendar()); }
+  catch (e) { const cur = readJson(CAL, {}) || {}; writeJson(CAL, { ...cur, ok: false, error: String(e.message || e).slice(0, 200), errorAt: new Date().toISOString() }); }
+}
+setTimeout(syncCal, 3000); setInterval(syncCal, 15 * 60000);
 // The campaigns Ty works on and his role on each. Inactive ones are listed but not scanned.
 const DEFAULT_CAMPAIGNS = [
   { id: 'capcut', name: 'CapCut', role: 'CM', active: true }, { id: 'yri', name: 'YRI', role: 'Coach', active: true },
@@ -338,7 +347,7 @@ const DEFAULT_CAMPAIGNS = [
   { id: 'astrocade', name: 'Astrocade', role: 'GigaCM', active: false }];
 const getSettings = () => { const s = readJson(SETTINGS, {}); const by = new Map((s.campaigns || []).map(c => [c.id, c]));
   return { ...s, campaigns: [...DEFAULT_CAMPAIGNS.map(d => ({ ...d, ...(by.get(d.id) || {}) })), ...(s.campaigns || []).filter(c => !DEFAULT_CAMPAIGNS.some(d => d.id === c.id))] }; };
-app.get('/api/state', (req, res) => res.json({ ...getState(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), settings: getSettings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
+app.get('/api/state', (req, res) => res.json({ ...getState(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), settings: getSettings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
 app.post('/api/settings', (req, res) => {
   const b = req.body || {}, cur = readJson(SETTINGS, {}), list = getSettings().campaigns;
   if (Array.isArray(b.campaigns)) cur.campaigns = list.map(c => { const u = b.campaigns.find(x => x && x.id === c.id) || {};

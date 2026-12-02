@@ -1138,9 +1138,17 @@ function briefStatus(){
   return `<div class="bar"><span class="hint">${B?`${B.mode==='evening'?'Evening':'Morning'} brief from ${ago(B.generatedAt)}`:'No brief yet'} · written at 8:31 AM and 8:31 PM from Google Calendar, Granola, Slack and the portal</span>${st}<span class="sp"></span><button class="sm" data-brief="auto" ${j&&(j.status==='pending'||j.status==='running')?'disabled':''}>↻ Refresh brief</button><button class="sm" data-brief="evening" ${j&&(j.status==='pending'||j.status==='running')?'disabled':''}>Write EOD report</button></div>`;
 }
 const B_=()=>S.brief&&S.brief.brief?S.brief.brief:S.brief||null;
+const ctime=e=>e.allDay?'All day':new Date(e.start).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:'America/Chicago'})+'–'+new Date(e.end).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:'America/Chicago'});
+let CALDAY='today';
 function calendarCard(){
-  const b=B_(), cal=b&&b.calendar;
-  return `<div class="card"><h3>Calendar today</h3>${!b?'<div class="hint">Waiting for the first brief.</div>':cal&&cal.length?cal.map(e=>`<div class="row"><span><b>${esc(e.title)}</b>${e.with?`<span class="faint"> · ${esc(e.with)}</span>`:''}</span><b class="num" style="white-space:nowrap">${esc(e.time)}</b></div>`).join(''):'<div class="hint">Nothing on the calendar.</div>'}</div>`;
+  const C=S.calendar, b=B_();
+  // Google Calendar via the iCal link (live, every 15 min); falls back to the events in the latest brief
+  if(C&&C.today){const list=(CALDAY==='today'?C.today:C.tomorrow)||[],now=Date.now();
+    return `<div class="card"><h3>Calendar<span class="sp"></span>${C.ok===false?`<span class="tag red" title="${esc(C.error||'')}">sync failed</span>`:`<span class="sub">Google Calendar · ${ago(C.fetchedAt)}</span>`}</h3><div class="seg" style="margin-bottom:8px">${[['today','Today'],['tomorrow','Tomorrow']].map(([k,l])=>`<span class="${CALDAY===k?'on':''}" data-calday="${k}">${l}<i>${(C[k]||[]).length}</i></span>`).join('')}</div>
+    ${list.length?list.map(e=>{const past=CALDAY==='today'&&+new Date(e.end)<now,nowOn=CALDAY==='today'&&+new Date(e.start)<=now&&+new Date(e.end)>now;
+      return `<div class="row" style="${past?'opacity:.5':''}"><span><b>${esc(e.title)}</b>${nowOn?' <span class="tag grn">now</span>':''}${e.with?`<span class="faint"> · ${esc(e.with)}</span>`:''}${e.link?` <a class="lk" href="${esc(e.link)}" target="_blank" rel="noopener">Join ↗</a>`:''}</span><b class="num" style="white-space:nowrap">${esc(ctime(e))}</b></div>`}).join(''):`<div class="hint">Nothing on the calendar ${CALDAY}.</div>`}</div>`}
+  const cal=b&&b.calendar;
+  return `<div class="card"><h3>Calendar today</h3>${C&&C.ok===false?`<div class="hint red">Google Calendar sync failed: ${esc(C.error||'')}</div>`:''}${!b?'<div class="hint">Add GOOGLE_CALENDAR_ICS_URL in Railway to show your calendar here.</div>':cal&&cal.length?cal.map(e=>`<div class="row"><span><b>${esc(e.title)}</b>${e.with?`<span class="faint"> · ${esc(e.with)}</span>`:''}</span><b class="num" style="white-space:nowrap">${esc(e.time)}</b></div>`).join(''):'<div class="hint">Nothing on the calendar.</div>'}</div>`;
 }
 function bottleneckCards(){
   const b=B_(), bn=(b&&b.bottlenecks)||{}, act=oversee().filter(o=>o.active);
@@ -1377,7 +1385,7 @@ async function sendTo(ids,text){
 }
 async function rescan(scope){if(await act([{type:'rescan',scope}]))toast(fireMsg());$('#menu').classList.remove('on');render()}
 document.addEventListener('click',async e=>{
-  const t=e.target.closest('[data-rescan],[data-recheck],[data-copyreply],[data-welcome],[data-copyta],[data-bulk],[data-cancel],[data-fc],[data-ff],[data-who],[data-tf],[data-markread],[data-unread],[data-showread],[data-sendreply],[data-sendcoach],[data-cof],[data-sendwelcome],[data-rank],[data-clearq],[data-rcamp],[data-runaudit],[data-openmenu],[data-fullaudit],[data-jobinfo],[data-jobclose],[data-jobstop],[data-det],[data-detclose],[data-dismiss],[data-brief],[data-chat],[data-savesettings],[data-resetsettings],[data-mmsend],[data-mmreset],[data-offboard],#mm_send,#scanbtn,#runparts')||e.target, d=t.dataset||{};
+  const t=e.target.closest('[data-rescan],[data-recheck],[data-copyreply],[data-welcome],[data-copyta],[data-bulk],[data-cancel],[data-fc],[data-ff],[data-who],[data-tf],[data-markread],[data-unread],[data-showread],[data-sendreply],[data-sendcoach],[data-cof],[data-sendwelcome],[data-rank],[data-clearq],[data-rcamp],[data-runaudit],[data-openmenu],[data-fullaudit],[data-jobinfo],[data-jobclose],[data-jobstop],[data-det],[data-detclose],[data-dismiss],[data-brief],[data-chat],[data-savesettings],[data-resetsettings],[data-mmsend],[data-mmreset],[data-offboard],[data-calday],#mm_send,#scanbtn,#runparts')||e.target, d=t.dataset||{};
   if(d.dismiss){e.preventDefault();const ids=d.dismiss.split(',');(S.queue||[]).forEach(a=>{if(ids.includes(a.id))a.dismissed=true});render();
     if(live)try{const r=await fetch('api/actions/dismiss',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids})});if(!r.ok)throw 0;await load()}catch(err){toast('Could not clear it')}return}
   if(d.chat){if(d.chat==='open')CHATOPEN=true;else if(d.chat==='close')CHATOPEN=false;else if(d.chat==='clear')CHAT=[];renderChat();return}
@@ -1386,6 +1394,7 @@ document.addEventListener('click',async e=>{
   if(d.resetsettings){SET=null;render();return}
   if(d.mmsend){mmSend();return}
   if(d.offboard){offboard(d.offboard);return}
+  if(d.calday){CALDAY=d.calday;render();return}
   if(d.mmreset){const c=camp('capcut'),G=mmGroups(c);(G[d.mmreset]||[]).forEach(r=>delete MMD[r.x.id]);render();return}
   if(d.det){hideTip();DET=d.det;renderDet();return}
   if(d.detclose||e.target.id==='detpanel'){DET=null;renderDet();if(!d.detclose||t.tagName!=='A')return}
