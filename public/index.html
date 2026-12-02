@@ -5,19 +5,27 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GigaCM</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script>try{const t=localStorage.getItem('gk_theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>
 <style>
 :root{
-  --bg:#0a0b0d;--side:#0d0e11;--s1:#121317;--s2:#17181d;--s3:#1d1f25;--line:rgba(255,255,255,.065);--line2:rgba(255,255,255,.11);
-  --text:#ededef;--t2:#9a9ca5;--t3:#62646d;--acc:#8b93ff;--acc2:#6f78f5;--accbg:rgba(139,147,255,.12);
-  --grn:#46c48a;--grnbg:rgba(70,196,138,.12);--amb:#e7a33e;--ambbg:rgba(231,163,62,.12);--red:#f06464;--redbg:rgba(240,100,100,.12);--blu:#5fa8f5;--blubg:rgba(95,168,245,.12);
-  --r:10px;--shadow:0 1px 0 rgba(255,255,255,.03) inset,0 8px 24px rgba(0,0,0,.35);
+  --bg:#f5f4ef;--side:#efede6;--s1:#ffffff;--s2:#f6f5f0;--s3:#ebe9e2;--line:rgba(24,36,28,.09);--line2:rgba(24,36,28,.15);
+  --text:#151a16;--t2:#59615b;--t3:#8c938d;--acc:#1a6b42;--acc2:#14532d;--acc3:#0f3f22;--accbg:rgba(20,83,45,.09);--accfg:#ffffff;
+  --grn:#15803d;--grnbg:rgba(21,128,61,.1);--amb:#a16207;--ambbg:#fdf0c8;--ambfg:#6b4a05;--red:#c2410c;--redbg:rgba(194,65,12,.09);--blu:#2563a8;--blubg:rgba(37,99,168,.09);
+  --r:12px;--shadow:0 1px 2px rgba(24,36,28,.05),0 6px 20px rgba(24,36,28,.06);--logo:#14532d;
 }
-@media (prefers-color-scheme:light){:root{
-  --bg:#fbfbfc;--side:#f4f4f6;--s1:#ffffff;--s2:#f6f6f8;--s3:#eeeef1;--line:rgba(10,12,20,.08);--line2:rgba(10,12,20,.14);
-  --text:#16171b;--t2:#5e616b;--t3:#9a9ca5;--acc:#5b63e6;--acc2:#4a52d4;--accbg:rgba(91,99,230,.09);
-  --grn:#1f9d63;--grnbg:rgba(31,157,99,.1);--amb:#b7770f;--ambbg:rgba(183,119,15,.1);--red:#d64545;--redbg:rgba(214,69,69,.09);--blu:#2f7fd6;--blubg:rgba(47,127,214,.09);
-  --shadow:0 1px 2px rgba(10,12,20,.04),0 8px 24px rgba(10,12,20,.08);}}
+:root[data-theme=dark]{
+  --bg:#0b0e0c;--side:#0e1210;--s1:#131815;--s2:#181e1a;--s3:#212924;--line:rgba(220,240,226,.07);--line2:rgba(220,240,226,.13);
+  --text:#e7ece8;--t2:#9aa59d;--t3:#66716a;--acc:#5fd08e;--acc2:#166534;--acc3:#14532d;--accbg:rgba(95,208,142,.11);--accfg:#ffffff;
+  --grn:#4ade80;--grnbg:rgba(74,222,128,.11);--amb:#e8b04a;--ambbg:rgba(232,176,74,.16);--ambfg:#f2c879;--red:#f07a5a;--redbg:rgba(240,122,90,.12);--blu:#6aaef5;--blubg:rgba(106,174,245,.12);
+  --shadow:0 1px 0 rgba(255,255,255,.03) inset,0 8px 24px rgba(0,0,0,.35);--logo:#1f7a46;
+  color-scheme:dark}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){
+  --bg:#0b0e0c;--side:#0e1210;--s1:#131815;--s2:#181e1a;--s3:#212924;--line:rgba(220,240,226,.07);--line2:rgba(220,240,226,.13);
+  --text:#e7ece8;--t2:#9aa59d;--t3:#66716a;--acc:#5fd08e;--acc2:#166534;--acc3:#14532d;--accbg:rgba(95,208,142,.11);--accfg:#ffffff;
+  --grn:#4ade80;--grnbg:rgba(74,222,128,.11);--amb:#e8b04a;--ambbg:rgba(232,176,74,.16);--ambfg:#f2c879;--red:#f07a5a;--redbg:rgba(240,122,90,.12);--blu:#6aaef5;--blubg:rgba(106,174,245,.12);
+  --shadow:0 1px 0 rgba(255,255,255,.03) inset,0 8px 24px rgba(0,0,0,.35);--logo:#1f7a46;
+  color-scheme:dark}}
 *{box-sizing:border-box}
 html{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
 body{margin:0;background:var(--bg);color:var(--text);font:13.5px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;font-feature-settings:"cv11","ss01","ss03";display:grid;grid-template-columns:236px 1fr;min-height:100vh}
@@ -236,18 +244,96 @@ a.lk{color:var(--acc);text-decoration:none;font-size:12px;font-weight:500;white-
   .ci ul{columns:1}
   .pillinfo{white-space:normal}
 }
+
+/* ---------- redesign: dark green, light/dark ---------- */
+body{font-size:14px;grid-template-columns:248px 1fr}
+nav{padding:20px 14px;gap:2px}
+.brand{font-size:21px;font-weight:800;letter-spacing:-.03em;padding:2px 8px 22px;gap:10px}
+.logo{width:30px;height:30px;border-radius:9px;background:var(--logo);box-shadow:none;font-size:17px;font-weight:800}
+.navsec{font-size:11.5px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--t3);padding:18px 12px 7px}
+nav a{padding:8px 12px;border-radius:9px;font-size:14px;color:var(--t2);gap:11px}
+nav a svg{width:17px;height:17px}
+nav a:hover{background:var(--s3)}
+nav a.on{background:var(--accbg);color:var(--acc2);font-weight:600}:root[data-theme=dark] nav a.on{color:var(--acc)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) nav a.on{color:var(--acc)}}
+nav a .cnt{background:var(--s3);font-size:11.5px;line-height:20px;padding:0 8px}
+nav a .cnt.hot{background:var(--ambbg);color:var(--ambfg)}
+.foot{border-top:1px solid var(--line);margin-top:auto;padding-top:14px}
+.me{display:flex;align-items:center;gap:10px;padding:12px 6px 2px;font-weight:600;color:var(--text);font-size:14px}
+.me i{font-style:normal;width:34px;height:34px;border-radius:50%;background:var(--logo);color:#fff;display:grid;place-items:center;font-size:12.5px;font-weight:700}
+.top{background:color-mix(in srgb,var(--bg) 86%,transparent);padding:14px 36px;border-bottom:1px solid var(--line)}
+.crumb{font-size:15px;color:var(--t2);display:flex;gap:8px;align-items:center;white-space:nowrap}.crumb b{color:var(--text);font-weight:600}.crumb span{color:var(--t3)}
+.scanline{justify-content:flex-end}
+.pillinfo{background:transparent;border:0;padding:2px 6px;font-size:12.5px}
+.themebtn{width:36px;height:36px;padding:0;display:grid;place-items:center;border-radius:10px;background:var(--s1);border:1px solid var(--line2);color:var(--t2)}
+.themebtn svg{width:17px;height:17px}.themebtn:hover{color:var(--text)}
+#scanbtn{padding:8px 16px;border-radius:10px;font-weight:600}
+button.pri{background:var(--acc2);color:var(--accfg);box-shadow:0 1px 0 rgba(255,255,255,.12) inset,0 2px 6px rgba(20,83,45,.25)}button.pri:hover{background:var(--acc3)}
+:root[data-theme=dark] button.pri:hover{background:#1b7a40}
+.wrap{padding:26px 36px;max-width:1440px}
+.ptitle{display:flex;align-items:center;gap:18px;margin:0 0 22px}
+.ptitle h1{font-size:40px;font-weight:800;letter-spacing:-.035em;line-height:1.05;margin:0}
+.ptitle .pdate{border-left:1px solid var(--line2);padding-left:18px;color:var(--t2);font-size:17px}
+h2{font-size:22px;font-weight:800;letter-spacing:-.025em;margin:34px 0 14px}
+h2 .sub{font-size:13px;font-weight:400;letter-spacing:0}
+.card{border-radius:16px;padding:20px 22px;box-shadow:var(--shadow)}
+.card h3{font-size:18px;font-weight:800;letter-spacing:-.02em}
+.tw,.list{border-radius:16px;box-shadow:var(--shadow)}
+th{font-size:13px;color:var(--t2);font-weight:500;padding:12px 18px}
+td{padding:12px 18px}
+.tabs a.on{border-color:var(--acc2);color:var(--text)}
+.seg span.on{background:var(--acc2);color:#fff;box-shadow:none}.seg span.on i{color:rgba(255,255,255,.8)}
+.seg{border-radius:10px;background:var(--s1)}
+a.lk{color:var(--acc)}
+input[type=checkbox]{accent-color:var(--acc2)}
+select:focus,input:focus,textarea:focus{border-color:var(--acc);box-shadow:0 0 0 3px var(--accbg)}
+.rk.lead{background:var(--accbg);color:var(--acc)}
+.spark i{background:var(--acc)}
+.prog .fill{background:linear-gradient(90deg,var(--acc2),var(--acc))}
+#chatpanel .chatfab{background:var(--acc2)}
+.mi .ic{background:var(--accbg);color:var(--acc)}
+/* Today: hero cards */
+.hero{display:grid;grid-template-columns:1.45fr 1fr 1fr;gap:14px}
+.hcard{background:var(--s1);border:1px solid var(--line);border-radius:16px;padding:20px 24px;box-shadow:var(--shadow);text-decoration:none;color:inherit;display:flex;flex-direction:column;justify-content:space-between;min-height:146px;transition:transform .12s,box-shadow .12s}
+a.hcard:hover{transform:translateY(-1px)}
+.hcard .hl{display:flex;align-items:center;gap:10px;font-size:17px;font-weight:600}.hcard .hl svg{width:24px;height:24px}
+.hcard .hv{font-size:52px;font-weight:800;letter-spacing:-.04em;line-height:1}
+.hcard.main{background:var(--acc2);border-color:transparent;color:#fff}
+.hcard.main .hv{font-size:60px}.hcard.main .hl{font-size:22px;font-weight:700}.hcard.main .go{font-size:16px;font-weight:600;opacity:.92;margin-top:10px}
+.hcard small{color:var(--t2);font-size:12.5px}.hcard.main small{color:rgba(255,255,255,.75)}
+.duo{display:grid;grid-template-columns:1.25fr 1fr;gap:14px;margin-top:22px}
+.duo>.card{margin:0}
+.actrow{display:flex;align-items:center;gap:16px;padding:15px 4px;border-bottom:1px solid var(--line);text-decoration:none;color:inherit}.actrow:last-child{border-bottom:0}
+.actrow svg{width:24px;height:24px;color:var(--t2);flex:none}.actrow span{flex:1;font-size:17px}.actrow b{font-size:26px;font-weight:800;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+a.actrow:hover span{text-decoration:underline}
+.clogo{width:30px;height:30px;border-radius:8px;background:#141714;color:#fff;display:inline-grid;place-items:center;font-weight:800;font-size:15px;flex:none}
+:root[data-theme=dark] .clogo{background:#e7ece8;color:#111}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .clogo{background:#e7ece8;color:#111}}
+.cname{display:flex;align-items:center;gap:12px;font-weight:700;font-size:15px}
+.cname a{text-decoration:none}.cname a:hover{text-decoration:underline}
+.wpill{display:inline-block;min-width:38px;text-align:center;background:var(--ambbg);color:var(--ambfg);border-radius:8px;padding:2px 9px;font-weight:700;font-variant-numeric:tabular-nums}
+.wpill.z{background:var(--s3);color:var(--t3)}
+.perf td{font-size:15px}.perf td.cpm{font-weight:800;font-size:16px}
+.perf tr.off td{opacity:.5}
+.ovsel{background:var(--accbg);color:var(--acc2);border:0;font-weight:600;border-radius:10px;padding:6px 12px}
+:root[data-theme=dark] .ovsel{color:var(--acc)}
+.calrow{display:grid;grid-template-columns:150px 1fr auto;gap:12px;padding:9px 6px;border-bottom:1px solid var(--line);font-size:14.5px;align-items:baseline}.calrow:last-child{border-bottom:0}
+.calrow .t{color:var(--t2);font-variant-numeric:tabular-nums;white-space:nowrap}
+@media(max-width:1100px){.hero{grid-template-columns:1fr 1fr}.hcard.main{grid-column:1/-1}.duo{grid-template-columns:1fr}}
+@media(max-width:860px){.ptitle h1{font-size:30px}.ptitle .pdate{font-size:14px}.hero{grid-template-columns:1fr}.top{padding:12px 16px}.crumb{display:none}.calrow{grid-template-columns:110px 1fr}.calrow>:nth-child(3){display:none}}
 </style>
 </head>
 <body>
 <nav id="nav"></nav>
 <main>
   <div class="top">
-    <h1 id="title"></h1>
+    <div class="crumb">Workspace <span>/</span> <b id="title"></b></div>
     <div class="scanline" id="stamp"></div>
+    <button class="themebtn" id="themebtn" title="Switch light / dark mode" aria-label="Switch light or dark mode"></button>
     <div class="menuwrap"><button class="pri" id="scanbtn">↻ Rescan <span style="opacity:.7">▾</span></button><div class="menu" id="menu"></div></div>
   </div>
   <div id="progress"></div>
-  <div class="wrap"><div id="banner"></div><div id="view"></div></div>
+  <div class="wrap"><div id="banner"></div><div class="ptitle"><h1 id="ptitle"></h1><span class="pdate" id="pdate"></span></div><div id="view"></div></div>
 </main>
 <div id="toast"></div>
 <div id="tipbox" role="tooltip"></div>
@@ -260,14 +346,14 @@ const NAMES={capcut:'CapCut',artlist:'Artlist',creatify:'Creatify',melius:'Meliu
 const MINE=['capcut','yri']; // Ty coaches these: reply queue, drafts and Send
 const ICON={
   today:'<path d="M3 9h18M7 3v4M17 3v4M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/>',
-  camp:'<path d="M4 4h16v16H4z" opacity=".0"/><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',
+  camp:'<path d="M12 2.8l8 4.6v9.2l-8 4.6-8-4.6V7.4z"/><path d="M4 7.4l8 4.6 8-4.6M12 12v9.2"/>',
   people:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/>',
   chat:'<path d="M4 5h16v11H8l-4 4z"/>',
   doc:'<path d="M6 3h9l5 5v13H6z"/><path d="M14 3v6h6"/>',
   sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   gear:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'};
 const svg=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICON[k]}</svg>`;
-const VIEWS=[['today','Today','today'],['capcut','CapCut','camp'],['artlist','Artlist','camp'],['creatify','Creatify','camp'],['melius','Melius','camp'],['yri','YRI','camp'],['coaches','Coaches server','chat'],['creators','Creators & flags','people'],['slack','Slack & DMs','chat'],['audits','Weekly audits','doc'],['brief','Daily brief','sun'],['settings','Settings','gear']];
+const VIEWS=[['today','Today','today'],['capcut','CapCut','camp'],['artlist','Artlist','camp'],['creatify','Creatify','camp'],['melius','Melius','camp'],['yri','YRI','camp'],['calendar','Calendar','today'],['coaches','Coaches server','chat'],['creators','Creators & flags','people'],['slack','Slack & DMs','chat'],['audits','Weekly audits','doc'],['brief','Daily brief','sun'],['settings','Settings','gear']];
 // CapCut Discord channels used in the welcome message (<#id> renders as a channel link in Discord).
 const CH={startHere:'1569757043642867835',tyAnn:'1570964214728630322'};
 const CHNAME={[CH.startHere]:'🏁-start-here',[CH.tyAnn]:'team-ty-announcements'};
@@ -740,15 +826,18 @@ function render(){
   const link=([k,l,i])=>`<a href="#${k}" class="${k===v?'on':''}">${svg(i)}${l}${badges[k]?`<span class="cnt ${MINE.includes(k)||k==='slack'||k==='coaches'||(CAMPS.includes(k)&&tagsOf(camp(k)).length)?'hot':''}" ${CAMPS.includes(k)&&!MINE.includes(k)&&tagsOf(camp(k)).length?`title="${tagsOf(camp(k)).length} tagged you"`:''}>${badges[k]}</span>`:''}</a>`;
   const nC=1+CAMPS.length;
   $('#nav').innerHTML=`<div class="brand"><div class="logo">G</div>GigaCM</div>`+link(VIEWS[0])+'<div class="navsec">Campaigns</div>'+VIEWS.slice(1,nC).map(link).join('')+'<div class="navsec">Everything else</div>'+VIEWS.slice(nC).map(link).join('')+
-    `<div class="foot">${statusLines().map(stLine).join('')}<span>Full check every 3 hours</span></div>`;
-  $('#title').textContent=(VIEWS.find(x=>x[0]===v)||VIEWS[0])[1];
+    `<div class="foot">${statusLines().map(stLine).join('')}<span>Full check every 3 hours</span><div class="me"><i>TM</i>Ty McGuire</div></div>`;
+  const ttl=CAMPS.includes(v)?(camp(v)||{}).name||NAMES[v]:(VIEWS.find(x=>x[0]===v)||VIEWS[0])[1];
+  $('#title').textContent=ttl;$('#ptitle').textContent=ttl;
+  $('#pdate').textContent=new Date().toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',timeZone:'America/Chicago'});
+  $('#themebtn').innerHTML=themeIcon();
   const ls=lastScans();
   $('#stamp').innerHTML=(ls.full?`<span class="pillinfo" title="Everything: LaunchPoint, every campaign's Discord, the coaches server, DMs and Slack">Full check <b>${ago(ls.full.finishedAt)}</b>${ls.full.source==='schedule'?' · scheduled':''}</span>`:`<span class="pillinfo" title="Oldest part of the data">Full check <b>${ago(oldestScan())}</b></span>`)+
     nextPill()+
     (ls.part?`<span class="pillinfo" title="Only part of the data was refreshed">Recheck · ${esc(describeScope(ls.part.runScope||ls.part.scope))} <b>${ago(ls.part.finishedAt)}</b></span>`:'');
   const probs=statusLines().filter(l=>l.k!=='on');
   $('#banner').innerHTML=(probs.length?`<div class="mstatus ${probs.some(l=>l.k==='bad')?'':probs.some(l=>l.k==='off')?'warn':'info'}">${probs.map(stLine).join('')}</div>`:'')+(offline?'<div class="sample"><b>Can\'t reach the portal server right now</b> (it may be restarting). Showing the last data loaded; retrying every few seconds.</div>':S.sample?'<div class="sample"><b>Sample data.</b> Names and numbers are made up to show the layout.</div>':'');
-  $('#view').innerHTML=CAMPS.includes(v)?vCampaign(v,sub):({today:vToday,coaches:vCoaches,creators:vCreators,slack:vSlack,audits:vAudits,brief:vBrief,settings:vSettings}[v]||vToday)();
+  $('#view').innerHTML=CAMPS.includes(v)?vCampaign(v,sub):({today:vToday,calendar:vCalendar,coaches:vCoaches,creators:vCreators,slack:vSlack,audits:vAudits,brief:vBrief,settings:vSettings}[v]||vToday)();
   if($('#menu').classList.contains('on'))renderMenu();
   renderProgress();renderJob();if(!$('#chatpanel'))renderChat();
 }
@@ -784,21 +873,32 @@ function rankList(rows){
         ${msg?`<textarea id="rk_${esc(key)}" style="min-height:120px;margin-top:8px">${esc(msg)}</textarea>`:''}</div>`:''}</div>`}).join('')}</div>`;
 }
 
+const HI={people:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/></svg>',
+  chat:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M4 5h16v11H8l-4 4z"/></svg>',
+  cal:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 9h18M7 3v4M17 3v4M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/></svg>',
+  up:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></svg>',
+  cut:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4L8.1 15.9M14.5 14.5L20 20M8.1 8.1L12 12"/></svg>',
+  hand:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  out:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg>'};
 function vToday(){
   const rows=all(), cc=camp('capcut'), mine=rows.filter(r=>r.c.id==='capcut');
   const st=k=>rows.filter(r=>cstat(r.c,r.x).k===k).length;
-  let h='<div class="kpis">'+
-    kpi(MINE.reduce((n,k)=>n+waitingOn(camp(k)).length,0)+CAMPS.filter(k=>!MINE.includes(k)).reduce((n,k)=>n+tagsOf(camp(k)).length,0),'Waiting on you (replies, @ tags, 24h follow-ups)',MINE.some(k=>waitingOn(camp(k)).length)||CAMPS.some(k=>tagsOf(camp(k)).length)?'red':'')+
-    kpi(`<a href="#coaches" style="text-decoration:none">${(S.coachItems||[]).length}</a>`,'Coaches server: need your reply',(S.coachItems||[]).length?'red':'')+
-    kpi(S.slack.length+(S.dms||[]).length,'Slack + Discord DMs to answer',S.slack.length+(S.dms||[]).length?'amb':'')+
-    kpi(cc?newJoiners(cc).filter(r=>r.needs).length:0,'New creators to welcome','blu')+
-    kpi(mine.filter(r=>has(r,'missed')).length,'CapCut missed yesterday')+
-    kpi(st('warming'),'Warming up (all campaigns)','blu')+
-    kpi(rows.filter(r=>has(r,'cut')).length,'Cut candidates')+'</div>';
+  const waitN=MINE.reduce((n,k)=>n+waitingOn(camp(k)).length,0)+CAMPS.filter(k=>!MINE.includes(k)).reduce((n,k)=>n+tagsOf(camp(k)).length,0), co=(S.coachItems||[]).length, sl=S.slack.length+(S.dms||[]).length;
+  let h=`<div class="hero"><a class="hcard main" href="#capcut/reply"><div class="hv">${waitN}</div><div><div class="hl">Waiting on you</div><small>Replies, @ tags and 24h follow-ups</small><div class="go">Review replies →</div></div></a>
+    <a class="hcard" href="#coaches"><div class="hl">${HI.people}Coaches server</div><div><div class="hv ${co?'red':''}">${co}</div><small>need your reply</small></div></a>
+    <a class="hcard" href="#slack"><div class="hl">${HI.chat}Slack &amp; DMs</div><div><div class="hv">${sl}</div><small>to answer</small></div></a></div>`;
   h+=campOverview();
+  const off=cc?offList(cc).length:0;
+  h+=`<div class="duo">${calendarCard()}<div class="card"><h3>Creator activity</h3>
+    <a class="actrow" href="#creators">${HI.cal}<span>Missed yesterday</span><b>${rows.filter(r=>has(r,'missed')).length}</b></a>
+    <a class="actrow" href="#creators">${HI.up}<span>Warming up</span><b>${st('warming')}</b></a>
+    <a class="actrow" href="#capcut/new">${HI.hand}<span>New CapCut creators to welcome</span><b>${cc?newJoiners(cc).filter(r=>r.needs).length:0}</b></a>
+    <a class="actrow" href="#capcut/offboard">${HI.out}<span>CapCut ready to offboard</span><b class="${off?'red':''}">${off}</b></a>
+    <a class="actrow" href="#creators">${HI.cut}<span>Cut candidates</span><b>${rows.filter(r=>has(r,'cut')).length}</b></a></div></div>`;
+
   const b=B_();
   h+=`<div class="bar" style="margin-top:22px"><h2 style="margin:0">Today <span class="sub">${b?`brief ${ago(S.brief.generatedAt)}${b.summary?'':''}`:'no brief yet'}</span></h2><span class="sp"></span><a class="lk" href="#brief">Daily brief →</a></div>${b&&b.summary?`<p class="lede" style="margin-top:0">${esc(b.summary)}</p>`:''}`;
-  h+=`<div class="cards">${calendarCard()}${slackCard(false)||`<div class="card"><h3>Slack · last 48h</h3><div class="hint">${b?'Not in the latest brief.':'Waiting for the first brief.'}</div></div>`}</div>`;
+  h+=`<div class="cards">${slackCard(false)||`<div class="card"><h3>Slack · last 48h</h3><div class="hint">${b?'Not in the latest brief.':'Waiting for the first brief.'}</div></div>`}${eodCard()}</div>`;
   h+=bottleneckCards();
   h+=askTracker(6);
   h+=coachRanking();
@@ -810,6 +910,7 @@ function vToday(){
     const bars=c.postsByDay?c.postsByDay.map(d=>d.posts):[], mx=Math.max(1,...bars.map(n=>n||0));
     h+=`<div class="card"><h3>${esc(c.name)} <span class="tag ${c.role==='cm'?'acc':''}">${c.role==='cm'?'You CM':'Auditing'}</span><span class="sp"></span><a class="lk" href="#${c.id}">Open →</a></h3>
     <div class="row"><span>CPM all-time / target</span><b class="num ${c.cpmAllTime==null?'':c.cpmAllTime>c.targetCpm?'red':'grn'}">${money(c.cpmAllTime)} / ${money(c.targetCpm)}</b></div>
+    <div class="row"><span>ACU (est.) <span class="faint">on pace for 30+ posts/mo</span></span><b class="num">${acuOf(c)} / ${c.creators.length}</b></div>
     <div class="row"><span>CPM 7d</span><b class="num ${c.cpm==null?'':c.cpm>c.targetCpm?'red':'grn'}">${money(c.cpm)}</b></div>
     <div class="row"><span>Posted today</span><b class="num">${posted} creators · ${posts}/${exp} posts</b></div>
     <div class="row"><span>Missed yesterday <span class="faint">(active only)</span></span><b class="num ${missed?'red':''}">${missed}</b></div>
@@ -1095,17 +1196,29 @@ function vCoaches(){
   return h+readSection(S.readCoach||[],coKey,(it,btn)=>row(it,btn))+tracker;
 }
 
+/* ---------- light / dark ---------- */
+const isDark=()=>document.documentElement.dataset.theme==='dark'||(!document.documentElement.dataset.theme&&matchMedia('(prefers-color-scheme: dark)').matches);
+const themeIcon=()=>isDark()?'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>':'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';
+function toggleTheme(){const t=isDark()?'light':'dark';document.documentElement.dataset.theme=t;try{localStorage.setItem('gk_theme',t)}catch(e){}$('#themebtn').innerHTML=themeIcon();$('#themebtn').title=t==='dark'?'Switch to light mode':'Switch to dark mode'}
+/* ---------- ACU: creators on pace for 30+ posts a month ---------- */
+// Pace = unique videos over the last 30 days (or over the days since they joined, if newer), scaled to 30 days.
+const paceOf=x=>{const d=x.d30&&x.d30.length?x.d30:null,days=Math.max(1,Math.min(d?d.length:7,x.daysOnCampaign||99));
+  const n=d?d.slice(-days).reduce((a,b)=>a+(b||0),0):(x.posts7d||0)*Math.min(7,days)/7;return Math.round(n/days*30)};
+const acuOf=c=>c?c.creators.filter(x=>paceOf(x)>=30).length:null;
 /* ---------- campaigns I oversee (Settings) + overview ---------- */
 const DEFCAMPS=[{id:'capcut',name:'CapCut',role:'CM',active:true},{id:'yri',name:'YRI',role:'Coach',active:true},{id:'artlist',name:'Artlist',role:'GigaCM',active:true},{id:'creatify',name:'Creatify',role:'GigaCM',active:true},{id:'melius',name:'Melius',role:'GigaCM',active:true},{id:'weave',name:'Weave (Figma)',role:'GigaCM',active:false},{id:'astrocade',name:'Astrocade',role:'GigaCM',active:false}];
 const oversee=()=>(S.settings&&S.settings.campaigns&&S.settings.campaigns.length?S.settings.campaigns:DEFCAMPS);
 const ROLETAG={CM:'acc',Coach:'blu',GigaCM:''};
+let OVF='active';
 function campOverview(){
-  const rows=oversee().map(o=>({o,c:camp(o.id)})).sort((a,b)=>(b.o.active-a.o.active));
-  return `<h2>All campaigns <span class="sub">all-time CPM vs target · <a class="lk" href="#settings">edit list</a></span></h2><div class="tw"><table><thead><tr><th>Campaign</th><th>Your role</th><th>Status</th><th class="n">All-time CPM</th><th class="n">Target</th><th class="n">7d CPM</th><th class="n">Creators</th><th class="n">Posted today</th><th class="n">Waiting</th><th>Analytics</th></tr></thead><tbody>${rows.map(({o,c})=>{
-    const at=c&&c.cpmAllTime, tg=c?c.targetCpm:null, posted=c?c.creators.filter(x=>x.postsToday>0).length:null;
-    return `<tr class="${o.active?'':'faint'}"><td><b>${c&&o.active?`<a class="lk" href="#${o.id}" style="font-weight:600">${esc(o.name)}</a>`:esc(o.name)}</b></td><td><span class="tag ${ROLETAG[o.role]||''}">${esc(o.role)}</span></td><td>${o.active?'<span class="tag grn">Active</span>':'<span class="tag">Not active</span>'}</td>
-      <td class="n ${at==null?'':at>tg?'red':'grn'}" style="font-weight:600">${c?money(at):'—'}</td><td class="n mute">${c?money(tg):'—'}</td><td class="n ${!c||c.cpm==null?'':c.cpm>tg?'red':'grn'}">${c?money(c.cpm):'—'}</td>
-      <td class="n">${c?c.creators.length:'—'}</td><td class="n">${c?posted:'—'}</td><td class="n ${c&&waitingOn(c).length?'amb':''}">${c?waitingOn(c).length:'—'}</td><td class="mute">${c?ago(c.scannedAt):o.active?'no data yet':'—'}</td></tr>`}).join('')}</tbody></table></div>`;
+  const all=oversee().map(o=>({o,c:camp(o.id)})), act=all.filter(r=>r.o.active), rows=(OVF==='active'?act:all).sort((a,b)=>b.o.active-a.o.active);
+  return `<div class="bar" style="margin:34px 0 14px"><h2 style="margin:0">Campaign performance</h2><select class="ovsel" id="ovsel"><option value="active" ${OVF==='active'?'selected':''}>Active (${act.length})</option><option value="all" ${OVF==='all'?'selected':''}>All (${all.length})</option></select><span class="sp"></span><a class="lk" href="#settings">Edit campaigns</a></div>
+  <div class="tw perf"><table><thead><tr><th>Campaign</th><th class="n">Creators</th><th class="n" title="Active creator units: creators on pace to post 30+ times a month, from their average daily posting over the last 30 days">ACU (est.)</th><th class="n">Posted today</th><th class="n">All-time CPM</th><th class="n">Target</th><th class="n">7d CPM</th><th class="c">Waiting</th></tr></thead><tbody>${rows.map(({o,c})=>{
+    const at=c&&c.cpmAllTime, tg=c?c.targetCpm:null, posted=c?c.creators.filter(x=>x.postsToday>0).length:null, w=c?waitingOn(c).length:null, acu=acuOf(c);
+    return `<tr class="${o.active?'':'off'}"><td><div class="cname"><span class="clogo">${esc((o.name.match(/\p{L}|\d/u)||['?'])[0].toUpperCase())}</span>${c&&o.active?`<a href="#${o.id}">${esc(o.name)}</a>`:esc(o.name)}<span class="tag ${ROLETAG[o.role]||''}">${esc(o.role)}</span>${o.active?'':'<span class="tag">Not active</span>'}</div></td>
+      <td class="n">${c?c.creators.length:'—'}</td><td class="n" title="${c?`${acu} of ${c.creators.length} creators on pace for 30+ posts a month`:''}"><b>${c?acu:'—'}</b></td><td class="n">${c?posted:'—'}</td>
+      <td class="n cpm ${at==null?'':at>tg?'red':'grn'}">${c&&at!=null?money(at):'—'}</td><td class="n mute">${c?money(tg):'—'}</td><td class="n ${!c||c.cpm==null?'':c.cpm>tg?'red':'grn'}">${c?money(c.cpm):'—'}</td>
+      <td class="c">${c?`<span class="wpill ${w?'':'z'}">${w}</span>`:'—'}</td></tr>`}).join('')}</tbody></table></div>`;
 }
 let SET=null; // settings being edited
 function vSettings(){
@@ -1144,9 +1257,9 @@ function calendarCard(){
   const C=S.calendar, b=B_();
   // Google Calendar via the iCal link (live, every 15 min); falls back to the events in the latest brief
   if(C&&C.today){const list=(CALDAY==='today'?C.today:C.tomorrow)||[],now=Date.now();
-    return `<div class="card"><h3>Calendar<span class="sp"></span>${C.ok===false?`<span class="tag red" title="${esc(C.error||'')}">sync failed</span>`:`<span class="sub">Google Calendar · ${ago(C.fetchedAt)}</span>`}</h3><div class="seg" style="margin-bottom:8px">${[['today','Today'],['tomorrow','Tomorrow']].map(([k,l])=>`<span class="${CALDAY===k?'on':''}" data-calday="${k}">${l}<i>${(C[k]||[]).length}</i></span>`).join('')}</div>
+    return `<div class="card"><h3>Calendar<span class="sp"></span>${C.ok===false?`<span class="tag red" title="${esc(C.error||'')}">sync failed</span>`:''}<div class="seg">${[['today','Today'],['tomorrow','Tomorrow']].map(([k,l])=>`<span class="${CALDAY===k?'on':''}" data-calday="${k}">${l}<i>${(C[k]||[]).length}</i></span>`).join('')}</div></h3>
     ${list.length?list.map(e=>{const past=CALDAY==='today'&&+new Date(e.end)<now,nowOn=CALDAY==='today'&&+new Date(e.start)<=now&&+new Date(e.end)>now;
-      return `<div class="row" style="${past?'opacity:.5':''}"><span><b>${esc(e.title)}</b>${nowOn?' <span class="tag grn">now</span>':''}${e.with?`<span class="faint"> · ${esc(e.with)}</span>`:''}${e.link?` <a class="lk" href="${esc(e.link)}" target="_blank" rel="noopener">Join ↗</a>`:''}</span><b class="num" style="white-space:nowrap">${esc(ctime(e))}</b></div>`}).join(''):`<div class="hint">Nothing on the calendar ${CALDAY}.</div>`}</div>`}
+      return `<div class="calrow" style="${past?'opacity:.5':''}"><span class="t">${esc(ctime(e))}</span><span>${esc(e.title)}${nowOn?' <span class="tag grn">now</span>':''}${e.with?`<span class="faint" style="font-size:12.5px"> · ${esc(e.with)}</span>`:''}</span><span>${e.link?`<a class="lk" href="${esc(e.link)}" target="_blank" rel="noopener">Join ↗</a>`:''}</span></div>`}).join(''):`<div class="hint">Nothing on the calendar ${CALDAY}.</div>`}</div>`}
   const cal=b&&b.calendar;
   return `<div class="card"><h3>Calendar today</h3>${C&&C.ok===false?`<div class="hint red">Google Calendar sync failed: ${esc(C.error||'')}</div>`:''}${!b?'<div class="hint">Add GOOGLE_CALENDAR_ICS_URL in Railway to show your calendar here.</div>':cal&&cal.length?cal.map(e=>`<div class="row"><span><b>${esc(e.title)}</b>${e.with?`<span class="faint"> · ${esc(e.with)}</span>`:''}</span><b class="num" style="white-space:nowrap">${esc(e.time)}</b></div>`).join(''):'<div class="hint">Nothing on the calendar.</div>'}</div>`;
 }
@@ -1181,6 +1294,56 @@ function vBrief(){
   return h;
 }
 
+/* ---------- Calendar page: week, weekly client calls, check-ins and Sunday reminders ---------- */
+const TPL_DEF={clientCheck:'Hey team, are you guys ready for the {campaign} client call{time}?',
+  weekly:"Happy Sunday team! Reminders for this week:\n1. Complete your weekly audits: [audit link]\n2. Book your weekly call with me: [booking link]\nLmk if you have any questions"};
+const tpl=k=>{const t=(S.settings&&S.settings.templates)||{};if(t[k])return t[k];if(k==='weekly'){const w=((S.coaches||{}).weeklySamples||[]),b=w.find(x=>x.kind==='both');if(b)return b.text;const a=w.find(x=>x.kind==='audit'),c=w.find(x=>x.kind==='call');if(a||c)return [a&&a.text,c&&c.text].filter(Boolean).join('\n\n')}return TPL_DEF[k]};
+let TPLD={};
+const ccMatch=o=>{const m=((S.settings||{}).clientCallMatch||{})[o.id];if(m)return e=>e.title.toLowerCase().includes(m.toLowerCase());const re=o.id==='weave'?/weave|figma/i:new RegExp(o.name.replace(/\(.*\)/,'').trim().replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'i');return e=>re.test(e.title)&&!/onboard|interview|1:1|one on one/i.test(e.title)};
+const fmtWhen=e=>new Date(e.start).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric',timeZone:'America/Chicago'})+' · '+ctime(e);
+const until=t=>{const m=Math.round((+new Date(t)-Date.now())/6e4);return m<=0?'now':m<60?`in ${m}m`:m<1440?`in ${Math.floor(m/60)}h ${m%60}m`:`in ${Math.round(m/1440)} day${Math.round(m/1440)>1?'s':''}`};
+const generalOf=id=>((S.coaches||{}).generals||{})[id]||null;
+const sentLike=(chId,kind)=>(S.queue||[]).filter(a=>a.type==='discord_send'&&a.live&&a.channelId===chId&&a.creator===kind).sort((a,b)=>+new Date(b.createdAt)-+new Date(a.createdAt))[0];
+function vCalendar(){
+  const C=S.calendar, wk=(C&&C.week)||[], act=oversee().filter(o=>o.active), now=Date.now(), sunday=new Date().toLocaleDateString('en-US',{weekday:'long',timeZone:'America/Chicago'})==='Sunday';
+  let h='';
+  if(!C)h+='<div class="sample">Google Calendar isn\'t connected yet: add GOOGLE_CALENDAR_ICS_URL in Railway.</div>';
+  else if(C.ok===false)h+=`<div class="sample">Google Calendar sync failed: ${esc(C.error||'')}</div>`;
+  // client calls
+  h+=`<h2 style="margin-top:0">Client calls <span class="sub">this week, from your Google Calendar</span></h2><div class="cards">${act.map(o=>{const evs=wk.filter(ccMatch(o)),nx=evs.find(e=>+new Date(e.end)>now),g=generalOf(o.id),sd=g&&sentLike(g.channelId,'Client call check'),busy=sd&&(sd.status==='pending'||sd.status==='running');
+    return `<div class="card"><h3><span class="clogo">${esc(o.name[0])}</span>${esc(o.name)}<span class="sp"></span>${nx&&nx.recurring?'<span class="tag grn">weekly</span>':''}</h3>
+      ${nx?`<div style="font-size:17px;font-weight:700">${esc(fmtWhen(nx))}</div><div class="hint" style="margin:2px 0 10px">${esc(nx.title)} · <b>${until(nx.start)}</b>${nx.link?` · <a class="lk" href="${esc(nx.link)}" target="_blank" rel="noopener">Join ↗</a>`:''}</div>`:`<div class="hint" style="margin-bottom:10px">${C?'No client call found on your calendar in the next 7 days.':'Waiting for Google Calendar.'}</div>`}
+      <div class="actions" style="margin-top:0"><button class="sm pri" data-ccheck="${esc(o.id)}" ${g&&!busy?'':'disabled'}>Check with team</button>${sd?sendTag(sd):''}<span class="hint">${g?esc(g.channel):'no general channel found in the coaches server yet'}</span></div>
+      <details style="margin-top:8px"><summary class="hint" style="cursor:pointer">Which event is the client call?</summary><div class="bar"><input data-ccmatch="${esc(o.id)}" placeholder="Words in the event title, e.g. LP x ${esc(o.name)}" value="${esc(((S.settings||{}).clientCallMatch||{})[o.id]||'')}" style="flex:1"><button class="sm" data-ccsave="${esc(o.id)}">Save</button></div></details></div>`}).join('')}</div>`;
+  h+=`<div class="card" style="margin-top:14px"><h3>“Check with team” message</h3><textarea id="tpl_clientCheck" rows="2">${esc(TPLD.clientCheck??tpl('clientCheck'))}</textarea><div class="bar"><button class="sm" data-savetpl="clientCheck">Save template</button><span class="hint">{campaign} becomes the campaign name, {time} becomes “at 11:30 AM” for the next call. Posts in that campaign's general channel in the Launchpoint Coaches server, from the Mac Mini as you.</span></div></div>`;
+  // Sunday reminders
+  const gs=act.map(o=>({o,g:generalOf(o.id)})), last=gs.map(x=>x.g&&sentLike(x.g.channelId,'Weekly reminder')).filter(Boolean).sort((a,b)=>+new Date(b.createdAt)-+new Date(a.createdAt))[0], samples=((S.coaches||{}).weeklySamples||[]);
+  h+=`<h2>Weekly reminders <span class="sub">audits to do and the weekly call to book · send every Sunday</span></h2><div class="card">${sunday?'<div class="sample" style="background:var(--accbg);color:var(--acc2)">It\'s Sunday: time to send the weekly reminders.</div>':''}
+    <textarea id="tpl_weekly" rows="6">${esc(TPLD.weekly??tpl('weekly'))}</textarea>
+    <div class="hint" style="margin:4px 0 10px">${(S.settings&&S.settings.templates&&S.settings.templates.weekly)?'Your saved template.':samples.length?`Pre-filled from your message in ${esc(samples[0].channel)} ${ago(samples[0].at)}. Check the links, then Save.`:'No past reminder with links found in the coaches server yet: replace [audit link] and [booking link], then Save.'} {campaign} becomes the campaign name.</div>
+    <div class="bar">${gs.map(({o,g})=>`<label style="display:flex;gap:6px;align-items:center;margin-right:10px"><input type="checkbox" class="wk_pick" value="${esc(o.id)}" ${g?'checked':'disabled'}> ${esc(o.name)} <span class="faint">${g?esc(g.channel):'(no general channel)'}</span></label>`).join('')}</div>
+    <div class="bar"><button class="pri" data-weeklysend="1">Send weekly reminders</button><button class="sm" data-savetpl="weekly">Save template</button>${last?`<span class="hint">Last sent ${ago(last.createdAt)}</span> ${sendTag(last)}`:''}</div></div>`;
+  // the week
+  const days={};wk.forEach(e=>{const d=new Date(Math.max(+new Date(e.start),chiMid(now))).toLocaleDateString('en-CA',{timeZone:'America/Chicago'});(days[d]=days[d]||[]).push(e)});
+  h+=`<h2>This week <span class="sub">${C&&C.fetchedAt?'updated '+ago(C.fetchedAt):''}</span></h2>`+(Object.keys(days).length?`<div class="cards">${Object.keys(days).sort().map(d=>`<div class="card"><h3>${esc(new Date(d+'T12:00:00Z').toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric',timeZone:'UTC'}))}${d===chiDate(now)?' <span class="tag grn">today</span>':''}</h3>${days[d].map(e=>`<div class="calrow" style="grid-template-columns:130px 1fr auto${+new Date(e.end)<now?';opacity:.5':''}"><span class="t">${esc(ctime(e))}</span><span>${esc(e.title)}${e.with?`<span class="faint" style="font-size:12.5px"> · ${esc(e.with)}</span>`:''}</span><span>${e.link?`<a class="lk" href="${esc(e.link)}" target="_blank" rel="noopener">Join ↗</a>`:''}</span></div>`).join('')}</div>`).join('')}</div>`:'<div class="empty">No events in the next 7 days.</div>');
+  return h;
+}
+async function saveSettings(body,msg){if(!live){toast('Preview: not saved');return}try{const r=await fetch('api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),j=await r.json();if(!r.ok)throw new Error(j.error);toast(msg||'Saved');await load()}catch(e){toast('Could not save: '+e.message)}}
+const fillT=(t,o,nx)=>t.replaceAll('{campaign}',o.name).replaceAll('{time}',nx?' at '+new Date(nx.start).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:'America/Chicago'})+(chiDate(nx.start)===chiDate(Date.now())?' today':' on '+new Date(nx.start).toLocaleDateString('en-US',{weekday:'long',timeZone:'America/Chicago'})):'');
+async function clientCheck(id){
+  const o=oversee().find(x=>x.id===id),g=generalOf(id);if(!o||!g)return;
+  const nx=((S.calendar||{}).week||[]).filter(ccMatch(o)).find(e=>+new Date(e.end)>Date.now()),text=fillT(($('#tpl_clientCheck')||{}).value||tpl('clientCheck'),o,nx).trim();
+  if(!text)return toast('Write the message first');if(!confirm(`Post in ${g.channel} (${o.name}):\n\n${text}`))return;
+  if(await act([{type:'discord_send',live:true,campaign:'coaches',creator:'Client call check',channel:g.channel,channelId:g.channelId,guildId:(S.coaches||{}).guildId||'1552479657566142566',text}])){toast(live?'Queued · the Mac Mini posts it as you':'Queued (preview)');render()}
+}
+async function weeklySend(){
+  const t=($('#tpl_weekly')||{}).value||'';if(!t.trim())return toast('Write the reminder first');
+  if(/\[(audit|booking) link\]/i.test(t))return toast('Replace [audit link] and [booking link] with the real links first');
+  const ids=[...document.querySelectorAll('.wk_pick:checked')].map(i=>i.value),list=ids.map(id=>{const o=oversee().find(x=>x.id===id),g=generalOf(id);return o&&g?{type:'discord_send',live:true,campaign:'coaches',creator:'Weekly reminder',channel:g.channel,channelId:g.channelId,guildId:(S.coaches||{}).guildId||'1552479657566142566',text:fillT(t,o,null).trim()}:null}).filter(Boolean);
+  if(!list.length)return toast('Pick at least one campaign');if(list.some(a=>a.text.length>2000))return toast('Over 2000 characters');
+  if(!confirm(`Send the weekly reminder to ${list.map(a=>a.channel).join(', ')}?`))return;
+  if(await act(list)){toast(live?`${plural(list.length,'reminder')} queued · the Mac Mini posts them as you`:'Queued (preview)');render()}
+}
 /* ---------- Ask the portal (chat) ---------- */
 let CHAT=[], CHATOPEN=false, CHATBUSY=false;
 const mdLite=t=>esc(t).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/^[-•] (.*)$/gm,'<span class="cb">• $1</span>').replace(/\n/g,'<br>');
@@ -1385,7 +1548,7 @@ async function sendTo(ids,text){
 }
 async function rescan(scope){if(await act([{type:'rescan',scope}]))toast(fireMsg());$('#menu').classList.remove('on');render()}
 document.addEventListener('click',async e=>{
-  const t=e.target.closest('[data-rescan],[data-recheck],[data-copyreply],[data-welcome],[data-copyta],[data-bulk],[data-cancel],[data-fc],[data-ff],[data-who],[data-tf],[data-markread],[data-unread],[data-showread],[data-sendreply],[data-sendcoach],[data-cof],[data-sendwelcome],[data-rank],[data-clearq],[data-rcamp],[data-runaudit],[data-openmenu],[data-fullaudit],[data-jobinfo],[data-jobclose],[data-jobstop],[data-det],[data-detclose],[data-dismiss],[data-brief],[data-chat],[data-savesettings],[data-resetsettings],[data-mmsend],[data-mmreset],[data-offboard],[data-calday],#mm_send,#scanbtn,#runparts')||e.target, d=t.dataset||{};
+  const t=e.target.closest('[data-rescan],[data-recheck],[data-copyreply],[data-welcome],[data-copyta],[data-bulk],[data-cancel],[data-fc],[data-ff],[data-who],[data-tf],[data-markread],[data-unread],[data-showread],[data-sendreply],[data-sendcoach],[data-cof],[data-sendwelcome],[data-rank],[data-clearq],[data-rcamp],[data-runaudit],[data-openmenu],[data-fullaudit],[data-jobinfo],[data-jobclose],[data-jobstop],[data-det],[data-detclose],[data-dismiss],[data-brief],[data-chat],[data-savesettings],[data-resetsettings],[data-mmsend],[data-mmreset],[data-offboard],[data-calday],[data-ccheck],[data-ccsave],[data-savetpl],[data-weeklysend],#mm_send,#scanbtn,#runparts')||e.target, d=t.dataset||{};
   if(d.dismiss){e.preventDefault();const ids=d.dismiss.split(',');(S.queue||[]).forEach(a=>{if(ids.includes(a.id))a.dismissed=true});render();
     if(live)try{const r=await fetch('api/actions/dismiss',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids})});if(!r.ok)throw 0;await load()}catch(err){toast('Could not clear it')}return}
   if(d.chat){if(d.chat==='open')CHATOPEN=true;else if(d.chat==='close')CHATOPEN=false;else if(d.chat==='clear')CHAT=[];renderChat();return}
@@ -1395,6 +1558,10 @@ document.addEventListener('click',async e=>{
   if(d.mmsend){mmSend();return}
   if(d.offboard){offboard(d.offboard);return}
   if(d.calday){CALDAY=d.calday;render();return}
+  if(d.ccheck){clientCheck(d.ccheck);return}
+  if(d.weeklysend){weeklySend();return}
+  if(d.savetpl){const v=($('#tpl_'+d.savetpl)||{}).value||'';delete TPLD[d.savetpl];saveSettings({templates:{[d.savetpl]:v}},'Template saved');return}
+  if(d.ccsave){const v=(document.querySelector(`[data-ccmatch="${CSS.escape(d.ccsave)}"]`)||{}).value||'';saveSettings({clientCallMatch:{[d.ccsave]:v}},v?'Saved: matching “'+v+'”':'Back to matching by campaign name');return}
   if(d.mmreset){const c=camp('capcut'),G=mmGroups(c);(G[d.mmreset]||[]).forEach(r=>delete MMD[r.x.id]);render();return}
   if(d.det){hideTip();DET=d.det;renderDet();return}
   if(d.detclose||e.target.id==='detpanel'){DET=null;renderDet();if(!d.detclose||t.tagName!=='A')return}
@@ -1403,6 +1570,7 @@ document.addEventListener('click',async e=>{
   if(d.jobstop){if(!confirm('Stop this audit? If the Mac Mini is still writing it, the result is still saved when it finishes, but the Mac Mini is freed for other jobs now.'))return;
     try{const r=await fetch('api/actions/'+d.jobstop,{method:'DELETE'});if(!r.ok)throw new Error((await r.json()).error);toast('Audit stopped');await load()}catch(err){toast('Failed: '+err.message)}return}
   if(d.openmenu){e.preventDefault();const m=$('#menu');m.classList.add('on');renderMenu();scrollTo(0,0);return}
+  if(e.target.closest('#themebtn')){toggleTheme();return}
   if(t.id==='scanbtn'){const m=$('#menu');m.classList.toggle('on');if(m.classList.contains('on'))renderMenu();return}
   if(!e.target.closest('.menuwrap'))$('#menu').classList.remove('on');
   if(t.id==='runparts'){const all=[...document.querySelectorAll('[data-part]:checked')].map(i=>i.dataset.part),aud=all.includes('audit'),p=all.filter(x=>x!=='audit');if(!all.length)return toast('Tick at least one box');
@@ -1449,6 +1617,7 @@ document.addEventListener('change',e=>{
   const t=e.target,d=t.dataset||{};
   if(t.id==='mm_tpl')$('#mm_text').value=TEMPLATES[t.value].text;
   else if(t.id==='sortsel'){SORT=t.value;render()}
+  else if(t.id==='ovsel'){OVF=t.value;render()}
   else if(t.id==='ar_kind'){ARANGE.kind=t.value;if($('#menu').classList.contains('on'))renderMenu();else render()}
   else if(t.id==='ar_from'||t.id==='ar_to'){if(t.value)ARANGE[t.id==='ar_from'?'from':'to']=t.value}
   else if(d.part==='audit'){renderMenu()}
@@ -1461,7 +1630,7 @@ document.addEventListener('change',e=>{
   else if(d.t){T[d.t]=Number(t.value)||0;try{localStorage.setItem('gk_thresholds',JSON.stringify(T))}catch(e){}render()}
 });
 document.addEventListener('submit',e=>{if(e.target.id==='chatform'){e.preventDefault();const q=$('#chatq'),v=q&&q.value.trim();if(v&&!CHATBUSY)askChat(v.slice(0,2000))}});
-document.addEventListener('input',e=>{const d=e.target.dataset||{};if(d.mmtext!=null)MMD[d.mmtext]=e.target.value;if(d.offtext!=null)OFFD[d.offtext]=e.target.value;if(d.setname!=null&&SET)SET[+d.setname].name=e.target.value;if(e.target.id==='wl_text'){WLT[e.target.dataset.c]=e.target.value;$('#wl_prev').innerHTML=mentions(fill(e.target.value,'Jordan'))}});
+document.addEventListener('input',e=>{const d=e.target.dataset||{};if(d.mmtext!=null)MMD[d.mmtext]=e.target.value;if(d.offtext!=null)OFFD[d.offtext]=e.target.value;if(e.target.id==='tpl_clientCheck')TPLD.clientCheck=e.target.value;if(e.target.id==='tpl_weekly')TPLD.weekly=e.target.value;if(d.setname!=null&&SET)SET[+d.setname].name=e.target.value;if(e.target.id==='wl_text'){WLT[e.target.dataset.c]=e.target.value;$('#wl_prev').innerHTML=mentions(fill(e.target.value,'Jordan'))}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){$('#menu').classList.remove('on');JOB=null;renderJob();DET=null;renderDet()}});
 addEventListener('hashchange',()=>{render();scrollTo(0,0)});
 load();

@@ -255,7 +255,11 @@
       const G = COACHES; D.progress = 'coaches'; go(`/channels/${G.id}`); await sleep(3500);
       const sb = await sidebar(), list = sb.filter(x => !x.isCat && x.catName && G.cats.test(x.catName) && !G.skip.test(x.catName) && !G.skipIds.includes(x.id) && !G.skipCh.test(x.name) && !/voice channel|stage channel/i.test(x.name));
       if (!list.length) throw new Error('no matching categories (is the Launchpoint Coaches server in the server list?)');
-      const now = Date.now(), items = [], asks = [], eods = [];
+      const now = Date.now(), items = [], asks = [], eods = [], generals = {}, weekly = [];
+      // each campaign's general channel in this server (for "ready for the client call?" and the Sunday reminders)
+      const CAMPRE = [['capcut', /cap\s?cut/i], ['artlist', /artlist/i], ['creatify', /creatify/i], ['melius', /melius/i], ['yri', /\byri\b/i], ['weave', /weave|figma/i], ['astrocade', /astrocade/i]];
+      list.forEach(ch => { const nm = ch.name.replace(/ \(.*$/, '').replace(/^unread, /, '').replace(/^\d+ mentions?, /, ''); if (!/general/i.test(nm)) return;
+        const k = (CAMPRE.find(([, re]) => re.test(ch.catName) || re.test(nm)) || [])[0]; if (k && !generals[k]) generals[k] = { channelId: ch.id, channel: '#' + nm, category: ch.catName }; });
       for (const [i, ch] of list.entries()) {
         D.progress = `coaches ${i}/${list.length}`;
         const name = ch.name.replace(/ \(.*$/, '').replace(/^unread, /, '').replace(/^\d+ mentions?, /, ''), unread = /unread|mention/i.test(ch.name);
@@ -269,9 +273,13 @@
             status: after.length ? 'replied' : 'no reply', reply: after.length ? after.slice(0, 3).map(m => m.a + ': ' + m.x).join(' / ').slice(0, 400) : null, repliedAt: after.length ? new Date(after[0].t).toISOString() : null, repliedBy: after.length ? after[0].a : null }); }
         // samples of Ty's end-of-day reports, so the daily brief can match his format
         ms.filter(m => isTyName(m.a) && String(m.x || '').length > 150 && EODRE.test(m.x) && now - m.t < 21 * 864e5).forEach(m => eods.push({ at: new Date(m.t).toISOString(), channel: '#' + name, text: String(m.x).slice(0, 1800) }));
+        // Ty's weekly reminders with links (the audits coaches must do, the weekly call to book): templates for the Sunday button
+        ms.filter(m => isTyName(m.a) && /https?:\/\//.test(m.x) && /audit|book|calendly|cal\.com|schedule|weekly call|1:1|one on one/i.test(m.x) && now - m.t < 60 * 864e5)
+          .forEach(m => weekly.push({ at: new Date(m.t).toISOString(), channel: '#' + name, kind: /audit/i.test(m.x) ? (/book|calendly|cal\.com|schedule|call/i.test(m.x) ? 'both' : 'audit') : 'call', text: String(m.x).slice(0, 1800) }));
       }
       D.coaches = { guildId: G.id, scannedAt: new Date().toISOString(), channels: list.length, items: items.sort((a, b) => b.waitingMin - a.waitingMin),
-        asks: asks.sort((a, b) => (a.at < b.at ? 1 : -1)), eodSamples: eods.sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 3) };
+        asks: asks.sort((a, b) => (a.at < b.at ? 1 : -1)), eodSamples: eods.sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 3),
+        generals, weeklySamples: weekly.sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 6) };
     } catch (e) { D.errors.push('coaches: ' + e); }
     // Ty's own waiting creators (CapCut + YRI), keyed "#channel" for CapCut and "yri #channel" for YRI.
     const line = (cid, u) => `${dkey(cid, u.channel)} | ${Math.round(u.waitingMin / 60)}h | COACH SAID: ${u.context.replace(/\n/g, ' ').slice(-160)} | CREATOR: ${u.message.replace(/\n/g, ' / ').slice(0, 360)}`;

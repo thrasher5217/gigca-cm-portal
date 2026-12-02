@@ -21,7 +21,7 @@ function parse(text, from, to) {
   // exceptions (moved or edited single occurrences) belong to their recurring event
   const masters = [];
   for (const ve of vevents) { const ev = new ICAL.Event(ve); if (ev.isRecurrenceException()) (byUid[ev.uid] = byUid[ev.uid] || []).push(ev); else masters.push(ev); }
-  const push = (ev, s, e, tz) => {
+  const push = (ev, s, e, tz, rec) => {
     const st = String(ev.component.getFirstPropertyValue('status') || '').toUpperCase(); if (st === 'CANCELLED') return;
     // all-day events are plain dates: they run from Chicago midnight to Chicago midnight
     const dayAt = d => chiMid(Date.parse(d.toString().slice(0, 10) + 'T12:00:00Z') + 6 * 36e5);
@@ -30,7 +30,7 @@ function parse(text, from, to) {
     const desc = String(ev.description || ''), loc = String(ev.location || ''), conf = ev.component.getFirstPropertyValue('x-google-conference');
     const link = (conf && String(conf)) || ((loc.match(LINK) || desc.match(LINK) || [])[0]) || null;
     out.push({ start: new Date(S).toISOString(), end: new Date(E).toISOString(), allDay: !!s.isDate, title: String(ev.summary || '(no title)').slice(0, 200),
-      with: who.slice(0, 6).join(', ') + (who.length > 6 ? ` +${who.length - 6}` : ''), location: loc && !LINK.test(loc) ? loc.slice(0, 120) : null, link });
+      recurring: !!rec, with: who.slice(0, 6).join(', ') + (who.length > 6 ? ` +${who.length - 6}` : ''), location: loc && !LINK.test(loc) ? loc.slice(0, 120) : null, link });
   };
   for (const ev of masters) {
     (byUid[ev.uid] || []).forEach(x => { try { ev.relateException(x); } catch (e) {} });
@@ -38,7 +38,7 @@ function parse(text, from, to) {
     const it = ev.iterator(); let n, guard = 0;
     while ((n = it.next()) && guard++ < 5000) {
       if (toMs(n, ev.startDate.timezone) >= to) break;
-      const d = ev.getOccurrenceDetails(n); push(d.item, d.startDate, d.endDate, ev.startDate.timezone);
+      const d = ev.getOccurrenceDetails(n); push(d.item, d.startDate, d.endDate, ev.startDate.timezone, true);
     }
   }
   return out.sort((a, b) => (a.start < b.start ? -1 : 1));
@@ -49,7 +49,9 @@ async function fetchCalendar() {
   const r = await fetch(URL_(), { headers: { accept: 'text/calendar' } });
   if (!r.ok) throw new Error('Google Calendar returned ' + r.status + (r.status === 404 ? ' (the secret address was reset? copy it again)' : ''));
   const text = await r.text(); if (!/BEGIN:VCALENDAR/.test(text)) throw new Error('that link did not return a calendar');
-  const now = Date.now(), d0 = chiMid(now), d2 = chiMid(d0 + 50 * 36e5) /* start of the day after tomorrow */, ev = parse(text, d0, d2), today = chiDate(now);
-  return { ok: true, fetchedAt: new Date().toISOString(), today: ev.filter(e => chiDate(Math.max(+new Date(e.start), d0)) === today), tomorrow: ev.filter(e => chiDate(Math.max(+new Date(e.start), d0)) !== today), date: today };
+  const now = Date.now(), d0 = chiMid(now), d2 = chiMid(d0 + 50 * 36e5) /* start of the day after tomorrow */, d8 = chiMid(d0 + 7 * 864e5 + 2 * 36e5), ev = parse(text, d0, d8), today = chiDate(now), tmr = chiDate(d2 - 36e5);
+  const day = e => chiDate(Math.max(+new Date(e.start), d0));
+  // week: the next 7 days from today (for the Calendar page and the weekly client calls)
+  return { ok: true, fetchedAt: new Date().toISOString(), today: ev.filter(e => day(e) === today), tomorrow: ev.filter(e => day(e) === tmr), week: ev, date: today };
 }
 module.exports = { fetchCalendar, enabled: () => !!URL_(), parse };

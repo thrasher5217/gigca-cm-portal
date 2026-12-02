@@ -352,6 +352,12 @@ app.post('/api/settings', (req, res) => {
   const b = req.body || {}, cur = readJson(SETTINGS, {}), list = getSettings().campaigns;
   if (Array.isArray(b.campaigns)) cur.campaigns = list.map(c => { const u = b.campaigns.find(x => x && x.id === c.id) || {};
     return { id: c.id, name: String(u.name || c.name).slice(0, 60), role: ['CM', 'Coach', 'GigaCM'].includes(u.role) ? u.role : c.role, active: typeof u.active === 'boolean' ? u.active : c.active }; });
+  // message templates Ty edits on the Calendar page ({campaign} becomes the campaign name)
+  if (b.templates && typeof b.templates === 'object') { cur.templates = cur.templates || {};
+    for (const k of ['clientCheck', 'weekly']) if (typeof b.templates[k] === 'string') cur.templates[k] = b.templates[k].slice(0, 2000); }
+  // which calendar event is each campaign's weekly client call (title text to match), when Ty picks it himself
+  if (b.clientCallMatch && typeof b.clientCallMatch === 'object') { cur.clientCallMatch = cur.clientCallMatch || {};
+    for (const [k, v] of Object.entries(b.clientCallMatch).slice(0, 20)) if (/^[a-z0-9-]{1,30}$/.test(k)) cur.clientCallMatch[k] = String(v || '').slice(0, 120); }
   writeJson(SETTINGS, cur); res.json(getSettings());
 });
 app.post('/api/read', (req, res) => {
