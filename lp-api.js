@@ -32,6 +32,19 @@ async function get(path, params = {}) {
   }
   throw new Error(`${path}: rate limited`);
 }
+// Removing a creator (offboarding): always preview first, then remove with the exact names the preview returned.
+async function previewRemoval(programId, creatorId) { return get(`/programs/${encodeURIComponent(programId)}/creators/${encodeURIComponent(creatorId)}/remove`); }
+async function removeCreator(programId, creatorId, reason) {
+  const pv = await previewRemoval(programId, creatorId), body = { reason: String(reason || 'Offboarded').slice(0, 500), paymentAction: 'keep', creatorName: pv.creatorName, programName: pv.programName };
+  if ((pv.sameNameCreators || []).length) { const other = new Set(pv.sameNameCreators.flatMap(c => (c.handles || []).map(h => String(h.handle).toLowerCase()))), mine = (pv.handles || []).find(h => !other.has(String(h.handle).toLowerCase()));
+    if (!mine) throw new Error('another creator on the program has the same name and no unique handle'); body.creatorHandle = mine.handle; }
+  const u = new URL(BASE + `/programs/${encodeURIComponent(programId)}/creators/${encodeURIComponent(creatorId)}/remove`); u.searchParams.set('scope', SCOPE());
+  const r = await fetch(u, { method: 'POST', headers: { 'x-api-key': KEY(), accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 404) return { removed: true, already: true }; // already removed
+  if (!r.ok) throw new Error(`LaunchPoint ${r.status}${j.error ? ': ' + j.error : ''}`);
+  return j;
+}
 async function all(path, params, limit) {
   const out = []; let page = 1;
   for (;;) {
@@ -72,7 +85,7 @@ function build(camp, programId, creators, posts, prev) {
     const ps = by.get(cr.id) || [], p = prevBy.get(cr.name) || {}, [channelId, channel] = chanOf(cr.name), w7 = win(ps, days7[0], today), last = ps.reduce((m, x) => Math.max(m, x.t || 0), 0);
     const daily = days7.map(d => uniq(ps.filter(x => x.d === d))), d30 = days30.map(d => uniq(ps.filter(x => x.d === d)));
     out.push({
-      id: cr.id, name: cr.name || 'Unknown', handle: ((ca.handles || []).find(h => h.platform !== 'discord') || {}).handle || '',
+      id: cr.id, name: cr.name || 'Unknown', handle: ((ca.handles || []).find(h => h.platform !== 'discord') || {}).handle || '', discordHandle: ((ca.handles || []).find(h => h.platform === 'discord') || {}).handle || null,
       coach: (ca.coach && ca.coach.name) || 'Unassigned', lpCoach: ca.coach ? ca.coach.name : null, channel, channelId,
       postsToday: daily[6], postsYesterday: daily[5], posts7d: uniq(w7), views7d: sum(w7, 'v'), cpm: cpm(sum(w7, 'c'), sum(w7, 'v')),
       viewsAllTime: sum(ps, 'v'), postsAllTime: uniq(ps), cpmAllTime: cpm(sum(ps, 'c'), sum(ps, 'v')),
@@ -125,4 +138,4 @@ async function sync({ readState, mergeState, log = console.log } = {}) {
   })().finally(() => { running = null; });
   return running;
 }
-module.exports = { sync, enabled: () => !!KEY() };
+module.exports = { sync, previewRemoval, removeCreator, enabled: () => !!KEY() };

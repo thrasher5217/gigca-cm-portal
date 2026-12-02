@@ -67,6 +67,7 @@ button,select,input,textarea{font:inherit;color:var(--text)}
 button{cursor:pointer;background:var(--s2);border:1px solid var(--line2);border-radius:8px;padding:6px 12px;font-weight:500;transition:background .12s,border-color .12s,transform .05s;white-space:nowrap}
 button:hover{background:var(--s3)}button:active{transform:translateY(.5px)}
 button.pri{background:var(--acc2);border-color:transparent;color:#fff;box-shadow:0 1px 0 rgba(255,255,255,.15) inset,0 2px 8px rgba(111,120,245,.3)}button.pri:hover{background:var(--acc)}
+button.danger{background:var(--red);border-color:transparent;color:#fff}button.danger:hover{filter:brightness(1.1)}button.danger:disabled{opacity:.5;cursor:default}
 button.ghost{background:transparent;border-color:transparent;color:var(--t2)}button.ghost:hover{background:var(--s2);color:var(--text)}
 button.sm{padding:3px 9px;font-size:12px;border-radius:7px}
 button:disabled{opacity:.4;cursor:default}
@@ -829,7 +830,7 @@ function vCampaign(id,sub){
     ['summary','Coach audit',audits.filter(a=>a.bad).length,audits.some(a=>a.bad)],['caudit','Campaign audit',null],
     ...audits.map(a=>['coach:'+a.name,first(a.name),a.bad,a.bad>0]),
     ['posts',"Didn't post",null],['warm','Warming up',c.creators.filter(x=>cstat(c,x).k==='warming').length,false],
-    ...(id==='capcut'?[['scale','Offer 5/day',null],['mass','Mass message',null]]:[]),...(cap?[['queue','Queue',null]]:[])];
+    ...(id==='capcut'?[['scale','Offer 5/day',null],['mass','Mass message',null],['offboard','Ready to offboard',offList(c).length,offList(c).length>0]]:[]),...(cap?[['queue','Queue',null]]:[])];
   const cur=sub&&tabs.some(t=>t[0]===sub)?sub:(cap?'reply':tagsOf(c).length?'tagged':'summary');
   let h=`<div class="tabs">${tabs.map(([k,l,n,hot])=>`<a href="#${id}/${encodeURIComponent(k)}" class="${k===cur?'on':''}">${esc(l)}${n?`<span class="cnt ${hot?'hot':''}">${n}</span>`:''}</a>`).join('')}</div>`;
   h+=`<div class="bar" style="margin-top:-8px"><span class="hint">Analytics ${ago(c.scannedAt)} · Discord messages ${c.discordScannedAt?ago(c.discordScannedAt):'not scanned yet'}</span><span class="sp"></span><button class="sm ghost" data-rescan="parts:dc.${id}">↻ Messages</button><button class="sm ghost" data-rescan="parts:lp.${id}">↻ Analytics</button></div>${id==='yri'&&!c.scannedAt?'<p class="hint" style="margin-top:-4px">No LaunchPoint analytics for YRI yet, so posting checks are empty. Replies come from Team Ty in the UGC University Discord.</p>':''}`;
@@ -844,6 +845,7 @@ function vCampaign(id,sub){
   if(cur==='warm')return h+vWarm(c);
   if(cur==='scale')return h+vScale(c);
   if(cur==='mass')return h+vMass(c);
+  if(cur==='offboard')return h+vOffboard(c);
   if(cur==='queue')return h+vQueue(id);
   return h;
 }
@@ -1240,6 +1242,31 @@ async function mmSend(){
   if(await act(list)){list.forEach(a=>{const x=c.creators.find(y=>y.channelId===a.channelId);if(x)delete MMD[x.id]});toast(live?`${plural(list.length,'message')} queued · the Mac Mini sends them as you`:'Queued (preview)');render()}
 }
 
+/* ---------- CapCut: ready to offboard ---------- */
+// Posted before, then nothing yesterday or the day before (and nothing today). New creators still warming up never show here.
+const OFFMSG="Hey {first}, since there haven't been any posts from you in the last few days, we're going to offboard you from the CapCut campaign. Thanks for the time you put in, and best of luck!";
+const offJob=x=>(S.queue||[]).filter(a=>a.type==='offboard'&&a.creatorId===x.id).sort((a,b)=>+new Date(b.createdAt)-+new Date(a.createdAt))[0];
+const offList=c=>c.creators.filter(x=>x.everPosted!==false&&(x.postsAllTime>0||x.lastPostAt)&&x.daily&&x.daily.length>=7&&!x.daily[6]&&!x.daily[5]&&!x.daily[4]).filter(x=>{const j=offJob(x);return !j||j.status!=='done'});
+let OFFD={};
+const offTag=j=>{if(!j)return '';const st=j.steps||{},parts=['message','kick','archive','launchpoint'].filter(k=>st[k]).map(k=>`${k==='launchpoint'?'LaunchPoint':k[0].toUpperCase()+k.slice(1)}: ${st[k]}`);
+  return j.status==='pending'?'<span class="tag amb">Queued · the Mac Mini offboards them shortly</span>':j.status==='running'?'<span class="tag acc">Offboarding on the Mac Mini…</span>':j.status==='failed'?`<span class="tag red" title="${esc(parts.join('\n')||j.detail||'')}">Offboard failed: ${esc((j.detail||'').slice(0,120))}</span>`:'<span class="tag grn">Offboarded ✓</span>'};
+function vOffboard(c){
+  const rows=offList(c).sort((a,b)=>(a.lastPostAt||'')<(b.lastPostAt||'')?-1:1);
+  let h=`<p class="lede">CapCut creators who have posted before but haven't posted in 2+ days. <b>Offboard</b> sends the goodbye message in their channel, kicks them from the CapCut Discord, moves their channel to an Archive category (making a new one when the archives are full), then removes them from the campaign in LaunchPoint (their unpaid earnings are kept). It can't be undone.</p>`;
+  if(!rows.length)return h+'<div class="empty">Nobody has gone 2 days without posting.</div>';
+  return h+`<div class="list">${rows.map(x=>{const j=offJob(x),busy=j&&(j.status==='pending'||j.status==='running'),idle=x.lastPostAt?Math.floor((Date.now()-new Date(x.lastPostAt))/DAY):null;
+    return `<div class="item">${av(x.name)}<div><div class="ihead"><b>${esc(x.name)}</b><span class="meta">${esc(x.channel||'no channel')} · ${esc(x.coach||'')} · ${x.postsAllTime||0} posts all-time · last post ${x.lastPostAt?ago(x.lastPostAt):'unknown'}</span><span class="sp"></span>${idle!=null?`<span class="tag red">${plural(idle,'day')} no post</span>`:''}</div>
+      <textarea data-offtext="${esc(x.id)}" rows="2" ${busy?'disabled':''} placeholder="Goodbye message (leave empty to send none)">${esc(busy&&j.text!=null?j.text:OFFD[x.id]??fill(OFFMSG,x.name))}</textarea>
+      <div class="actions"><button class="danger sm" data-offboard="${esc(x.id)}" ${busy||!x.channelId?'disabled':''}>${busy?'Offboarding…':j&&j.status==='failed'?'Try again':'Offboard'}</button>${offTag(j)}${x.channelId?openLink(chanUrl(c,x.channelId)):'<span class="hint">No Discord channel on file: rescan CapCut first</span>'}</div></div></div>`}).join('')}</div>`;
+}
+async function offboard(id){
+  const c=camp('capcut'),x=c&&c.creators.find(y=>y.id===id);if(!x)return;
+  const ta=document.querySelector(`[data-offtext="${CSS.escape(id)}"]`),text=ta?ta.value.trim():'';
+  if(text.length>2000)return toast('Message is over 2000 characters');
+  let lp='';if(live)try{const p=await(await fetch('api/offboard/preview?campaign=capcut&creatorId='+encodeURIComponent(id))).json();lp=p.ok?`\n\nLaunchPoint: removes ${p.creatorName} from ${p.programName}${p.handles&&p.handles.length?' ('+p.handles.join(', ')+')':''}. Unpaid earnings are kept.${String(p.creatorName).replace(/\s+/g,'').toLowerCase()!==String(x.name).replace(/\s+/g,'').toLowerCase()?`\n⚠ LaunchPoint's name (${p.creatorName}) doesn't match ${x.name}. Cancel if this isn't the right person.`:''}`:`\n\n⚠ ${p.error}`}catch(e){lp='\n\n⚠ Could not preview the LaunchPoint removal.'}
+  if(!confirm(`Offboard ${x.name}?\n\n${text?'Sends the goodbye message, then k':'K'}icks them from the CapCut Discord and moves ${x.channel||'their channel'} to an archive category.${lp}\n\nThis can't be undone.`))return;
+  if(await act([{type:'offboard',campaign:'capcut',creatorId:id,text}])){delete OFFD[id];toast(live?'Queued · the Mac Mini offboards them shortly':'Queued (preview)');render()}
+}
 /* ---------- other pages ---------- */
 function vCreators(){
   const FL=[['all','All'],['missed','Missed yesterday'],['idle3','3+ days idle'],['today','No post today'],['warming','Warming up'],['noposts','No first post'],['health','Red health'],['nodiscord','Not in Discord'],['lowviews','Low views'],['cut','Cut candidates'],['scale','Offer 5/day']];
@@ -1350,7 +1377,7 @@ async function sendTo(ids,text){
 }
 async function rescan(scope){if(await act([{type:'rescan',scope}]))toast(fireMsg());$('#menu').classList.remove('on');render()}
 document.addEventListener('click',async e=>{
-  const t=e.target.closest('[data-rescan],[data-recheck],[data-copyreply],[data-welcome],[data-copyta],[data-bulk],[data-cancel],[data-fc],[data-ff],[data-who],[data-tf],[data-markread],[data-unread],[data-showread],[data-sendreply],[data-sendcoach],[data-cof],[data-sendwelcome],[data-rank],[data-clearq],[data-rcamp],[data-runaudit],[data-openmenu],[data-fullaudit],[data-jobinfo],[data-jobclose],[data-jobstop],[data-det],[data-detclose],[data-dismiss],[data-brief],[data-chat],[data-savesettings],[data-resetsettings],[data-mmsend],[data-mmreset],#mm_send,#scanbtn,#runparts')||e.target, d=t.dataset||{};
+  const t=e.target.closest('[data-rescan],[data-recheck],[data-copyreply],[data-welcome],[data-copyta],[data-bulk],[data-cancel],[data-fc],[data-ff],[data-who],[data-tf],[data-markread],[data-unread],[data-showread],[data-sendreply],[data-sendcoach],[data-cof],[data-sendwelcome],[data-rank],[data-clearq],[data-rcamp],[data-runaudit],[data-openmenu],[data-fullaudit],[data-jobinfo],[data-jobclose],[data-jobstop],[data-det],[data-detclose],[data-dismiss],[data-brief],[data-chat],[data-savesettings],[data-resetsettings],[data-mmsend],[data-mmreset],[data-offboard],#mm_send,#scanbtn,#runparts')||e.target, d=t.dataset||{};
   if(d.dismiss){e.preventDefault();const ids=d.dismiss.split(',');(S.queue||[]).forEach(a=>{if(ids.includes(a.id))a.dismissed=true});render();
     if(live)try{const r=await fetch('api/actions/dismiss',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids})});if(!r.ok)throw 0;await load()}catch(err){toast('Could not clear it')}return}
   if(d.chat){if(d.chat==='open')CHATOPEN=true;else if(d.chat==='close')CHATOPEN=false;else if(d.chat==='clear')CHAT=[];renderChat();return}
@@ -1358,6 +1385,7 @@ document.addEventListener('click',async e=>{
   if(d.savesettings){if(!live){toast('Preview: not saved');return}try{const r=await fetch('api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({campaigns:SET})}),j=await r.json();if(!r.ok)throw new Error(j.error);SET=null;toast('Saved');await load()}catch(err){toast('Could not save: '+err.message)}return}
   if(d.resetsettings){SET=null;render();return}
   if(d.mmsend){mmSend();return}
+  if(d.offboard){offboard(d.offboard);return}
   if(d.mmreset){const c=camp('capcut'),G=mmGroups(c);(G[d.mmreset]||[]).forEach(r=>delete MMD[r.x.id]);render();return}
   if(d.det){hideTip();DET=d.det;renderDet();return}
   if(d.detclose||e.target.id==='detpanel'){DET=null;renderDet();if(!d.detclose||t.tagName!=='A')return}
@@ -1424,7 +1452,7 @@ document.addEventListener('change',e=>{
   else if(d.t){T[d.t]=Number(t.value)||0;try{localStorage.setItem('gk_thresholds',JSON.stringify(T))}catch(e){}render()}
 });
 document.addEventListener('submit',e=>{if(e.target.id==='chatform'){e.preventDefault();const q=$('#chatq'),v=q&&q.value.trim();if(v&&!CHATBUSY)askChat(v.slice(0,2000))}});
-document.addEventListener('input',e=>{const d=e.target.dataset||{};if(d.mmtext!=null)MMD[d.mmtext]=e.target.value;if(d.setname!=null&&SET)SET[+d.setname].name=e.target.value;if(e.target.id==='wl_text'){WLT[e.target.dataset.c]=e.target.value;$('#wl_prev').innerHTML=mentions(fill(e.target.value,'Jordan'))}});
+document.addEventListener('input',e=>{const d=e.target.dataset||{};if(d.mmtext!=null)MMD[d.mmtext]=e.target.value;if(d.offtext!=null)OFFD[d.offtext]=e.target.value;if(d.setname!=null&&SET)SET[+d.setname].name=e.target.value;if(e.target.id==='wl_text'){WLT[e.target.dataset.c]=e.target.value;$('#wl_prev').innerHTML=mentions(fill(e.target.value,'Jordan'))}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){$('#menu').classList.remove('on');JOB=null;renderJob();DET=null;renderDet()}});
 addEventListener('hashchange',()=>{render();scrollTo(0,0)});
 load();

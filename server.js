@@ -82,7 +82,7 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
   const rn = readJson(RUNNER, {}), q = getQueue(), now = new Date().toISOString();
   rn.lastPollAt = now; rn.host = String((req.body || {}).host || '').slice(0, 60);
   const ch = (req.body || {}).chrome; rn.chrome = typeof ch === 'boolean' ? ch : null; // null = an older runner that doesn't report it
-  if (q.some(a => (a.type === 'rescan' || a.type === 'audit' || a.type === 'brief' || a.live) && a.status === 'running')) { writeJson(RUNNER, rn); return res.json({ scope: null, why: 'the Mac Mini is busy' }); }
+  if (q.some(a => (a.type === 'rescan' || a.type === 'audit' || a.type === 'brief' || a.type === 'offboard' || a.live) && a.status === 'running')) { writeJson(RUNNER, rn); return res.json({ scope: null, why: 'the Mac Mini is busy' }); }
   // Replies to send go first: they're quick. A waiting scan is picked up on the next poll, 30 seconds later.
   const sends = q.filter(a => a.type === 'discord_send' && a.live && a.status === 'pending').slice(0, 10);
   if (sends.length) {
@@ -90,6 +90,10 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
     writeJson(QUEUE, q); writeJson(RUNNER, rn);
     return res.json({ scope: null, sends: sends.map(a => ({ id: a.id, guildId: a.guildId, channelId: a.channelId, channel: a.channel, text: a.text })) });
   }
+  // Offboarding (message, kick, archive in Discord), one creator at a time; LaunchPoint removal follows when it reports back.
+  const ob = q.find(a => a.type === 'offboard' && a.status === 'pending');
+  if (ob) { ob.status = 'running'; ob.startedAt = now; writeJson(QUEUE, q); writeJson(RUNNER, rn);
+    return res.json({ scope: null, offboard: { id: ob.id, guildId: ob.guildId, channelId: ob.channelId, channel: ob.channel, creator: ob.creator, discordName: ob.discordName, discordHandle: ob.discordHandle, text: ob.text } }); }
   let picked = q.filter(a => a.type === 'rescan' && a.status === 'pending');
   const slot = dueSlot();
   if (!picked.length && slot && rn.lastSlot !== slot) {
@@ -136,7 +140,7 @@ app.post('/api/runner/finish', runnerAuth, (req, res) => {
 // Scans get 40 minutes, sends 15. A send that times out may still have gone out, so check the channel before retrying.
 setInterval(() => {
   const q = getQueue(), now = Date.now(); let n = 0;
-  q.forEach(a => { const lim = (a.live ? 15 : a.type === 'audit' ? 25 : a.type === 'brief' ? 30 : 40) * 60000; if (a.status === 'running' && a.startedAt && +new Date(a.startedAt) < now - lim) { a.status = 'failed'; a.finishedAt = new Date().toISOString(); a.detail = a.live ? 'no report from the Mac Mini after 15 minutes. Check the channel before sending again' : a.type === 'audit' ? 'no report from the Mac Mini after 25 minutes (asleep, restarted or offline?)' : 'no report from the Mac Mini after 40 minutes'; n++; } });
+  q.forEach(a => { const lim = (a.live ? 15 : a.type === 'offboard' ? 20 : a.type === 'audit' ? 25 : a.type === 'brief' ? 30 : 40) * 60000; if (a.status === 'running' && a.startedAt && +new Date(a.startedAt) < now - lim) { a.status = 'failed'; a.finishedAt = new Date().toISOString(); a.detail = a.live ? 'no report from the Mac Mini after 15 minutes. Check the channel before sending again' : a.type === 'audit' ? 'no report from the Mac Mini after 25 minutes (asleep, restarted or offline?)' : 'no report from the Mac Mini after 40 minutes'; n++; } });
   if (n) writeJson(QUEUE, q);
 }, 60000);
 app.post('/api/runner/actions/:id', runnerAuth, (req, res) => {
@@ -248,6 +252,33 @@ app.post('/api/runner/brief', runnerAuth, (req, res) => {
   if (a) { a.status = 'done'; a.finishedAt = now; writeJson(QUEUE, q); }
   res.json({ ok: true });
 });
+// The Mac Mini reports the Discord steps of an offboarding; then the creator is removed from the program in LaunchPoint.
+app.post('/api/runner/offboard/:id', runnerAuth, async (req, res) => {
+  const q = getQueue(), a = q.find(x => x.id === req.params.id && x.type === 'offboard');
+  if (!a) return res.status(404).json({ error: 'not found' });
+  const inS = (req.body || {}).steps || {}, cl = v => String(v || 'no report').slice(0, 200);
+  a.steps = { message: a.text ? cl(inS.message) : 'skipped (no message)', kick: cl(inS.kick), archive: cl(inS.archive) };
+  writeJson(QUEUE, q); res.json({ ok: true });
+  let lp;
+  try { if (!lpApi.enabled()) throw new Error('LAUNCHPOINT_API_KEY is not set'); if (!a.programId) throw new Error('no LaunchPoint program id for CapCut');
+    const r = await lpApi.removeCreator(a.programId, a.creatorId, 'No posts in 2+ days. Offboarded from the GigaCM Portal'); lp = r.already ? 'done (already removed)' : 'done'; }
+  catch (e) { lp = 'failed: ' + String(e.message || e).slice(0, 180); }
+  const q2 = getQueue(), b = q2.find(x => x.id === a.id); if (!b) return;
+  b.steps = { ...a.steps, launchpoint: lp };
+  const bad = Object.entries(b.steps).filter(([, v]) => !/^(done|skipped)/.test(v));
+  b.status = bad.length ? 'failed' : 'done'; b.finishedAt = new Date().toISOString(); b.detail = bad.length ? bad.map(([k, v]) => k + ': ' + v).join('; ').slice(0, 300) : '';
+  writeJson(QUEUE, q2);
+  if (/^done/.test(lp)) { const st = readJson(STATE, null), c = st && (st.campaigns || []).find(x => x.id === a.campaign);
+    if (c) { c.creators = (c.creators || []).filter(x => x.id !== a.creatorId); c.unanswered = (c.unanswered || []).filter(u => u.channelId !== a.channelId); c.tagged = (c.tagged || []).filter(u => u.channelId !== a.channelId); writeJson(STATE, st); } }
+});
+// What LaunchPoint would remove (shown in the confirm popup before offboarding). Changes nothing.
+app.get('/api/offboard/preview', async (req, res) => {
+  const st = readJson(STATE, null), c = st && (st.campaigns || []).find(x => x.id === req.query.campaign), x = c && (c.creators || []).find(y => y.id === req.query.creatorId);
+  if (!x) return res.status(404).json({ error: 'creator not found' });
+  if (!lpApi.enabled() || !c.lpId) return res.json({ ok: false, error: 'LaunchPoint API key not set: LaunchPoint removal will fail' });
+  try { const p = await lpApi.previewRemoval(c.lpId, x.id); res.json({ ok: true, creatorName: p.creatorName, programName: p.programName, handles: (p.handles || []).map(h => h.platform + ' @' + h.handle), sameName: (p.sameNameCreators || []).length }); }
+  catch (e) { res.json({ ok: false, error: String(e.message || e).slice(0, 200) }); }
+});
 app.get('/api/runner/audit-input', runnerAuth, (req, res) => { const a = getQueue().find(x => x.id === req.query.id && x.type === 'audit'); res.json(auditDigest(a && a.range)); });
 app.post('/api/runner/audit', runnerAuth, (req, res) => {
   const b = req.body || {}, q = getQueue(), a = q.find(x => x.id === b.id && x.type === 'audit'), now = new Date().toISOString();
@@ -333,7 +364,18 @@ app.post('/api/read', (req, res) => {
 app.post('/api/actions', async (req, res) => {
   const list = Array.isArray(req.body) ? req.body : [req.body], q = getQueue(), out = [];
   for (const a of list) {
-    if (!['discord_send', 'rescan', 'audit', 'brief'].includes(a.type)) return res.status(400).json({ error: 'unknown action type' });
+    if (!['discord_send', 'rescan', 'audit', 'brief', 'offboard'].includes(a.type)) return res.status(400).json({ error: 'unknown action type' });
+    if (a.type === 'offboard') { // remove from LaunchPoint, kick from Discord, archive the channel (CapCut only)
+      const st = readJson(STATE, null), c = st && (st.campaigns || []).find(x => x.id === a.campaign), x = c && (c.creators || []).find(y => y.id === a.creatorId);
+      if (a.campaign !== 'capcut' || !x) return res.status(400).json({ error: 'offboarding needs a CapCut creator the portal knows' });
+      if (!/^\d{15,22}$/.test(String(x.channelId || '')) || !/^\d{15,22}$/.test(String(c.guildId || '1569756845319520387'))) return res.status(400).json({ error: 'no Discord channel on file for this creator; rescan CapCut first' });
+      if (a.text && String(a.text).length > 2000) return res.status(400).json({ error: 'the message is over 2000 characters' });
+      if (q.some(y => y.type === 'offboard' && y.creatorId === x.id && ['pending', 'running'].includes(y.status))) return res.status(400).json({ error: x.name + ' is already being offboarded' });
+      const chn = (c.discord && c.discord.channels && c.discord.channels[x.channelId]) || {};
+      out.push({ id: crypto.randomUUID(), type: 'offboard', campaign: 'capcut', creator: x.name, creatorId: x.id, programId: c.lpId || null, channel: x.channel || ('#' + (chn.name || '')), channelId: String(x.channelId), guildId: String(c.guildId || '1569756845319520387'),
+        discordName: chn.creatorName || null, discordHandle: x.discordHandle || null, text: String(a.text || '').trim() || null, steps: {}, status: 'pending', createdAt: new Date().toISOString() });
+      continue;
+    }
     // Sending is only for Ty's own campaigns (CapCut, YRI); every other campaign is oversight.
     if (a.type === 'discord_send' && (!SENDABLE.includes(a.campaign) || (!MINE.includes(a.campaign) && a.live !== true) || !a.channel || !String(a.text || '').trim()))
       return res.status(400).json({ error: 'discord_send needs campaign capcut, yri or coaches, a channel and text' });
@@ -350,7 +392,7 @@ app.post('/api/actions', async (req, res) => {
   // and a scope that is already waiting is not queued twice.
   out.forEach(a => { if (a.type === 'rescan' && SCOPE_OK.test(String(a.scope || 'all'))) a.scope = normScope(String(a.scope || 'all')); });
   out.forEach(a => { const w = a.type === 'audit' && q.find(x => x.type === 'audit' && x.status === 'pending'); if (w) w.range = a.range; }); // a waiting audit takes the newest period asked for
-  const keep = out.filter(a => a.type === 'audit' || a.type === 'brief' ? !q.some(x => x.type === a.type && (x.status === 'pending' || x.status === 'running')) : a.type !== 'rescan' || (SCOPE_OK.test(a.scope || 'all') && !q.some(x => x.type === 'rescan' && x.status === 'pending' && x.scope === (a.scope || 'all'))));
+  const keep = out.filter(a => a.type === 'offboard' ? true : a.type === 'audit' || a.type === 'brief' ? !q.some(x => x.type === a.type && (x.status === 'pending' || x.status === 'running')) : a.type !== 'rescan' || (SCOPE_OK.test(a.scope || 'all') && !q.some(x => x.type === 'rescan' && x.status === 'pending' && x.scope === (a.scope || 'all'))));
   keep.forEach(a => { if (a.type === 'rescan') a.scope = a.scope || 'all'; });
   writeJson(QUEUE, q.concat(keep));
   if (keep.some(a => a.type === 'rescan' && toParts(a.scope || 'all').some(p => p.startsWith('lp.')))) syncLp();

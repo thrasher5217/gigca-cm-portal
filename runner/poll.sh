@@ -83,6 +83,26 @@ if [[ -n "$sends" && "$sends" != "[]" ]]; then
   exit 0
 fi
 
+# Offboarding one creator: goodbye message, kick, archive the channel (Discord, in Chrome); the portal then removes them in LaunchPoint.
+oid=$(json_get "$resp" offboard.id)
+if [[ -n "$oid" ]]; then
+  ob=$(osascript -l JavaScript -e 'function run(a){return JSON.stringify(JSON.parse(a[0]).offboard)}' "$resp" 2>/dev/null)
+  oreport() { # message kick archive
+    local body; body=$(osascript -l JavaScript -e 'function run(a){return JSON.stringify({steps:{message:a[0],kick:a[1],archive:a[2]}})}' "$1" "$2" "$3")
+    curl -fsS -m 30 -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d "$body" "$PORTAL/api/runner/offboard/$oid" >/dev/null 2>&1 || log "could not report offboard $oid"; }
+  log "offboard start id=$oid"
+  git -C "$DIR" pull --ff-only -q >/dev/null 2>&1 || log "git pull failed; using the scripts already here"
+  if [[ ! -x "$CLAUDE" ]]; then oreport "failed - Claude Code is not installed on the Mac Mini" "failed - Claude Code is not installed" "failed - Claude Code is not installed"; exit 1; fi
+  prompt="$(<"$DIR/runner/offboard.md")"$'\n\n'"OFFBOARD=$ob"
+  out=$(cd "$DIR" && perl -e 'alarm shift; exec @ARGV' 900 "$CLAUDE" -p "$prompt" --chrome --no-session-persistence \
+        --allowedTools "ToolSearch,Read,mcp__claude-in-chrome" 2>&1)
+  print -r -- "$out" | tail -20 | sed 's/^/    /' >> "$LOG"
+  step() { local l; l=$(print -r -- "$out" | grep -E "^STEP $1 " | tail -1); l="${l#STEP $1 }"; print -r -- "${l:-failed - the Mac Mini did not report this step. Check Discord}"; }
+  oreport "$(step message)" "$(step kick)" "$(step archive)"
+  log "offboard finished"
+  exit 0
+fi
+
 # The in-depth campaign audit (every 2 days): fetch last week's digest, have Claude write the audit, upload it.
 aid=$(json_get "$resp" audit.id)
 if [[ -n "$aid" ]]; then
