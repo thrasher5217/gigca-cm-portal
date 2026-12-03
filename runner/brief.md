@@ -21,8 +21,8 @@ Open https://notes.granola.ai and read the most recent meetings from today (and 
 
 STEP 5: SLACK (last 48 hours)
 Open https://app.slack.com/client/T09CKD8UKCH (Launchpoint workspace).
-- Mentions: open Activity (or "Mentions & reactions") and read everything that @-mentions Ty or replies to him in threads in the last 48 hours: who, channel, when, what they asked, and whether Ty has replied.
-- Brand internal channels: open each channel whose name contains "internal" (for example brand internal channels such as #capcut-internal or #artlist-internal) and read the last 48 hours. Pull out open tasks about UGC (who owns them, due dates if stated) and the overall sentiment (positive, neutral, concerned, frustrated) with one line on why.
+- Mentions: open Activity (or "Mentions & reactions") and read everything that @-mentions Ty or replies to him in threads in the last 48 hours: who, channel, when, what they asked, whether Ty has replied, and the message's link (in Slack, a message's timestamp is a link to it: read its href, which looks like https://<workspace>.slack.com/archives/<channel>/p<digits>; use javascript_tool or find to read it).
+- Brand internal channels: open each channel whose name contains "internal" (for example brand internal channels such as #capcut-internal or #artlist-internal) and read the last 48 hours. Pull out open tasks about UGC (who owns them, due dates if stated, and the link to the message the task is in, read the same way) and the overall sentiment (positive, neutral, concerned, frustrated) with one line on why.
 Close the tab when done.
 
 STEP 6: WRITE THE BRIEF
@@ -37,6 +37,6 @@ STEP 6: WRITE THE BRIEF
 OUTPUT
 Reply with the brief as JSON between two marker lines, and nothing after the end marker:
 BRIEF_JSON_START
-{"summary": "...", "calendar": [{"time": "9:00-9:30 AM", "title": "...", "with": "..."}], "granola": [{"title": "...", "time": "...", "points": ["..."], "actions": ["..."]}], "slack": {"highlights": ["..."], "sentiment": {"label": "neutral", "why": "..."}, "openTasks": [{"task": "...", "owner": "...", "due": "...", "channel": "#..."}], "tagged": [{"from": "...", "channel": "#...", "when": "...", "text": "...", "replied": false}]}, "bottlenecks": {"<campaign id>": {"status": "...", "bottlenecks": ["..."]}}, "eod": "...", "dataGaps": ["..."]}
+{"summary": "...", "calendar": [{"time": "9:00-9:30 AM", "title": "...", "with": "..."}], "granola": [{"title": "...", "time": "...", "points": ["..."], "actions": ["..."]}], "slack": {"highlights": ["..."], "sentiment": {"label": "neutral", "why": "..."}, "openTasks": [{"task": "...", "owner": "...", "due": "...", "channel": "#...", "url": "https://...slack.com/archives/..."}], "tagged": [{"from": "...", "channel": "#...", "when": "...", "text": "...", "replied": false, "url": "https://...slack.com/archives/..."}]}, "bottlenecks": {"<campaign id>": {"status": "...", "bottlenecks": ["..."]}}, "eod": "...", "dataGaps": ["..."]}
 BRIEF_JSON_END
-The JSON must be valid (double quotes, no trailing commas, no comments). Use the campaign ids from campaignsIOversee as keys in bottlenecks.
+The JSON must be valid (double quotes, no trailing commas, no comments). Every url must be a real Slack link you read from the page; use null when you couldn't read one, never make one up. Use the campaign ids from campaignsIOversee as keys in bottlenecks.

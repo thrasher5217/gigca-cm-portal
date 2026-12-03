@@ -1332,6 +1332,9 @@ function askTracker(limit){
 }
 
 /* ---------- daily brief (calendar, Granola, Slack, bottlenecks, EOD) ---------- */
+// only real Slack links (https, slack.com) are shown
+const slackUrl=u=>/^https:\/\/([\w-]+\.)*slack\.com\//.test(String(u||''))?u:null;
+const slackLink=u=>slackUrl(u)?` <a class="lk" href="${esc(slackUrl(u))}" target="_blank" rel="noopener">Open in Slack ↗</a>`:'';
 const briefJob=()=>(S.queue||[]).filter(a=>a.type==='brief').sort((a,b)=>+new Date(b.createdAt)-+new Date(a.createdAt))[0];
 function briefStatus(){
   const j=briefJob(), B=S.brief;
@@ -1361,8 +1364,8 @@ function slackCard(full){
   const sent=sl.sentiment||{}, sc={positive:'grn',neutral:'',concerned:'amb',frustrated:'red'}[String(sent.label||'').toLowerCase()]||'';
   return `<div class="card"><h3>Slack · last 48h <span class="sp"></span>${sent.label?`<span class="tag ${sc}">${esc(sent.label)}</span>`:''}</h3>${sent.why?`<div class="hint" style="margin-bottom:8px">${esc(sent.why)}</div>`:''}
     ${(sl.highlights||[]).length?`<ul class="blist">${sl.highlights.slice(0,full?20:4).map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:''}
-    ${(sl.openTasks||[]).length?`<h4>Open UGC tasks (internal channels)</h4><ul class="blist">${sl.openTasks.slice(0,full?30:5).map(t=>`<li><b>${esc(t.task)}</b>${t.owner?` · ${esc(t.owner)}`:''}${t.due?` · <span class="amb">due ${esc(t.due)}</span>`:''}${t.channel?` <span class="faint">${esc(t.channel)}</span>`:''}</li>`).join('')}</ul>`:''}
-    ${(sl.tagged||[]).length?`<h4>You were tagged</h4><ul class="blist">${sl.tagged.slice(0,full?30:5).map(t=>`<li><span class="tag ${t.replied?'grn':'red'}">${t.replied?'replied':'not replied'}</span> <b>${esc(t.from)}</b> <span class="faint">${esc(t.channel||'')} · ${esc(t.when||'')}</span><br>${esc(t.text)}</li>`).join('')}</ul>`:''}
+    ${(sl.openTasks||[]).length?`<h4>Open UGC tasks (internal channels)</h4><ul class="blist">${sl.openTasks.slice(0,full?30:5).map(t=>`<li><b>${esc(t.task)}</b>${t.owner?` · ${esc(t.owner)}`:''}${t.due?` · <span class="amb">due ${esc(t.due)}</span>`:''}${t.channel?` <span class="faint">${esc(t.channel)}</span>`:''}${slackLink(t.url)}</li>`).join('')}</ul>`:''}
+    ${(sl.tagged||[]).length?`<h4>You were tagged</h4><ul class="blist">${sl.tagged.slice(0,full?30:5).map(t=>`<li><span class="tag ${t.replied?'grn':'red'}">${t.replied?'replied':'not replied'}</span> <b>${esc(t.from)}</b> <span class="faint">${esc(t.channel||'')} · ${esc(t.when||'')}</span><br>${esc(t.text)}${slackLink(t.url)}</li>`).join('')}</ul>`:''}
     ${!full?'<a class="lk" href="#brief">Full brief →</a>':''}</div>`;
 }
 function eodCard(){
@@ -1589,7 +1592,7 @@ function vCreators(){
   <div class="hint">Any one of these flags a cut candidate. Warming-up creators are never counted as missing posts.</div></div>`;
 }
 function vSlack(){
-  const item=(m,btn)=>`<div class="item">${av(m.from)}<div><div class="ihead"><b>${esc(m.from)}</b><span class="meta">${esc(m.channel)}</span><span class="sp"></span>${m.waitingMin!=null?`<span class="tag ${waitCls(m.waitingMin)}">waiting ${wait(m.waitingMin)}</span>`:''}</div><div class="quote">${esc(m.text)}</div><div class="actions">${dmUrl(m)?`<a class="lk" href="${esc(dmUrl(m))}" target="_blank" rel="noopener">Open in Discord ↗</a>`:''}${m.url?`<a class="lk" href="${esc(m.url)}">Open in Slack ↗</a>`:''}<span class="sp"></span>${btn}</div></div></div>`;
+  const item=(m,btn)=>`<div class="item">${av(m.from)}<div><div class="ihead"><b>${esc(m.from)}</b><span class="meta">${esc(m.channel)}</span><span class="sp"></span>${m.waitingMin!=null?`<span class="tag ${waitCls(m.waitingMin)}">waiting ${wait(m.waitingMin)}</span>`:''}</div><div class="quote">${esc(m.text)}</div><div class="actions">${dmUrl(m)?`<a class="lk" href="${esc(dmUrl(m))}" target="_blank" rel="noopener">Open in Discord ↗</a>`:''}${slackUrl(m.url)?`<a class="lk" href="${esc(m.url)}" target="_blank" rel="noopener">Open in Slack ↗</a>`:''}<span class="sp"></span>${btn}</div></div></div>`;
   const dms=(S.dms||[]).slice().sort((a,b)=>(b.waitingMin||0)-(a.waitingMin||0)), sl=S.slack.slice().sort((a,b)=>b.waitingMin-a.waitingMin);
   return `<div class="bar"><button class="sm" data-rescan="dms">↻ Recheck DMs</button><button class="sm" data-rescan="slack">↻ Recheck Slack</button></div>
   <h2>Discord DMs <span class="sub">${dms.length}</span></h2>${dms.length?`<div class="list">${dms.map(m=>item(m,readBtn(dmKey(m),m.from+' DM'))).join('')}</div>`:`<div class="empty">${S.dms?'No DMs waiting.':'Not scanned yet.'}</div>`}${readSection(S.readDms||[],dmKey,item)}
