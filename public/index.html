@@ -1311,6 +1311,7 @@ function vSettings(){
     <td><select data-setrole="${i}">${['CM','Coach','GigaCM'].map(r=>`<option ${o.role===r?'selected':''}>${r}</option>`).join('')}</select></td>
     <td><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-setactive="${i}" ${o.active?'checked':''}> ${o.active?'Active':'Not active'}</label></td></tr>`).join('')}</tbody></table></div>
   <div class="bar"><button class="pri" data-savesettings="1">Save</button><button class="ghost" data-resetsettings="1">Undo changes</button>${live?'':'<span class="hint">Preview: not saved</span>'}</div>
+  <h2>Check-in texts</h2><div class="card">${pingCard()}</div>
   <h2>Estimated pay</h2><div class="card"><div class="bar"><label>CM $ per ACU <input id="rate_cm" type="number" class="num" value="${RATES().cm}" style="width:90px"></label><label>Coach $ per ACU <input id="rate_coach" type="number" class="num" value="${RATES().coach}" style="width:90px"></label></div>
     <div class="hint" style="margin:6px 0 10px">LaunchPoint's API lists each creator's coach but has no CM role, so name the CMs on each campaign here (comma separated). Everyone else with creators counts as a coach. You count as CM on campaigns where your role is CM.</div>
     ${oversee().filter(o=>o.active).map(o=>`<div class="bar" style="margin:6px 0"><span style="width:130px;font-weight:600">${esc(o.name)}</span><input data-cms="${esc(o.id)}" placeholder="CM names, e.g. Jane Doe" value="${esc(cmsOf(o.id).join(', '))}" style="flex:1"></div>`).join('')}
@@ -1462,6 +1463,19 @@ function vFormats(){
           ${c.introScript?`<div class="hint" style="margin-top:8px">Intro script</div><div class="quote">${esc(c.introScript)}</div>`:''}${c.introDirections?`<div class="hint" style="margin-top:6px">Intro directions</div><div class="quote mute">${esc(c.introDirections)}</div>`:''}
           ${c.script?`<div class="hint" style="margin-top:8px">Script</div><div class="quote">${esc(c.script)}</div>`:''}${c.directions?`<div class="hint" style="margin-top:6px">Directions</div><div class="quote mute">${esc(c.directions)}</div>`:''}
           ${!c.script&&!c.directions&&!c.introScript?'<div class="hint" style="margin-top:6px">No script or directions on this clip.</div>':''}</div>`).join(''):'<div class="hint">No clips.</div>'}</div>`:''}</div></div>`}).join('')}</div>`;
+}
+/* ---------- Check-in texts (Settings) ---------- */
+function pingCard(){
+  const P=S.pings||{enabled:true,times:['10:00','16:00','21:00'],allClear:true}, log=((S.runner||{}).pings||[]).slice(0,6), t12=t=>{const [h,m]=t.split(':').map(Number);return `${(h%12)||12}:${String(m).padStart(2,'0')} ${h<12?'AM':'PM'}`};
+  return `<div class="hint" style="margin-bottom:10px">The Mac Mini texts you (iMessage) at each time with the CapCut threads waiting on you: replies, @ tags and 24h follow-ups, each with a link that opens the message in Discord. It rescans CapCut about 15 minutes before and hands over the text a minute early, so it lands right on time.</div>
+    <div class="bar"><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="pg_on" ${P.enabled?'checked':''}> Texts on</label>
+    ${P.times.concat(['','','']).slice(0,3).map((t,i)=>`<label>${['Start','Mid','End'][i]} <input type="time" class="pg_t" value="${esc(t)}" style="width:120px"></label>`).join('')}
+    <span class="hint">Central time</span></div>
+    <div class="bar"><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="pg_clear" ${P.allClear?'checked':''}> Text “All clear ✅” when nothing is waiting</label></div>
+    <div class="bar"><button class="pri sm" data-pgsave="1">Save</button><button class="sm" data-pgtest="1">Send a test text now</button><button class="sm ghost" data-pgprev="1">Preview the next text</button></div>
+    <pre id="pg_prev" class="preview" style="display:none;font-family:inherit;white-space:pre-wrap"></pre>
+    <div class="hint" style="margin-top:8px">One-time setup on the Mac Mini: put your phone number in <code>~/.gigacm/phone</code> (Terminal: <code>echo "+15551234567" &gt; ~/.gigacm/phone</code>) and make sure Messages is signed in. Your number never goes to the portal.</div>
+    ${log.length?`<div class="hint" style="margin-top:10px">Recent: ${log.map(p=>`${esc(p.label)} ${p.label==='test'?'':t12(new Date(p.at).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'America/Chicago'}))} ${new Date(p.at).toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'America/Chicago'})}: <b class="${p.status==='sent'?'grn':p.status==='failed'?'red':''}">${esc(p.status)}</b>${p.detail?' ('+esc(p.detail)+')':''}`).join(' · ')}</div>`:''}`;
 }
 /* ---------- Ask the portal (chat) ---------- */
 let CHAT=[], CHATOPEN=false, CHATBUSY=false;
@@ -1667,7 +1681,7 @@ async function sendTo(ids,text){
 }
 async function rescan(scope){if(await act([{type:'rescan',scope}]))toast(fireMsg());$('#menu').classList.remove('on');render()}
 document.addEventListener('click',async e=>{
-  const t=e.target.closest('[data-rescan],[data-recheck],[data-copyreply],[data-welcome],[data-copyta],[data-bulk],[data-cancel],[data-fc],[data-ff],[data-who],[data-tf],[data-markread],[data-unread],[data-showread],[data-sendreply],[data-sendcoach],[data-cof],[data-sendwelcome],[data-rank],[data-clearq],[data-rcamp],[data-runaudit],[data-openmenu],[data-fullaudit],[data-jobinfo],[data-jobclose],[data-jobstop],[data-det],[data-detclose],[data-dismiss],[data-brief],[data-chat],[data-savesettings],[data-resetsettings],[data-mmsend],[data-mmreset],[data-offboard],[data-calday],[data-ccheck],[data-ccsave],[data-payopen],[data-saverates],[data-incopen],[data-fmc],[data-fmf],[data-fmopen],[data-fmrefresh],[data-savetpl],[data-weeklysend],#mm_send,#scanbtn,#runparts')||e.target, d=t.dataset||{};
+  const t=e.target.closest('[data-rescan],[data-recheck],[data-copyreply],[data-welcome],[data-copyta],[data-bulk],[data-cancel],[data-fc],[data-ff],[data-who],[data-tf],[data-markread],[data-unread],[data-showread],[data-sendreply],[data-sendcoach],[data-cof],[data-sendwelcome],[data-rank],[data-clearq],[data-rcamp],[data-runaudit],[data-openmenu],[data-fullaudit],[data-jobinfo],[data-jobclose],[data-jobstop],[data-det],[data-detclose],[data-dismiss],[data-brief],[data-chat],[data-savesettings],[data-resetsettings],[data-mmsend],[data-mmreset],[data-offboard],[data-calday],[data-ccheck],[data-ccsave],[data-payopen],[data-saverates],[data-pgsave],[data-pgtest],[data-pgprev],[data-incopen],[data-fmc],[data-fmf],[data-fmopen],[data-fmrefresh],[data-savetpl],[data-weeklysend],#mm_send,#scanbtn,#runparts')||e.target, d=t.dataset||{};
   if(d.dismiss){e.preventDefault();const ids=d.dismiss.split(',');(S.queue||[]).forEach(a=>{if(ids.includes(a.id))a.dismissed=true});render();
     if(live)try{const r=await fetch('api/actions/dismiss',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids})});if(!r.ok)throw 0;await load()}catch(err){toast('Could not clear it')}return}
   if(d.chat){if(d.chat==='open')CHATOPEN=true;else if(d.chat==='close')CHATOPEN=false;else if(d.chat==='clear')CHAT=[];renderChat();return}
@@ -1683,6 +1697,8 @@ document.addEventListener('click',async e=>{
   if(d.fmopen){FMOPEN[d.fmopen]=!FMOPEN[d.fmopen];render();return}
   if(d.fmrefresh){if(!live)return toast('Preview: formats load on the live portal');toast('Loading Relay formats from LaunchPoint…');try{const r=await fetch('api/formats/refresh',{method:'POST'}),j=await r.json();if(!r.ok||j.error)throw new Error(j.error||'failed');toast('Relay formats updated');await load()}catch(err){toast('Could not load: '+err.message)}return}
   if(d.incopen){INCOPEN[d.incopen]=!INCOPEN[d.incopen];render();return}
+  if(d.pgsave){const times=[...document.querySelectorAll('.pg_t')].map(i=>i.value).filter(Boolean);saveSettings({pings:{enabled:$('#pg_on').checked,allClear:$('#pg_clear').checked,times}},'Check-in texts saved');return}
+  if(d.pgtest||d.pgprev){if(!live)return toast('Preview: works on the live portal');try{const r=await fetch(d.pgtest?'api/pings/test':'api/pings/preview',{method:d.pgtest?'POST':'GET'}),j=await r.json();const el=$('#pg_prev');if(el){el.style.display='block';el.textContent=j.preview||'(nothing to send: all clear and “All clear” texts are off)'}toast(d.pgtest?'Test queued · the Mac Mini texts you within 30 seconds':'Preview below');if(d.pgtest)setTimeout(load,40000)}catch(err){toast('Failed: '+err.message)}return}
   if(d.payopen){PAYOPEN[d.payopen]=!PAYOPEN[d.payopen];render();return}
   if(d.saverates){const cms={};document.querySelectorAll('[data-cms]').forEach(i=>cms[i.dataset.cms]=i.value);saveSettings({rates:{cm:+$('#rate_cm').value,coach:+$('#rate_coach').value},cms},'Pay settings saved');return}
   if(d.weeklysend){weeklySend();return}

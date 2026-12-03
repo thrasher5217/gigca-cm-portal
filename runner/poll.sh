@@ -38,12 +38,57 @@ fi
 TOKEN="$(<"$CONF/runner_token")" 2>/dev/null || TOKEN=""
 [[ "$TOKEN" =~ '^[A-Za-z0-9_-]{16,}$' ]] || { log "no valid runner token in $CONF/runner_token"; exit 1; }
 
+
+# Check-in texts: before anything else (and even while a scan runs), ask whether a text is due. The portal hands it over
+# about a minute early with the exact time; this waits until then and sends it with Messages as an iMessage to Ty's phone.
+# Ty's number is only in ~/.gigacm/phone on this Mac (one line, e.g. +15551234567).
+PHONE="$(<"$CONF/phone")" 2>/dev/null || PHONE=""
+PHONE="${PHONE//[^0-9+]/}"
+ping_check() {
+  [[ -n "$PHONE" ]] || return 0
+  # a ping.lock older than 5 minutes is left over from a crash
+  [[ -n "$(find "$CONF/ping.lock" -maxdepth 0 -mmin +5 2>/dev/null)" ]] && rm -rf "$CONF/ping.lock"
+  mkdir "$CONF/ping.lock" 2>/dev/null || return 0
+  {
+    pj=$(curl -fsS -m 15 -H "Authorization: Bearer $TOKEN" "$PORTAL/api/runner/ping" 2>/dev/null) || pj="{}"
+    pkey=$(json_get "$pj" key)
+    if [[ -n "$pkey" ]]; then
+      pat=$(json_get "$pj" at); pbody=$(json_get "$pj" body)
+      pwait=$(( (pat - $(date +%s) * 1000) / 1000 ))
+      (( pwait > 0 && pwait < 120 )) && sleep $pwait
+      perr=$(osascript - "$PHONE" "$pbody" 2>&1 <<'APPLESCRIPT'
+on run argv
+  set num to item 1 of argv
+  set msg to item 2 of argv
+  tell application "Messages"
+    set svc to 1st account whose service type = iMessage
+    try
+      send msg to participant num of svc
+    on error
+      send msg to buddy num of svc
+    end try
+  end tell
+end run
+APPLESCRIPT
+)
+      pok=$?
+      pres=$(osascript -l JavaScript -e 'function run(a){return JSON.stringify({key:a[0],ok:a[1]==="0",detail:a[2]})}' "$pkey" "$pok" "${perr:0:180}")
+      curl -fsS -m 15 -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d "$pres" "$PORTAL/api/runner/ping" >/dev/null 2>&1
+      (( pok == 0 )) && log "check-in text sent ($pkey)" || log "check-in text failed ($pkey): ${perr:0:180}"
+    fi
+  } always { rm -rf "$CONF/ping.lock" }
+}
+ping_check
+
 # One scan at a time. A lock older than 45 minutes is left over from a crash.
 LOCK="$CONF/run.lock"
 if ! mkdir "$LOCK" 2>/dev/null; then
   [[ -n "$(find "$LOCK" -maxdepth 0 -mmin +45 2>/dev/null)" ]] && rm -rf "$LOCK" && mkdir "$LOCK" 2>/dev/null || exit 0
 fi
 trap 'rm -rf "$LOCK"' EXIT
+# launchd won't start another poll while this one runs a long job (a scan can take 30+ minutes), so keep checking
+# for check-in texts in the background until this run ends. The portal hands each text out once, so nothing doubles.
+[[ -n "$PHONE" ]] && { ( while kill -0 $$ 2>/dev/null; do sleep 25; kill -0 $$ 2>/dev/null && ping_check; done ) &! }
 
 # Pick up portal updates every 10 minutes, not only when a scan starts (so changes like the Chrome status reach this Mac soon).
 STAMP="$CONF/last-pull"

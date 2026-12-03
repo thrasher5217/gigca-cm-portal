@@ -77,6 +77,47 @@ function dueSlot(now = new Date()) {
   if (slotH === undefined || (h - slotH) * 60 + m - SCHEDULE.minute > 90) return null; // only within 90 min of the slot
   return `${p.year}-${p.month}-${p.day} ${String(slotH).padStart(2, '0')}:${SCHEDULE.minute}`;
 }
+
+// ---------- Check-in texts: the Mac Mini iMessages Ty the CapCut threads waiting on him at his check-in times ----------
+// Times are Chicago wall-clock. A CapCut Discord rescan is queued 15 minutes before; the text is handed to the Mac Mini
+// about a minute early with the exact time to send it, so it lands on the minute. Ty's phone number lives only on the Mac Mini.
+const PING_DEFAULT = { enabled: true, times: ['10:00', '16:00', '21:00'], allClear: true };
+const getPings = () => ({ ...PING_DEFAULT, ...((readJson(SETTINGS, {}) || {}).pings || {}) });
+const chiParts = t => Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(t)).map(x => [x.type, x.value]));
+// the UTC instant of a Chicago wall-clock time today (handles daylight saving)
+function chiAt(hhmm, now = Date.now()) {
+  const p = chiParts(now), [h, m] = hhmm.split(':').map(Number), guess = Date.UTC(+p.year, +p.month - 1, +p.day, h, m);
+  const off = t => { const q = chiParts(t); return Date.UTC(+q.year, +q.month - 1, +q.day, +q.hour, +q.minute, +q.second) - t; };
+  let at = guess - off(guess); at = guess - off(at); return at;
+}
+const hh36 = t => { let h = 2166136261; for (const ch of String(t || '')) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0; return h.toString(36); };
+// Same list as the portal's CapCut "Needs reply": replies waiting on Ty, @tags of Ty, and 24h follow-ups; minus marked-read and already-sent.
+function capcutWaiting() {
+  const st = readJson(STATE, null), c = st && (st.campaigns || []).find(x => x.id === 'capcut'); if (!c) return null;
+  const read = readJson(READ, {}), q = getQueue(), now = Date.now(), g = c.guildId || '1569756845319520387';
+  const isRead = u => !!read['u:' + (u.channelId || u.id) + ':' + (u.lastAt || '') + ':' + hh36(u.message)];
+  const sent = u => q.some(a => a.type === 'discord_send' && a.live && a.channelId === u.channelId && a.status !== 'failed' && a.status !== 'cancelled' && +new Date(a.createdAt) >= +new Date(u.lastAt || 0) - 1000);
+  const un = c.unanswered || [], mine = un.filter(u => /^Ty\b/.test(u.coach || '')), reply = (mine.length ? mine : un).filter(u => !isRead(u) && !sent(u));
+  const own = new Set(reply.map(u => u.channelId)), tags = (c.tagged || []).filter(u => !own.has(u.channelId) && !isRead(u) && !sent(u));
+  const waiting = new Set(un.concat(c.tagged || []).map(u => u.channelId)), ACK = /^(ok(ay)?|kk?|bet|thanks?( you)?|ty|tysm|got it|gotcha|sounds good|perfect|awesome|cool|great|nice|love it|lets go|let'?s go|yes+|yep|yup|np|done|👍|🙏|❤️|🔥|💪|🙌|💯)[\s!.,'a-z👍🙏❤️🔥💪🙌💯]*$/i;
+  const chans = (c.discord || {}).channels || {}, byCh = Object.fromEntries((c.creators || []).filter(x => x.channelId).map(x => [x.channelId, x]));
+  const follow = Object.entries(chans).filter(([id, v]) => !v.general && v.lastStaffMsgAt && !waiting.has(id)).map(([id, v]) => ({ channelId: id, channel: '#' + v.name, creator: (byCh[id] || {}).name || v.name, lastAt: v.lastStaffMsgAt, message: v.lastStaffText || '', st: +new Date(v.lastStaffMsgAt), cr: v.lastCreatorMsgAt ? +new Date(v.lastCreatorMsgAt) : 0 }))
+    .filter(u => u.st > u.cr && now - u.st >= 864e5 && now - u.st <= 14 * 864e5 && !(u.message && ACK.test(u.message.trim().split('\n').pop())) && !isRead(u) && !sent(u));
+  const name = u => (byCh[u.channelId] || {}).name || u.creator || u.channel, link = u => `https://discord.com/channels/${g}/${u.channelId}${u.messageId ? '/' + u.messageId : ''}`;
+  const wait = m => m < 60 ? Math.round(m) + 'm' : m < 1440 ? Math.floor(m / 60) + 'h ' + Math.round(m % 60) + 'm' : Math.floor(m / 1440) + 'd ' + Math.floor(m % 1440 / 60) + 'h';
+  return { scannedAt: c.discordScannedAt || null,
+    reply: reply.sort((a, b) => b.waitingMin - a.waitingMin).map(u => ({ who: name(u), wait: wait(u.waitingMin || 0), url: link(u) })),
+    tags: tags.sort((a, b) => b.waitingMin - a.waitingMin).map(u => ({ who: name(u), wait: wait(u.waitingMin || 0), url: link(u) })),
+    follow: follow.sort((a, b) => a.st - b.st).map(u => ({ who: u.creator, wait: wait((now - u.st) / 6e4), url: link(u) })) };
+}
+function pingBody(label) {
+  const w = capcutWaiting(), P = getPings(); if (!w) return 'CapCut ' + label + ' check-in: no CapCut data yet.';
+  const n = w.reply.length + w.tags.length + w.follow.length, asOf = w.scannedAt ? new Date(w.scannedAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Chicago' }) : null;
+  if (!n) return P.allClear ? `CapCut ${label} check-in: all clear ✅${asOf ? ' (Discord checked ' + asOf + ')' : ''}` : null;
+  const sec = (t, list) => list.length ? `\n${t} (${list.length}):\n` + list.slice(0, 8).map(x => `• ${x.who} · ${x.wait}\n${x.url}`).join('\n') + (list.length > 8 ? `\n+${list.length - 8} more on the portal` : '') : '';
+  return (`CapCut ${label} check-in: ${n} waiting on you` + sec('Replies', w.reply) + sec('@ tags', w.tags) + sec('24h follow-ups', w.follow) + (asOf ? `\n(Discord checked ${asOf})` : '')).slice(0, 3500);
+}
+const PLABEL = i => ['start', 'mid', 'end'][i] || 'check-in';
 app.get('/api/runner/pending', runnerAuth, (req, res) => res.json(getQueue().filter(a => a.status === 'pending')));
 // The Mac Mini calls this every 30s. Returns the work to do now (or scope:null), marking those rescans as running.
 app.post('/api/runner/claim', runnerAuth, (req, res) => {
@@ -95,6 +136,11 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
   const ob = q.find(a => a.type === 'offboard' && a.status === 'pending');
   if (ob) { ob.status = 'running'; ob.startedAt = now; writeJson(QUEUE, q); writeJson(RUNNER, rn);
     return res.json({ scope: null, offboard: { id: ob.id, guildId: ob.guildId, channelId: ob.channelId, channel: ob.channel, creator: ob.creator, discordName: ob.discordName, discordHandle: ob.discordHandle, text: ob.text } }); }
+  { const P = getPings(), nowMs = Date.now(); rn.pingScans = rn.pingScans || {};
+    if (P.enabled) P.times.forEach(t => { const at = chiAt(t, nowMs), key = new Date(at).toISOString();
+      if (nowMs >= at - 16 * 60000 && nowMs < at - 4 * 60000 && !rn.pingScans[key]) { rn.pingScans[key] = now;
+        if (!q.some(a => a.type === 'rescan' && ['pending', 'running'].includes(a.status))) q.push({ id: crypto.randomUUID(), type: 'rescan', scope: 'parts:dc.capcut', source: 'check-in text', status: 'pending', createdAt: now }); } });
+    for (const k of Object.keys(rn.pingScans)) if (nowMs - Date.parse(k) > 864e5) delete rn.pingScans[k]; }
   let picked = q.filter(a => a.type === 'rescan' && a.status === 'pending');
   const slot = dueSlot();
   if (!picked.length && slot && rn.lastSlot !== slot) {
@@ -283,6 +329,27 @@ app.get('/api/offboard/preview', async (req, res) => {
   try { const p = await lpApi.previewRemoval(c.lpId, x.id); res.json({ ok: true, creatorName: p.creatorName, programName: p.programName, handles: (p.handles || []).map(h => h.platform + ' @' + h.handle), sameName: (p.sameNameCreators || []).length }); }
   catch (e) { res.json({ ok: false, error: String(e.message || e).slice(0, 200) }); }
 });
+// The Mac Mini asks every 30s (before anything else): is a check-in text due in the next ~75 seconds? Handed out once per slot.
+app.get('/api/runner/ping', runnerAuth, (req, res) => {
+  const P = getPings(), rn = readJson(RUNNER, {}), now = Date.now(); rn.pings = rn.pings || [];
+  const due = [];
+  if (P.enabled) P.times.forEach((t, i) => { const at = chiAt(t, now); due.push({ key: new Date(at).toISOString(), at, label: PLABEL(i) }); });
+  if (rn.pingTest && now - Date.parse(rn.pingTest) < 10 * 60000) due.push({ key: 'test-' + rn.pingTest, at: now, label: 'test' });
+  const d = due.find(x => now >= x.at - 75000 && now <= x.at + 20 * 60000 && !rn.pings.some(p => p.key === x.key));
+  if (!d) return res.json({});
+  const body = pingBody(d.label);
+  rn.pings.unshift({ key: d.key, at: new Date(d.at).toISOString(), label: d.label, claimedAt: new Date().toISOString(), status: body ? 'sending' : 'skipped (all clear)' }); rn.pings = rn.pings.slice(0, 20);
+  if (d.label === 'test') delete rn.pingTest;
+  writeJson(RUNNER, rn);
+  res.json(body ? { key: d.key, at: Math.max(d.at, now), body } : {});
+});
+app.post('/api/runner/ping', runnerAuth, (req, res) => {
+  const rn = readJson(RUNNER, {}), p = (rn.pings || []).find(x => x.key === String((req.body || {}).key || ''));
+  if (p) { p.status = req.body.ok ? 'sent' : 'failed'; p.detail = String(req.body.detail || '').slice(0, 200); p.sentAt = new Date().toISOString(); writeJson(RUNNER, rn); }
+  res.json({ ok: true });
+});
+app.post('/api/pings/test', (req, res) => { const rn = readJson(RUNNER, {}); rn.pingTest = new Date().toISOString(); writeJson(RUNNER, rn); res.json({ ok: true, preview: pingBody('test') }); });
+app.get('/api/pings/preview', (req, res) => res.json({ preview: pingBody('next') }));
 app.get('/api/runner/audit-input', runnerAuth, (req, res) => { const a = getQueue().find(x => x.id === req.query.id && x.type === 'audit'); res.json(auditDigest(a && a.range)); });
 app.post('/api/runner/audit', runnerAuth, (req, res) => {
   const b = req.body || {}, q = getQueue(), a = q.find(x => x.id === b.id && x.type === 'audit'), now = new Date().toISOString();
@@ -361,7 +428,7 @@ const DEFAULT_CAMPAIGNS = [
   { id: 'astrocade', name: 'Astrocade', role: 'GigaCM', active: false }];
 const getSettings = () => { const s = readJson(SETTINGS, {}); const by = new Map((s.campaigns || []).map(c => [c.id, c]));
   return { ...s, campaigns: [...DEFAULT_CAMPAIGNS.map(d => ({ ...d, ...(by.get(d.id) || {}) })), ...(s.campaigns || []).filter(c => !DEFAULT_CAMPAIGNS.some(d => d.id === c.id))] }; };
-app.get('/api/state', (req, res) => res.json({ ...getState(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), settings: getSettings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
+app.get('/api/state', (req, res) => res.json({ ...getState(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
 app.post('/api/settings', (req, res) => {
   const b = req.body || {}, cur = readJson(SETTINGS, {}), list = getSettings().campaigns;
   if (Array.isArray(b.campaigns)) cur.campaigns = list.map(c => { const u = b.campaigns.find(x => x && x.id === c.id) || {};
@@ -370,6 +437,8 @@ app.post('/api/settings', (req, res) => {
   if (b.rates && typeof b.rates === 'object') cur.rates = { cm: Math.max(0, Math.min(10000, +b.rates.cm || 0)), coach: Math.max(0, Math.min(10000, +b.rates.coach || 0)) };
   if (b.cms && typeof b.cms === 'object') { cur.cms = cur.cms || {};
     for (const [k, v] of Object.entries(b.cms).slice(0, 20)) if (/^[a-z0-9-]{1,30}$/.test(k)) cur.cms[k] = (Array.isArray(v) ? v : String(v || '').split(',')).map(x => String(x).trim().slice(0, 80)).filter(Boolean).slice(0, 10); }
+  if (b.pings && typeof b.pings === 'object') { const t = (Array.isArray(b.pings.times) ? b.pings.times : []).map(String).filter(x => /^([01]\d|2[0-3]):[0-5]\d$/.test(x)).slice(0, 6);
+    cur.pings = { enabled: b.pings.enabled !== false, times: t.length ? t : PING_DEFAULT.times, allClear: b.pings.allClear !== false }; }
   // message templates Ty edits on the Calendar page ({campaign} becomes the campaign name)
   if (b.templates && typeof b.templates === 'object') { cur.templates = cur.templates || {};
     for (const k of ['clientCheck', 'weekly']) if (typeof b.templates[k] === 'string') cur.templates[k] = b.templates[k].slice(0, 2000); }
