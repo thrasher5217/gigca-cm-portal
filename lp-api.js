@@ -156,6 +156,26 @@ async function approveWarmups(programId) {
   }
   return out;
 }
+// Application queue for one program: pending applications (Recommended pool, plus All applicants when the workspace may
+// see it), and the latest accept / reject decisions. Brief-based programs approve per brief and return nothing here.
+async function applications(programId) {
+  const pageAll = async (params, maxPages) => { const out = []; let page = 1, total = 0;
+    for (;;) { const j = await get('/applications', { programId, ...params, page, limit: 100 }); total = j.total || 0; out.push(...(j.data || []));
+      if (page >= (j.totalPages || Math.ceil(total / 100) || 1) || page >= maxPages || !(j.data || []).length) break; page++; }
+    return { list: out, total }; };
+  const slim = a => ({ name: a.creatorName || 'Unknown', creatorId: a.creatorId, handles: (a.handles || []).filter(h => h.platform !== 'discord').slice(0, 3).map(h => h.platform + ' @' + h.handle),
+    submittedAt: a.submittedAt ? new Date(a.submittedAt).toISOString() : null, decidedAt: a.decidedAt ? new Date(a.decidedAt).toISOString() : null, video: a.applicationVideoUrl || null });
+  const pend = await pageAll({ status: 'pending' }, 10);
+  let pendAll = null; try { pendAll = (await get('/applications', { programId, status: 'pending', pool: 'all', limit: 1 })).total ?? null; } catch (e) { pendAll = null; } // 403 when the workspace can't see All applicants
+  const appr = await pageAll({ status: 'approved' }, 10), rej = await pageAll({ status: 'rejected' }, 10), wk = Date.now() - 7 * 864e5;
+  const newest = l => l.filter(a => a.decidedAt).sort((a, b) => b.decidedAt - a.decidedAt);
+  const A = newest(appr.list), R = newest(rej.list), P = pend.list.slice().sort((a, b) => (a.submittedAt || 0) - (b.submittedAt || 0));
+  return { checkedAt: new Date().toISOString(), pending: pend.total, pendingAll: pendAll, oldestPendingAt: P[0] && P[0].submittedAt ? new Date(P[0].submittedAt).toISOString() : null,
+    newestPendingAt: P.length && P[P.length - 1].submittedAt ? new Date(P[P.length - 1].submittedAt).toISOString() : null,
+    lastApproved: A[0] ? slim(A[0]) : null, lastRejected: R[0] ? slim(R[0]) : null, approvedTotal: appr.total, rejectedTotal: rej.total,
+    approved7d: A.filter(a => a.decidedAt >= wk).length, rejected7d: R.filter(a => a.decidedAt >= wk).length,
+    queue: P.slice(0, 25).map(slim), recent: [...A.slice(0, 8).map(a => ({ ...slim(a), status: 'approved' })), ...R.slice(0, 8).map(a => ({ ...slim(a), status: 'rejected' }))].sort((a, b) => (a.decidedAt < b.decidedAt ? 1 : -1)).slice(0, 10) };
+}
 // Relay formats for each campaign (GET /programs/{id}/relay-formats): status, setup issues, delivery counts and each clip's brief.
 async function relayFormats(programs) {
   const out = { fetchedAt: new Date().toISOString(), campaigns: {} };
@@ -178,4 +198,6 @@ async function relayFormats(programs) {
   }
   return out;
 }
-module.exports = { sync, previewRemoval, removeCreator, relayFormats, approveWarmups, enabled: () => !!KEY() };
+// Just the number of pending applications (one tiny request), for the near-real-time count.
+async function pendingCount(programId) { const j = await get('/applications', { programId, status: 'pending', limit: 1 }); return j.total ?? (j.data || []).length; }
+module.exports = { sync, previewRemoval, removeCreator, relayFormats, approveWarmups, applications, pendingCount, enabled: () => !!KEY() };

@@ -278,8 +278,9 @@ app.post('/api/runner/progress/:id', runnerAuth, (req, res) => {
 // Everything the portal knows, compact: for the daily brief and the chat.
 function portalDigest() {
   const st = getState(), d = auditDigest({ kind: '7d' }), set = getSettings();
-  const fm = readJson(FORMATS, null);
+  const fm = readJson(FORMATS, null), apq = readJson(APPS, null);
   return { now: new Date().toISOString(), calendar: readJson(CAL, null),
+    applicationQueues: apq ? Object.fromEntries(Object.entries(apq).map(([k, v]) => [k, { pending: v.pending, pendingAllApplicants: v.pendingAll, oldestPendingAt: v.oldestPendingAt, lastAccepted: v.lastApproved && { name: v.lastApproved.name, at: v.lastApproved.decidedAt }, lastRejected: v.lastRejected && { name: v.lastRejected.name, at: v.lastRejected.decidedAt }, accepted7d: v.approved7d, rejected7d: v.rejected7d, error: v.error || null }])) : null,
     relayFormats: fm ? Object.fromEntries(Object.entries(fm.campaigns || {}).map(([k, v]) => [k, v.error ? { error: v.error } : (v.formats || []).map(f => ({ name: f.name, status: f.status, shownInApp: f.shownInApp, setupComplete: f.setupComplete, setupIssues: f.setupIssues, delivered: f.delivered, verified: f.verified, editedAt: f.editedAt, clips: f.clips.length }))])) : null, campaignsIOversee: set.campaigns, lastWeekAudits: readJson(AUDITS, {}), latestBrief: readJson(BRIEF, null),
     campaigns: d.campaigns.map(c => { const cur = (st.campaigns || []).find(x => x.id === c.id) || {};
       return { ...c, analyticsUpdatedAt: cur.scannedAt || null, lastWeekTotals: cur.lastWeek || null, waitingOnReplyNow: (cur.unanswered || []).length, taggedTy: (cur.tagged || []).length }; }),
@@ -428,7 +429,7 @@ const DEFAULT_CAMPAIGNS = [
   { id: 'astrocade', name: 'Astrocade', role: 'GigaCM', active: false }];
 const getSettings = () => { const s = readJson(SETTINGS, {}); const by = new Map((s.campaigns || []).map(c => [c.id, c]));
   return { ...s, campaigns: [...DEFAULT_CAMPAIGNS.map(d => ({ ...d, ...(by.get(d.id) || {}) })), ...(s.campaigns || []).filter(c => !DEFAULT_CAMPAIGNS.some(d => d.id === c.id))] }; };
-app.get('/api/state', (req, res) => res.json({ ...getState(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
+app.get('/api/state', (req, res) => res.json({ ...getState(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), applications: readJson(APPS, null), settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
 app.post('/api/settings', (req, res) => {
   const b = req.body || {}, cur = readJson(SETTINGS, {}), list = getSettings().campaigns;
   if (Array.isArray(b.campaigns)) cur.campaigns = list.map(c => { const u = b.campaigns.find(x => x && x.id === c.id) || {};
@@ -530,9 +531,34 @@ app.delete('/api/actions/:id', (req, res) => {
 app.use(express.static(path.join(__dirname, 'public')));
 // LaunchPoint API: pull every 15 minutes (and shortly after start) when a key is set.
 function syncLp() { if (!lpApi.enabled()) { mergeState({ scanStatus: { lpSource: 'api', lp: 'LAUNCHPOINT_API_KEY is not set on the server', lpError: new Date().toISOString() } }); return Promise.resolve({ ok: false }); }
-  return lpApi.sync({ readState: () => readJson(STATE, null), mergeState }).catch(e => console.error('lp api', e)).then(r => autoApproveWarmups().then(() => r)); }
+  return lpApi.sync({ readState: () => readJson(STATE, null), mergeState }).catch(e => console.error('lp api', e)).then(r => autoApproveWarmups().then(() => syncApps()).catch(e => console.error('after sync', e)).then(() => r)); }
 // Every CapCut sync: approve all warm-up proofs waiting in LaunchPoint's Onboarding tasks (Ty's standing instruction). Logged for the portal.
 const APPROVALS = path.join(DATA_DIR, 'approvals.json');
+// Application queues for every campaign, after each LaunchPoint sync (every 15 minutes).
+const APPS = path.join(DATA_DIR, 'applications.json');
+let appsBusy = false;
+async function syncApps() {
+  if (appsBusy || !lpApi.enabled()) return; appsBusy = true;
+  try { const st = readJson(STATE, null) || {}, cur = readJson(APPS, {}) || {};
+    for (const c of st.campaigns || []) { if (!c.lpId) continue;
+      try { cur[c.id] = await lpApi.applications(c.lpId); } catch (e) { cur[c.id] = { ...(cur[c.id] || {}), error: String(e.message || e).slice(0, 200), errorAt: new Date().toISOString() }; } }
+    writeJson(APPS, cur);
+  } finally { appsBusy = false; }
+}
+// Near real time: every 30 seconds, ask LaunchPoint only for each campaign's pending count (one small request each).
+// The full queue and decisions refresh with each 15-minute sync; when the count changes, that refresh runs right away.
+let liveBusy = false;
+async function liveAppCounts() {
+  if (liveBusy || appsBusy || !lpApi.enabled()) return; liveBusy = true;
+  try { const st = readJson(STATE, null) || {}, cur = readJson(APPS, {}) || {}; let changed = false;
+    for (const c of st.campaigns || []) { if (!c.lpId || !cur[c.id]) continue;
+      try { const n = await lpApi.pendingCount(c.lpId); if (n !== cur[c.id].pending) changed = true; cur[c.id].pending = n; cur[c.id].countAt = new Date().toISOString(); } catch (e) { /* keep the last count */ } }
+    const now = readJson(APPS, {}) || {}; for (const k of Object.keys(cur)) if (now[k]) { now[k].pending = cur[k].pending; now[k].countAt = cur[k].countAt; }
+    writeJson(APPS, now);
+    if (changed) syncApps().catch(() => {});
+  } finally { liveBusy = false; }
+}
+setInterval(liveAppCounts, 30000);
 let apBusy = false;
 async function autoApproveWarmups() {
   const set = readJson(SETTINGS, {}) || {}; if (set.autoApproveWarmups === false || apBusy) return;

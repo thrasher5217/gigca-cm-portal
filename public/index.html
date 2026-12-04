@@ -982,7 +982,7 @@ function vCampaign(id,sub){
   const tabs=[...(cap?[['reply','Needs reply',pendingUn(c).length+tagsOf(c).length+noResp(c).length,true],...(c.creators.length||newJoiners(c).length?[['new','New creators',newJoiners(c).filter(r=>r.needs&&(!WHO[id]||r.x.coach===WHO[id])).length,false]]:[])]:[...(tagsOf(c).length?[['tagged','Tagged you',tagsOf(c).length,true]]:[]),['inbox','Waiting on reply',c.unanswered.length,c.unanswered.some(u=>u.waitingMin>=900)]]),
     ['summary','Coach audit',audits.filter(a=>a.bad).length,audits.some(a=>a.bad)],['caudit','Campaign audit',null],
     ...audits.map(a=>['coach:'+a.name,first(a.name),a.bad,a.bad>0]),
-    ['posts',"Didn't post",null],['warm','Warming up',c.creators.filter(x=>cstat(c,x).k==='warming').length,false],
+    ['apps','Applications',(appsOf(id)||{}).pending||null,false],['posts',"Didn't post",null],['warm','Warming up',c.creators.filter(x=>cstat(c,x).k==='warming').length,false],
     ...(id==='capcut'?[['scale','Offer 5/day',null],['mass','Mass message',null],['offboard','Ready to offboard',offList(c).length,offList(c).length>0]]:[]),...(cap?[['queue','Queue',null]]:[])];
   const cur=sub&&tabs.some(t=>t[0]===sub)?sub:(cap?'reply':tagsOf(c).length?'tagged':'summary');
   let h=`<div class="tabs">${tabs.map(([k,l,n,hot])=>`<a href="#${id}/${encodeURIComponent(k)}" class="${k===cur?'on':''}">${esc(l)}${n?`<span class="cnt ${hot?'hot':''}">${n}</span>`:''}</a>`).join('')}</div>`;
@@ -994,6 +994,7 @@ function vCampaign(id,sub){
   if(cur==='summary')return h+vSummary(c,audits);
   if(cur==='caudit')return h+vCampAudit(c);
   if(cur.startsWith('coach:'))return h+vCoach(c,audits.find(a=>a.name===cur.slice(6)));
+  if(cur==='apps')return h+vApps(c);
   if(cur==='posts')return h+vPosts(c);
   if(cur==='warm')return h+vWarm(c);
   if(cur==='scale')return h+vScale(c);
@@ -1303,11 +1304,11 @@ let OVF='active';
 function campOverview(){
   const all=oversee().map(o=>({o,c:camp(o.id)})), act=all.filter(r=>r.o.active), rows=(OVF==='active'?act:all).sort((a,b)=>b.o.active-a.o.active);
   return `<div class="bar" style="margin:34px 0 14px"><h2 style="margin:0">Campaign performance</h2><select class="ovsel" id="ovsel"><option value="active" ${OVF==='active'?'selected':''}>Active (${act.length})</option><option value="all" ${OVF==='all'?'selected':''}>All (${all.length})</option></select><span class="sp"></span><a class="lk" href="#settings">Edit campaigns</a></div>
-  <div class="tw perf"><table><thead><tr><th>Campaign</th><th class="n">Creators</th><th class="n" title="Active creator units: creators on pace to post 30+ times a month, from their average daily posting over the last 30 days">ACU (est.)</th><th class="n">Posted today</th><th class="n">All-time CPM</th><th class="n">Target</th><th class="n">7d CPM</th><th class="n" title="ACU × rate for each coach and CM (see Estimated pay)">Est. pay / mo</th><th class="c">Waiting</th></tr></thead><tbody>${rows.map(({o,c})=>{
+  <div class="tw perf"><table><thead><tr><th>Campaign</th><th class="n">Creators</th><th class="n" title="Active creator units: creators on pace to post 30+ times a month, from their average daily posting over the last 30 days">ACU (est.)</th><th class="n">Posted today</th><th class="n">All-time CPM</th><th class="n">Target</th><th class="n">7d CPM</th><th class="n" title="ACU × rate for each coach and CM (see Estimated pay)">Est. pay / mo</th><th class="n" title="Creators waiting in LaunchPoint's application queue">Applications</th><th class="c">Waiting</th></tr></thead><tbody>${rows.map(({o,c})=>{
     const at=c&&c.cpmAllTime, tg=c?c.targetCpm:null, posted=c?c.creators.filter(x=>x.postsToday>0).length:null, w=c?waitingOn(c).length:null, acu=acuOf(c);
     return `<tr class="${o.active?'':'off'}"><td><div class="cname"><span class="clogo">${esc((o.name.match(/\p{L}|\d/u)||['?'])[0].toUpperCase())}</span>${c&&o.active?`<a href="#${o.id}">${esc(o.name)}</a>`:esc(o.name)}<span class="tag ${ROLETAG[o.role]||''}">${esc(o.role)}</span>${o.active?'':'<span class="tag">Not active</span>'}</div></td>
       <td class="n">${c?c.creators.length:'—'}</td><td class="n" title="${c?`${acu} of ${c.creators.length} creators on pace for 30+ posts a month`:''}"><b>${c?acu:'—'}</b></td><td class="n">${c?posted:'—'}</td>
-      <td class="n cpm ${at==null?'':at>tg?'red':'grn'}">${c&&at!=null?money(at):'—'}</td><td class="n mute">${c?money(tg):'—'}</td><td class="n ${!c||c.cpm==null?'':c.cpm>tg?'red':'grn'}">${c?money(c.cpm):'—'}</td><td class="n"><b>${c?usd(payOf(c)):'—'}</b></td>
+      <td class="n cpm ${at==null?'':at>tg?'red':'grn'}">${c&&at!=null?money(at):'—'}</td><td class="n mute">${c?money(tg):'—'}</td><td class="n ${!c||c.cpm==null?'':c.cpm>tg?'red':'grn'}">${c?money(c.cpm):'—'}</td><td class="n"><b>${c?usd(payOf(c)):'—'}</b></td><td class="n">${appCell(o.id)}</td>
       <td class="c">${c?`<span class="wpill ${w?'':'z'}">${w}</span>`:'—'}</td></tr>`}).join('')}</tbody></table></div>`;
 }
 let SET=null; // settings being edited
@@ -1557,6 +1558,24 @@ async function mmSend(){
   if(await act(list)){list.forEach(a=>{const x=c.creators.find(y=>y.channelId===a.channelId);if(x)delete MMD[x.id]});toast(live?`${plural(list.length,'message')} queued · the Mac Mini sends them as you`:'Queued (preview)');render()}
 }
 
+/* ---------- application queue (LaunchPoint API) ---------- */
+const appsOf=id=>((S.applications||{})[id])||null;
+function appCell(id){const a=appsOf(id);if(!a||a.pending==null)return '—';const t=`${a.pending} waiting${a.oldestPendingAt?' · oldest '+ago(a.oldestPendingAt):''}${a.lastApproved?'\nLast accepted '+ago(a.lastApproved.decidedAt)+' ('+a.lastApproved.name+')':''}${a.lastRejected?'\nLast rejected '+ago(a.lastRejected.decidedAt)+' ('+a.lastRejected.name+')':''}`;
+  return `<a href="#${esc(id)}/apps" title="${esc(t)}" style="text-decoration:none"><span class="wpill ${a.pending?'':'z'}">${a.pending}</span></a>`}
+function vApps(c){
+  const a=appsOf(c.id);
+  if(!a)return `<div class="empty">${live?'Application queues load from the LaunchPoint API after the next sync (every 15 minutes).':'Preview: loads on the live portal.'}</div>`;
+  if(a.pending==null&&a.error)return `<div class="empty">Couldn't load applications: ${esc(a.error)}</div>`;
+  const dec=(x,lbl)=>x?`<div class="hcard" style="min-height:0"><div class="hl" style="font-size:14px;color:var(--t2)">${lbl}</div><div><div style="font-size:24px;font-weight:800;letter-spacing:-.02em">${ago(x.decidedAt)}</div><small>${esc(x.name)}</small></div></div>`:`<div class="hcard" style="min-height:0"><div class="hl" style="font-size:14px;color:var(--t2)">${lbl}</div><div style="font-size:20px;font-weight:700">None yet</div></div>`;
+  let h=`<div class="bar" style="margin-top:-6px"><span class="hint">From the LaunchPoint API · count updated ${ago(a.countAt||a.checkedAt)} (every 30 seconds) · queue details ${ago(a.checkedAt)}${a.error?` · <span class="red">last check failed: ${esc(a.error)}</span>`:''}</span></div>
+  <div class="hero" style="grid-template-columns:repeat(4,1fr)"><div class="hcard ${a.pending?'main':''}" style="min-height:0"><div class="hv" style="font-size:44px">${a.pending}</div><div><div class="hl" style="font-size:16px">In the application queue</div><small>${a.pendingAll!=null&&a.pendingAll!==a.pending?`${a.pendingAll} counting All applicants · `:''}${a.oldestPendingAt?'oldest waiting '+ago(a.oldestPendingAt).replace(' ago',''):'nobody waiting'}</small></div></div>
+    ${dec(a.lastApproved,'Last accepted')}${dec(a.lastRejected,'Last rejected')}
+    <div class="hcard" style="min-height:0"><div class="hl" style="font-size:14px;color:var(--t2)">Last 7 days</div><div><div style="font-size:24px;font-weight:800"><span class="grn">${a.approved7d}</span> / <span class="red">${a.rejected7d}</span></div><small>accepted / rejected</small></div></div></div>`;
+  const row=x=>`<tr><td><b>${esc(x.name)}</b></td><td class="mute">${esc((x.handles||[]).join(', '))}</td><td class="mute">${x.submittedAt?ago(x.submittedAt):''}</td><td>${x.video&&/^https:\/\//.test(x.video)?`<a class="lk" href="${esc(x.video)}" target="_blank" rel="noopener">Application video ↗</a>`:''}</td></tr>`;
+  h+=`<h2>Waiting longest <span class="sub">${a.queue.length<a.pending?`oldest ${a.queue.length} of ${a.pending}`:plural(a.pending,'application')} · review them in LaunchPoint</span></h2>`+(a.queue.length?`<div class="tw"><table><thead><tr><th>Creator</th><th>Accounts</th><th>Applied</th><th></th></tr></thead><tbody>${a.queue.map(row).join('')}</tbody></table></div>`:'<div class="empty">Nobody in the queue.</div>');
+  h+=`<h2>Latest decisions</h2>`+(a.recent&&a.recent.length?`<div class="tw"><table><thead><tr><th>Creator</th><th>Decision</th><th>When</th><th>Applied</th></tr></thead><tbody>${a.recent.map(x=>`<tr><td><b>${esc(x.name)}</b></td><td><span class="tag ${x.status==='approved'?'grn':'red'}">${x.status==='approved'?'Accepted':'Rejected'}</span></td><td class="mute">${ago(x.decidedAt)}</td><td class="mute">${x.submittedAt?ago(x.submittedAt):''}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">No decisions recorded yet.</div>');
+  return h+`<p class="hint" style="margin-top:10px">Brief-based campaigns approve creators per brief, so LaunchPoint doesn't list them here.</p>`;
+}
 /* ---------- CapCut: ready to offboard ---------- */
 // Posted before, then nothing yesterday or the day before (and nothing today). New creators still warming up never show here.
 const OFFMSG="Hey {first}, since there haven't been any posts from you in the last few days, we're going to offboard you from the CapCut campaign. Thanks for the time you put in, and best of luck!";
