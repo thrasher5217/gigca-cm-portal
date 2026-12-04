@@ -988,7 +988,7 @@ function vCampaign(id,sub){
   let h=`<div class="tabs">${tabs.map(([k,l,n,hot])=>`<a href="#${id}/${encodeURIComponent(k)}" class="${k===cur?'on':''}">${esc(l)}${n?`<span class="cnt ${hot?'hot':''}">${n}</span>`:''}</a>`).join('')}</div>`;
   h+=`<div class="bar" style="margin-top:-8px"><span class="hint">Analytics ${ago(c.scannedAt)} · Discord messages ${c.discordScannedAt?ago(c.discordScannedAt):'not scanned yet'}</span><span class="sp"></span><button class="sm ghost" data-rescan="parts:dc.${id}">↻ Messages</button><button class="sm ghost" data-rescan="parts:lp.${id}">↻ Analytics</button></div>${id==='yri'&&!c.scannedAt?'<p class="hint" style="margin-top:-4px">No LaunchPoint analytics for YRI yet, so posting checks are empty. Replies come from Team Ty in the UGC University Discord.</p>':''}`;
   if(cur==='reply')return h+vReply(c);
-  if(cur==='new')return h+vNew(c);
+  if(cur==='new')return h+warmupLog(c)+vNew(c);
   if(cur==='inbox')return h+vInbox(c);
   if(cur==='tagged'){const t=tagsOf(c).sort((a,b)=>b.waitingMin-a.waitingMin);return h+`<p class="lede">${plural(t.length,'message')} where someone tagged you in a ${esc(c.name)} creator channel and you haven't replied or reacted yet. These don't count against the coach.</p>`+(t.length?`<div class="list">${t.map(u=>replyItem(c,u)).join('')}</div>`:'<div class="empty">Nobody is waiting on you here.</div>')}
   if(cur==='summary')return h+vSummary(c,audits);
@@ -1036,6 +1036,13 @@ let WLT={};
 function newJoiners(c){
   const now=Date.now(), src=c.creators.length?c.creators:Object.entries((c.discord||{}).channels||{}).filter(([id,v])=>!v.general&&snow(id)&&now-snow(id)<=7*DAY).map(([id,v])=>({id,name:pretty(v.name),channel:'#'+v.name,channelId:id,coach:v.coach,pseudo:true}));
   return src.map(x=>{const ch=chInfo(c,x), j=joinedAt(x);return {x,ch,j,needs:!!x.channelId&&!(ch&&(ch.firstStaffAt||ch.lastStaffMsgAt))}}).filter(r=>r.j&&now-r.j<=7*DAY).sort((a,b)=>b.j-a.j);
+}
+function warmupLog(c){
+  if(c.id!=='capcut')return '';
+  const A=S.approvals, on=!(S.settings&&S.settings.autoApproveWarmups===false), items=((A&&A.items)||[]).filter(i=>Date.now()-new Date(i.at)<7*DAY);
+  return `<div class="card" style="margin-bottom:14px"><h3>Warm-up approvals <span class="tag ${on?'grn':''}">${on?'Auto-approve on':'Off'}</span><span class="sp"></span><span class="hint" style="font-weight:400">${A&&A.checkedAt?'checked '+ago(A.checkedAt):'not checked yet'}</span></h3>
+    <div class="hint">${on?'Every CapCut sync (every 15 minutes) approves all warm-up videos waiting in LaunchPoint → Tasks → Onboarding. Other onboarding proofs are left for you.':'Turned off in Settings.'}${A&&A.error?` <span class="red">Last check failed: ${esc(A.error)}</span>`:''}</div>
+    ${items.length?`<div class="tw" style="box-shadow:none;margin-top:10px"><table><thead><tr><th>Creator</th><th>Account</th><th>Sent</th><th>Approved</th><th></th></tr></thead><tbody>${items.slice(0,30).map(i=>`<tr><td><b>${esc(i.creator)}</b></td><td class="mute">${esc(i.platform||'')} ${i.username?'@'+esc(i.username):''}</td><td class="mute">${i.submittedAt?ago(i.submittedAt):''}</td><td class="mute">${ago(i.at)}</td><td>${i.ok?'<span class="tag grn">Approved ✓</span>':`<span class="tag red" title="${esc(i.error||'')}">Failed: ${esc((i.error||'').slice(0,60))}</span>`}</td></tr>`).join('')}</tbody></table></div>`:`<div class="hint" style="margin-top:6px">Nothing approved in the last 7 days.</div>`}</div>`;
 }
 function vNew(c){
   const rows=newJoiners(c), shown=rows.filter(r=>byWho(c,r.x.coach)), need=shown.filter(r=>r.needs), ok=shown.filter(r=>!r.needs);
@@ -1311,6 +1318,7 @@ function vSettings(){
     <td><select data-setrole="${i}">${['CM','Coach','GigaCM'].map(r=>`<option ${o.role===r?'selected':''}>${r}</option>`).join('')}</select></td>
     <td><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-setactive="${i}" ${o.active?'checked':''}> ${o.active?'Active':'Not active'}</label></td></tr>`).join('')}</tbody></table></div>
   <div class="bar"><button class="pri" data-savesettings="1">Save</button><button class="ghost" data-resetsettings="1">Undo changes</button>${live?'':'<span class="hint">Preview: not saved</span>'}</div>
+  <h2>CapCut warm-ups</h2><div class="card"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="ap_on" ${S.settings&&S.settings.autoApproveWarmups===false?'':'checked'}> Auto-approve every CapCut warm-up video waiting in LaunchPoint's Onboarding tasks, every sync (15 minutes)</label><div class="hint" style="margin-top:6px">Only warm-up videos. Other onboarding proofs (like audience screenshots) are left for you. The log is on CapCut → New creators.</div><div class="bar"><button class="pri sm" data-apsave="1">Save</button></div></div>
   <h2>Check-in texts</h2><div class="card">${pingCard()}</div>
   <h2>Estimated pay</h2><div class="card"><div class="bar"><label>CM $ per ACU <input id="rate_cm" type="number" class="num" value="${RATES().cm}" style="width:90px"></label><label>Coach $ per ACU <input id="rate_coach" type="number" class="num" value="${RATES().coach}" style="width:90px"></label></div>
     <div class="hint" style="margin:6px 0 10px">LaunchPoint's API lists each creator's coach but has no CM role, so name the CMs on each campaign here (comma separated). Everyone else with creators counts as a coach. You count as CM on campaigns where your role is CM.</div>
@@ -1684,7 +1692,7 @@ async function sendTo(ids,text){
 }
 async function rescan(scope){if(await act([{type:'rescan',scope}]))toast(fireMsg());$('#menu').classList.remove('on');render()}
 document.addEventListener('click',async e=>{
-  const t=e.target.closest('[data-rescan],[data-recheck],[data-copyreply],[data-welcome],[data-copyta],[data-bulk],[data-cancel],[data-fc],[data-ff],[data-who],[data-tf],[data-markread],[data-unread],[data-showread],[data-sendreply],[data-sendcoach],[data-cof],[data-sendwelcome],[data-rank],[data-clearq],[data-rcamp],[data-runaudit],[data-openmenu],[data-fullaudit],[data-jobinfo],[data-jobclose],[data-jobstop],[data-det],[data-detclose],[data-dismiss],[data-brief],[data-chat],[data-savesettings],[data-resetsettings],[data-mmsend],[data-mmreset],[data-offboard],[data-calday],[data-ccheck],[data-ccsave],[data-payopen],[data-saverates],[data-pgsave],[data-pgtest],[data-pgprev],[data-incopen],[data-fmc],[data-fmf],[data-fmopen],[data-fmrefresh],[data-savetpl],[data-weeklysend],#mm_send,#scanbtn,#runparts')||e.target, d=t.dataset||{};
+  const t=e.target.closest('[data-rescan],[data-recheck],[data-copyreply],[data-welcome],[data-copyta],[data-bulk],[data-cancel],[data-fc],[data-ff],[data-who],[data-tf],[data-markread],[data-unread],[data-showread],[data-sendreply],[data-sendcoach],[data-cof],[data-sendwelcome],[data-rank],[data-clearq],[data-rcamp],[data-runaudit],[data-openmenu],[data-fullaudit],[data-jobinfo],[data-jobclose],[data-jobstop],[data-det],[data-detclose],[data-dismiss],[data-brief],[data-chat],[data-savesettings],[data-resetsettings],[data-mmsend],[data-mmreset],[data-offboard],[data-calday],[data-ccheck],[data-ccsave],[data-payopen],[data-saverates],[data-apsave],[data-pgsave],[data-pgtest],[data-pgprev],[data-incopen],[data-fmc],[data-fmf],[data-fmopen],[data-fmrefresh],[data-savetpl],[data-weeklysend],#mm_send,#scanbtn,#runparts')||e.target, d=t.dataset||{};
   if(d.dismiss){e.preventDefault();const ids=d.dismiss.split(',');(S.queue||[]).forEach(a=>{if(ids.includes(a.id))a.dismissed=true});render();
     if(live)try{const r=await fetch('api/actions/dismiss',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids})});if(!r.ok)throw 0;await load()}catch(err){toast('Could not clear it')}return}
   if(d.chat){if(d.chat==='open')CHATOPEN=true;else if(d.chat==='close')CHATOPEN=false;else if(d.chat==='clear')CHAT=[];renderChat();return}
@@ -1702,6 +1710,7 @@ document.addEventListener('click',async e=>{
   if(d.incopen){INCOPEN[d.incopen]=!INCOPEN[d.incopen];render();return}
   if(d.pgsave){const times=[...document.querySelectorAll('.pg_t')].map(i=>i.value).filter(Boolean);saveSettings({pings:{enabled:$('#pg_on').checked,allClear:$('#pg_clear').checked,times}},'Check-in texts saved');return}
   if(d.pgtest||d.pgprev){if(!live)return toast('Preview: works on the live portal');try{const r=await fetch(d.pgtest?'api/pings/test':'api/pings/preview',{method:d.pgtest?'POST':'GET'}),j=await r.json();const el=$('#pg_prev');if(el){el.style.display='block';el.textContent=j.preview||'(nothing to send: all clear and “All clear” texts are off)'}toast(d.pgtest?'Test queued · the Mac Mini texts you within 30 seconds':'Preview below');if(d.pgtest)setTimeout(load,40000)}catch(err){toast('Failed: '+err.message)}return}
+  if(d.apsave){saveSettings({autoApproveWarmups:$('#ap_on').checked},$('#ap_on').checked?'Warm-up auto-approve on':'Warm-up auto-approve off');return}
   if(d.payopen){PAYOPEN[d.payopen]=!PAYOPEN[d.payopen];render();return}
   if(d.saverates){const cms={};document.querySelectorAll('[data-cms]').forEach(i=>cms[i.dataset.cms]=i.value);saveSettings({rates:{cm:+$('#rate_cm').value,coach:+$('#rate_coach').value},cms},'Pay settings saved');return}
   if(d.weeklysend){weeklySend();return}

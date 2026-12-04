@@ -428,7 +428,7 @@ const DEFAULT_CAMPAIGNS = [
   { id: 'astrocade', name: 'Astrocade', role: 'GigaCM', active: false }];
 const getSettings = () => { const s = readJson(SETTINGS, {}); const by = new Map((s.campaigns || []).map(c => [c.id, c]));
   return { ...s, campaigns: [...DEFAULT_CAMPAIGNS.map(d => ({ ...d, ...(by.get(d.id) || {}) })), ...(s.campaigns || []).filter(c => !DEFAULT_CAMPAIGNS.some(d => d.id === c.id))] }; };
-app.get('/api/state', (req, res) => res.json({ ...getState(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
+app.get('/api/state', (req, res) => res.json({ ...getState(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
 app.post('/api/settings', (req, res) => {
   const b = req.body || {}, cur = readJson(SETTINGS, {}), list = getSettings().campaigns;
   if (Array.isArray(b.campaigns)) cur.campaigns = list.map(c => { const u = b.campaigns.find(x => x && x.id === c.id) || {};
@@ -437,6 +437,7 @@ app.post('/api/settings', (req, res) => {
   if (b.rates && typeof b.rates === 'object') cur.rates = { cm: Math.max(0, Math.min(10000, +b.rates.cm || 0)), coach: Math.max(0, Math.min(10000, +b.rates.coach || 0)) };
   if (b.cms && typeof b.cms === 'object') { cur.cms = cur.cms || {};
     for (const [k, v] of Object.entries(b.cms).slice(0, 20)) if (/^[a-z0-9-]{1,30}$/.test(k)) cur.cms[k] = (Array.isArray(v) ? v : String(v || '').split(',')).map(x => String(x).trim().slice(0, 80)).filter(Boolean).slice(0, 10); }
+  if (typeof b.autoApproveWarmups === 'boolean') cur.autoApproveWarmups = b.autoApproveWarmups;
   if (b.pings && typeof b.pings === 'object') { const t = (Array.isArray(b.pings.times) ? b.pings.times : []).map(String).filter(x => /^([01]\d|2[0-3]):[0-5]\d$/.test(x)).slice(0, 6);
     cur.pings = { enabled: b.pings.enabled !== false, times: t.length ? t : PING_DEFAULT.times, allClear: b.pings.allClear !== false }; }
   // message templates Ty edits on the Calendar page ({campaign} becomes the campaign name)
@@ -528,7 +529,24 @@ app.delete('/api/actions/:id', (req, res) => {
 });
 app.use(express.static(path.join(__dirname, 'public')));
 // LaunchPoint API: pull every 15 minutes (and shortly after start) when a key is set.
-function syncLp() { if (!lpApi.enabled()) { mergeState({ scanStatus: { lpSource: 'api', lp: 'LAUNCHPOINT_API_KEY is not set on the server', lpError: new Date().toISOString() } }); return Promise.resolve({ ok: false }); } return lpApi.sync({ readState: () => readJson(STATE, null), mergeState }).catch(e => console.error('lp api', e)); }
+function syncLp() { if (!lpApi.enabled()) { mergeState({ scanStatus: { lpSource: 'api', lp: 'LAUNCHPOINT_API_KEY is not set on the server', lpError: new Date().toISOString() } }); return Promise.resolve({ ok: false }); }
+  return lpApi.sync({ readState: () => readJson(STATE, null), mergeState }).catch(e => console.error('lp api', e)).then(r => autoApproveWarmups().then(() => r)); }
+// Every CapCut sync: approve all warm-up proofs waiting in LaunchPoint's Onboarding tasks (Ty's standing instruction). Logged for the portal.
+const APPROVALS = path.join(DATA_DIR, 'approvals.json');
+let apBusy = false;
+async function autoApproveWarmups() {
+  const set = readJson(SETTINGS, {}) || {}; if (set.autoApproveWarmups === false || apBusy) return;
+  const st = readJson(STATE, null), c = st && (st.campaigns || []).find(x => x.id === 'capcut'); if (!c || !c.lpId) return;
+  apBusy = true;
+  try {
+    const res = await lpApi.approveWarmups(c.lpId), log = readJson(APPROVALS, { items: [] }), byId = Object.fromEntries((c.creators || []).map(x => [x.id, x.name]));
+    log.checkedAt = new Date().toISOString(); log.error = null;
+    if (res.length) { log.items = res.map(r => ({ ...r, creator: byId[r.creatorId] || r.username || 'Unknown', at: log.checkedAt })).concat(log.items || []).slice(0, 200);
+      console.log(`warm-ups: approved ${res.filter(r => r.ok).length} of ${res.length} on CapCut`); }
+    writeJson(APPROVALS, log);
+  } catch (e) { const log = readJson(APPROVALS, { items: [] }); log.checkedAt = new Date().toISOString(); log.error = String(e.message || e).slice(0, 200); writeJson(APPROVALS, log); }
+  finally { apBusy = false; }
+}
 setTimeout(syncLp, 5000); setInterval(syncLp, 15 * 60000); console.log(lpApi.enabled() ? 'LaunchPoint API sync on' : 'LaunchPoint API key missing: set LAUNCHPOINT_API_KEY');
 // Ask the portal: Claude answers from the data the portal holds (campaigns, coaches, audits, brief, requests).
 let Anthropic = null; try { Anthropic = require('@anthropic-ai/sdk'); Anthropic = Anthropic.default || Anthropic; } catch {}

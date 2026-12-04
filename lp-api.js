@@ -141,6 +141,21 @@ async function sync({ readState, mergeState, log = console.log } = {}) {
   })().finally(() => { running = null; });
   return running;
 }
+// Approve every warm-up proof waiting for review in one program (Ty's standing instruction for CapCut). Only warm_up
+// proofs: custom account requirement proofs are left for a person. Approving the same proof twice is safe.
+async function approveWarmups(programId) {
+  const pending = await all('/onboarding/proofs', { programId, status: 'pending_review', type: 'warm_up' }, 100), out = [];
+  for (const p of pending) {
+    const u = new URL(BASE + `/onboarding/proofs/${encodeURIComponent(p.id)}/approve`); u.searchParams.set('scope', SCOPE());
+    let ok = false, error = null;
+    try { const r = await fetch(u, { method: 'POST', headers: { 'x-api-key': KEY(), accept: 'application/json' } }); const j = await r.json().catch(() => ({}));
+      ok = r.ok; if (!r.ok) error = r.status === 409 ? 'already reviewed by someone else' : r.status === 403 ? 'the API key is read-only for this campaign' : `LaunchPoint ${r.status}${j.error ? ': ' + j.error : ''}`; }
+    catch (e) { error = String(e.message || e).slice(0, 160); }
+    out.push({ proofId: p.id, creatorId: p.creatorId, platform: (p.account || {}).platform || null, username: (p.account || {}).username || null, submittedAt: p.submittedAt ? new Date(p.submittedAt).toISOString() : null, ok, error });
+    await sleep(250);
+  }
+  return out;
+}
 // Relay formats for each campaign (GET /programs/{id}/relay-formats): status, setup issues, delivery counts and each clip's brief.
 async function relayFormats(programs) {
   const out = { fetchedAt: new Date().toISOString(), campaigns: {} };
@@ -163,4 +178,4 @@ async function relayFormats(programs) {
   }
   return out;
 }
-module.exports = { sync, previewRemoval, removeCreator, relayFormats, enabled: () => !!KEY() };
+module.exports = { sync, previewRemoval, removeCreator, relayFormats, approveWarmups, enabled: () => !!KEY() };
