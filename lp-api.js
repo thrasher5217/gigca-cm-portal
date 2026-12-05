@@ -66,6 +66,21 @@ async function findProgram(re) {
 }
 
 // Build one campaign in the portal's shape from LaunchPoint's creators and posts.
+// Views by format: LaunchPoint titles each video with the format it was made for. One video = one cross-post group
+// (its views summed over every platform). Top formats per window, the rest grouped as "Other formats".
+function formatStats(posts, today, ids) {
+  const groups = new Map();
+  for (const p of posts) { if (ids && !ids.has(p.creatorId)) continue; const g = p.crossPostGroupId || p.id, cur = groups.get(g) || { t: null, v: 0, d: chiDate(p.uploadedAt), c: p.creatorId };
+    cur.t = cur.t || String(p.title || '').trim() || null; cur.v += p.views || 0; if (p.uploadedAt && chiDate(p.uploadedAt) < cur.d) cur.d = chiDate(p.uploadedAt); groups.set(g, cur); }
+  const vids = [...groups.values()], win = from => vids.filter(v => !from || v.d >= from);
+  const agg = list => { const m = new Map(), tot = list.reduce((a, v) => a + v.v, 0);
+    for (const v of list) { const k = v.t || '(no format)', e = m.get(k) || { name: k, views: 0, videos: 0, cr: new Set() }; e.views += v.v; e.videos++; e.cr.add(v.c); m.set(k, e); }
+    const rows = [...m.values()].sort((a, b) => b.views - a.views), top = rows.slice(0, 15), rest = rows.slice(15);
+    const out = top.map(e => ({ name: e.name, views: e.views, videos: e.videos, creators: e.cr.size, share: tot ? +(e.views / tot * 100).toFixed(1) : 0 }));
+    if (rest.length) { const v = rest.reduce((a, e) => a + e.views, 0); out.push({ name: `Other formats (${rest.length})`, views: v, videos: rest.reduce((a, e) => a + e.videos, 0), creators: null, share: tot ? +(v / tot * 100).toFixed(1) : 0, other: true }); }
+    return { totalViews: tot, videos: list.length, formats: out }; };
+  return { d7: agg(win(addDay(today, -6))), d30: agg(win(addDay(today, -29))), all: agg(win(null)) };
+}
 function build(camp, programId, creators, posts, prev) {
   const now = Date.now(), today = chiDate(now), yday = addDay(today, -1);
   const days7 = Array.from({ length: 7 }, (_, i) => addDay(today, i - 6)), days30 = Array.from({ length: 30 }, (_, i) => addDay(today, i - 29));
@@ -105,6 +120,7 @@ function build(camp, programId, creators, posts, prev) {
   const inR = (from, to) => P.filter(p => { const d = chiDate(p.uploadedAt); return d >= from && d <= to; });
   const w7 = pw(inR(days7[0], today)), lw = pw(inR(lwStart, lwEnd)), prw = pw(inR(pwStart, pwEnd)), at = pw(P);
   return {
+    formatViews: formatStats(posts, today, new Set(out.map(x => x.id))),
     id: camp.cid, lpId: programId, name: camp.name, role: camp.role, targetCpm: (prev && prev.targetCpm) || 4, expectedPerDay: (prev && prev.expectedPerDay) || 3,
     cpm: cpm(w7.c, w7.v), views7d: w7.v, cpmAllTime: cpm(at.c, at.v), viewsAllTime: at.v,
     days7, days30, postsByDay: days7.map(d => ({ date: d, posts: out.reduce((a, x) => a + x.daily[days7.indexOf(d)], 0) })),

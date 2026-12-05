@@ -111,6 +111,11 @@
   // Video review: a request always needs a reply; an approval (or rejection) of a video is a reply to everything before it.
   const REVIEW = /\b(review|approv(e|al))\b[^\n]{0,40}\b(video|vid|post|draft|submission|content|clip|this)\b|\b(video|vid|post|draft|submission|content|clip)s?\b[^\n]{0,40}\b(review|approv(e|al)|submitted)\b|\b(submitted|uploaded|sent)\b[^\n]{0,30}\b(video|vid|post|draft|clip|submission)s?\b|\bready for (a )?review\b|\bneeds? (a )?review\b|\b(can|could|pls|please) (you |u )?(review|approve|check|look at)\b|\bthoughts on (this|my)\b/i;
   const DECIDED = /\b(approved|rejected|declined|changes requested|request(ed)? changes|good to post|ok to post|okay to post|go ahead and post|lgtm)\b|✅/i;
+  // A coach's decision on a creator's video (for the approval rate): approved vs sent back.
+  const APPROVE = /\b(approved|approve(d)? it|good to post|ok(ay)? to post|go ahead and post|you'?re good to post|post it|lgtm|looks good,? (go ahead|post))\b|✅/i;
+  const SENDBACK = /\b(rejected|not approved|redo|re-?do it|re-?film|re-?record|re-?shoot|needs? (some )?(changes|edits|fixing)|change (this|the|that)|fix (this|the|that)|don'?t post|do not post|try again|send (me )?(a )?(new|another) (one|version|draft))\b|❌/i;
+  // A creator saying they're rewarming an account
+  const REWARM = /\bre-?warm(ing|ed|ed up|ing up)?\b|\bwarm(ing)? (it|my|the|this) (account|acc|page|feed) (back )?up again\b|\bback to warming\b|\bwarming (it|my|the) (account|acc|page) back up\b/i;
   const noReply = x => { x = String(x || '').trim(); if (REVIEW.test(x)) return false; return !x || (x.length <= 60 && x !== '[attachment]' && ACK.test(x) && !QUESTION.test(x) && !PROBLEM.test(x)); };
   // When the reply clock starts for a run of creator messages: at the first message that needs a reply (null = none does).
   // Ty reacting to a message counts as acknowledging it and everything before it in the run; only later messages can start it.
@@ -150,7 +155,7 @@
   function analyze(chans, staffRe, opt) {
     opt = opt || {};
     const seenIn = {}; chans.forEach(c => new Set(c.msgs.filter(m => !isBot(m)).map(m => clean(m.a))).forEach(a => seenIn[a] = (seenIn[a] || 0) + 1));
-    const staff = new Set(Object.keys(seenIn).filter(a => seenIn[a] >= 3)), now = Date.now(), wk = now - 7 * 864e5, mo = now - 31 * 864e5, un = [], tagged = [], channels = {}, rt = {}, wins = {}, winsBy = {}, posts = {}, resp = {}, acks = {};
+    const staff = new Set(Object.keys(seenIn).filter(a => seenIn[a] >= 3)), now = Date.now(), wk = now - 7 * 864e5, mo = now - 31 * 864e5, un = [], tagged = [], channels = {}, rt = {}, wins = {}, winsBy = {}, posts = {}, resp = {}, acks = {}, reviews = {};
     for (const c of chans) {
       const key = c.cat.replace(/['’]s Creators.*$/i, '').trim(), coach = opt.coach || COACH[key] || key, general = /announcement|general/i.test(c.name);
       // Bots are skipped, except video review posts: a review request waits on the coach like a creator message,
@@ -178,10 +183,16 @@
         if (s0 != null && nx && s0 > wk) (rt[coach] = rt[coach] || []).push((nx.t - s0) / 6e4); if (r.st) { if (nx) { asked++; answered++; } else if (now - r.end > 864e5) asked++; } });
       const L = runs[runs.length - 1], lastC = [...runs].reverse().find(r => !r.st), lastS = [...runs].reverse().find(r => r.st), firstS = hs.find(m => m.st);
       const warm = [...hs].reverse().find(m => !m.st && WARM.test(m.x)), iso = t => t ? new Date(t).toISOString() : null;
+      const rewarm = [...hs].reverse().find(m => !m.st && !m.bot && REWARM.test(m.x) && now - m.t < 7 * 864e5);
+      // Video decisions: a staff message (or a bot approve/reject post) within 48h after the creator asked for a review or sent a video.
+      { let ask = 0; for (const m of hs) { if (m.t < mo) continue;
+          if (!m.st && !m.bot && (REVIEW.test(m.x) || m.x === '[attachment]' || /https?:\/\/\S*(tiktok|instagram|youtu|drive\.google|dropbox|frame\.io)/i.test(m.x))) { ask = m.t; continue; }
+          if ((m.st || m.ap) && ask && m.t - ask < 48 * 36e5) { const rj = SENDBACK.test(m.x), ok = !rj && (APPROVE.test(m.x) || (m.bot && m.ap));
+            if (ok || rj) { const r = reviews[coach] = reviews[coach] || { a: [], r: [] }; (ok ? r.a : r.r).push([Math.round(m.t / 6e4), c.id]); ask = 0; } } } }
       channels[c.id] = { name: c.name, cat: c.cat, coach, msgs: hs.length, responseRate: asked ? Math.round(answered / asked * 100) : null,
         lastCreatorMsgAt: iso(lastC && lastC.end), lastStaffMsgAt: iso(lastS && lastS.end), lastStaffText: lastS ? lastS.x.slice(-300) : null, lastStaffBy: lastS ? lastS.a : null, firstStaffAt: iso(firstS && firstS.t), startLoaded: c.startLoaded ?? null,
         firstMsgAt: iso(c.msgs.reduce((m, x) => { const t = +new Date(x.t); return t && (!m || t < m) ? t : m; }, 0) || null), // usually the LaunchPoint welcome (bots included) oldestMsgAt: iso(hs[0] && hs[0].t),
-        warmAt: iso(warm && warm.t), warmText: warm ? warm.x.slice(0, 160) : null,
+        warmAt: iso(warm && warm.t), warmText: warm ? warm.x.slice(0, 160) : null, rewarmAt: iso(rewarm && rewarm.t), rewarmText: rewarm ? rewarm.x.slice(0, 200) : null,
         // the creator's Discord name here: whoever (not staff, not a bot) wrote most in their channel
         creatorName: (() => { const n = {}; hs.forEach(m => { if (!m.st && !m.bot) n[m.a] = (n[m.a] || 0) + 1; }); return Object.keys(n).sort((x, y) => n[y] - n[x])[0] || null; })() };
       const ls = L && !L.st ? clockStart(L) : null;
@@ -193,6 +204,7 @@
     // resp = every creator message -> next staff reply in the last 31 days, as [minute timestamp, minutes to reply], for any timeframe
     Object.keys(resp).forEach(k => (coachStats[k] = coachStats[k] || { medianResponseMin: null, replies7d: 0, over15h7d: 0 }).resp = resp[k].sort((a, b) => a[0] - b[0]).slice(-3000));
     Object.keys(acks).forEach(k => (coachStats[k] = coachStats[k] || { medianResponseMin: null, replies7d: 0, over15h7d: 0 }).acks = acks[k].slice(-3000));
+    Object.keys(reviews).forEach(k => (coachStats[k] = coachStats[k] || { medianResponseMin: null, replies7d: 0, over15h7d: 0 }).reviews = { a: reviews[k].a.slice(-2000), r: reviews[k].r.slice(-2000) });
     // The coach's own Discord name(s): matched by name or alias; if none match, the staff member posting most in that category.
     const checkinBy = {};
     Object.keys(winsBy).forEach(k => { const authors = Object.keys(posts[k] || {}); let who = authors.filter(a => isCoach(k, a));

@@ -415,7 +415,7 @@ const WIN=[['a','start',12],['b','mid',17],['c','end',26]]; // ET check-in windo
 
 /* ---------- state ---------- */
 let S={campaigns:[],slack:[],audits:[],queue:[]}, live=false, offline=false, localQueue=[], sentIds=new Set(), copied=new Set();
-let T={cutCpmMult:1.5,minResp:50,minVolPct:50,lowViews:200};
+let T={cutCpmMult:1.5,minResp:50,minVolPct:50,lowViews:200,cutCons:40,cutViewsPct:50,cutMinDays:10};
 let F={camp:'all',flag:'all'};
 const WHO={capcut:'Ty McGuire',yri:'Ty McGuire'}; // coach filter per campaign page
 let SORT='wait', SHOWREAD=false;
@@ -532,13 +532,11 @@ function flags(c,x){
   if(redA.length)f.push({k:'health',t:'Account health red: '+redA.map(a=>a.platform).join(', '),c:'amb'});
   const low=(x.accounts||[]).filter(a=>a.avgViews!=null&&a.avgViews<T.lowViews);
   if(low.length)f.push({k:'lowviews',t:'Low views: '+low.map(a=>a.platform+' '+a.avgViews).join(', '),c:'amb'});
-  const cut=[];
-  if(s.k==='notstarted')cut.push('no first post in '+x.daysOnCampaign+' days');
-  if(x.cpm!=null&&x.posts7d>=5&&x.cpm>c.targetCpm*T.cutCpmMult)cut.push('CPM '+money(x.cpm));
-  if(x.responseRate!=null&&x.responseRate<T.minResp)cut.push('replies '+x.responseRate+'%');
-  const exp=x.expectedPerDay*Math.min(7,x.daysOnCampaign||7);
-  if(active&&x.posts7d<exp*T.minVolPct/100)cut.push('volume '+x.posts7d+'/'+exp);
-  if(cut.length)f.push({k:'cut',t:'Cut? '+cut.join(', '),c:'red'});
+  const rw=rewarmOf(c,x); if(rw)f.push({k:'rewarm',t:'Rewarming account · said '+ago(rw.at),c:'blu'});
+  const cr=cutRec(c,x);
+  if(cr&&cr.level==='cut')f.push({k:'cut',t:'Cut: '+cr.why,c:'red'});
+  else if(s.k==='notstarted')f.push({k:'cut',t:'Cut: no first post in '+(x.daysOnCampaign||'?')+' days',c:'red'});
+  else if(cr&&cr.level==='watch')f.push({k:'cutwatch',t:'Watch: '+cr.why,c:'amb'});
   if(x.cpm!=null&&x.cpm<c.targetCpm&&x.postsYesterday>=x.expectedPerDay)f.push({k:'scale',t:'Offer 5/day',c:'grn'});
   return f;
 }
@@ -722,6 +720,7 @@ async function load(){
       .sort((a,b)=>c.creators.filter(x=>x.coach===b).length-c.creators.filter(x=>x.coach===a).length);
     c.allUn=c.unanswered;
   });
+  for(const k in MEDV)delete MEDV[k];
   applyRead();adjustResp();noteSendChanges();
   render();
 }
@@ -982,7 +981,7 @@ function vCampaign(id,sub){
   const tabs=[...(cap?[['reply','Needs reply',pendingUn(c).length+tagsOf(c).length+noResp(c).length,true],...(c.creators.length||newJoiners(c).length?[['new','New creators',newJoiners(c).filter(r=>r.needs&&(!WHO[id]||r.x.coach===WHO[id])).length,false]]:[])]:[...(tagsOf(c).length?[['tagged','Tagged you',tagsOf(c).length,true]]:[]),['inbox','Waiting on reply',c.unanswered.length,c.unanswered.some(u=>u.waitingMin>=900)]]),
     ['summary','Coach audit',audits.filter(a=>a.bad).length,audits.some(a=>a.bad)],['caudit','Campaign audit',null],
     ...audits.map(a=>['coach:'+a.name,first(a.name),a.bad,a.bad>0]),
-    ['apps','Applications',(appsOf(id)||{}).pending||null,false],['posts',"Didn't post",null],['warm','Warming up',c.creators.filter(x=>cstat(c,x).k==='warming').length,false],
+    ['apps','Applications',(appsOf(id)||{}).pending||null,false],['fmtviews','Views by format',null],['cuts','Cut recommendations',c.creators.filter(x=>{const r=cutRec(c,x);return r&&r.level==='cut'}).length||null,true],['posts',"Didn't post",null],['warm','Warming up',c.creators.filter(x=>cstat(c,x).k==='warming').length,false],
     ...(id==='capcut'?[['scale','Offer 5/day',null],['mass','Mass message',null],['offboard','Ready to offboard',offList(c).length,offList(c).length>0]]:[]),...(cap?[['queue','Queue',null]]:[])];
   const cur=sub&&tabs.some(t=>t[0]===sub)?sub:(cap?'reply':tagsOf(c).length?'tagged':'summary');
   let h=`<div class="tabs">${tabs.map(([k,l,n,hot])=>`<a href="#${id}/${encodeURIComponent(k)}" class="${k===cur?'on':''}">${esc(l)}${n?`<span class="cnt ${hot?'hot':''}">${n}</span>`:''}</a>`).join('')}</div>`;
@@ -995,6 +994,8 @@ function vCampaign(id,sub){
   if(cur==='caudit')return h+vCampAudit(c);
   if(cur.startsWith('coach:'))return h+vCoach(c,audits.find(a=>a.name===cur.slice(6)));
   if(cur==='apps')return h+vApps(c);
+  if(cur==='fmtviews')return h+vFormatsViews(c);
+  if(cur==='cuts')return h+vCutRecs(c);
   if(cur==='posts')return h+vPosts(c);
   if(cur==='warm')return h+vWarm(c);
   if(cur==='scale')return h+vScale(c);
@@ -1167,6 +1168,7 @@ function vSummary(c,audits){
   const flagged=audits.filter(a=>a.bad||a.warn);
   h+=`<h2>Message these coaches <span class="sub">${flagged.length} · ${esc(tfLow(TF))}</span></h2>`;
   h+=flagged.length?`<div class="cards">${flagged.map(a=>`<div class="card"><h3>${esc(a.name)}<span class="sp"></span>${a.bad?`<span class="tag red">${a.bad} to fix</span>`:''}${a.warn?`<span class="tag amb">${a.warn} to watch</span>`:''}</h3><textarea id="cm_${esc(c.id+a.name)}" style="min-height:130px">${esc(coachMsg(a))}</textarea><div class="actions"><button class="sm pri" data-copyta="cm_${esc(c.id+a.name)}">Copy message</button><a class="lk" href="#${c.id}/coach:${encodeURIComponent(a.name)}">See details →</a></div></div>`).join('')}</div>`:'<div class="empty">Nothing to raise with any coach for this timeframe.</div>';
+  h+=`<h2>Video approval rate <span class="sub">${esc(tfLow(TF))} · from coaches' replies to creators' videos and review requests in Discord</span></h2><div class="tw"><table><thead><tr><th>Coach</th><th class="n">Approved</th><th class="n">Sent back</th><th class="n">Approval rate</th><th style="width:30%"></th></tr></thead><tbody>${audits.map(a=>{const p=approvalOf(c,a.name);return `<tr><td><b>${esc(a.name)}</b></td><td class="n">${p.a}</td><td class="n">${p.r}</td><td class="n">${p.rate!=null?`<b>${p.rate}%</b>`:'<span class="faint">—</span>'}</td><td>${p.n?`<div style="height:8px;background:var(--redbg);border-radius:4px;overflow:hidden"><i style="display:block;height:100%;width:${p.rate}%;background:var(--grn)"></i></div>`:'<span class="faint">no video decisions in this timeframe</span>'}</td></tr>`}).join('')}</tbody></table></div>`;
   h+=serverIssues(c);
   h+=`<h2>How each coach is doing <span class="sub">${esc(tfLow(TF))}</span></h2><div class="sumgrid">${audits.slice().sort((x,y)=>(scoreOf(y).score??-1)-(scoreOf(x).score??-1)).map(a=>coachSummary(c,a)).join('')}</div>`;
   return h;
@@ -1182,7 +1184,7 @@ function serverIssues(c){
 function vCoach(c,a){
   if(!a)return '<div class="empty">Coach not found.</div>';
   const per=Object.fromEntries(TFS.map(([k])=>[k,audit(c,a.name,k)])), keys=per.today.checks.map(k=>k.k), msg=coachMsg(a);
-  let h=`<div class="kpis">${kpi(a.cr.length,'Creators')}${kpi(a.counts.posting||0,'Posting','grn')}${kpi(a.counts.warming||0,'Warming up','blu')}${kpi(a.un.length,'Waiting on a reply now',a.un.length?'amb':'')}${kpi(a.cs.medianResponseMin!=null?wait(a.cs.medianResponseMin):'—','Median response, 7d',a.cs.medianResponseMin>300?'red':'')}${kpi(per['7d'].strikes.length+a.now.filter(k=>k.strike).length,'Strike risks this week',per['7d'].strikes.length?'amb':'')}</div>`;
+  let h=`<div class="kpis">${kpi(a.cr.length,'Creators')}${kpi(a.counts.posting||0,'Posting','grn')}${kpi(a.counts.warming||0,'Warming up','blu')}${kpi(a.un.length,'Waiting on a reply now',a.un.length?'amb':'')}${kpi(a.cs.medianResponseMin!=null?wait(a.cs.medianResponseMin):'—','Median response, 7d',a.cs.medianResponseMin>300?'red':'')}${kpi(per['7d'].strikes.length+a.now.filter(k=>k.strike).length,'Strike risks this week',per['7d'].strikes.length?'amb':'')}${(()=>{const p=approvalOf(c,a.name,TF);return kpi(p.rate!=null?p.rate+'%':'—',`Video approval rate, ${tfLow(TF)} (${p.a} approved · ${p.r} sent back)`,p.rate!=null&&p.rate<60?'amb':'')})()}</div>`;
   h+=`<h2>Performance by timeframe</h2><div class="tw"><table><thead><tr><th>Metric</th>${TFS.map(([k,l])=>`<th class="c">${esc(k==='custom'?tfLabel('custom'):l)}</th>`).join('')}</tr></thead><tbody>${keys.map(k=>`<tr><td style="white-space:normal;min-width:170px" ${tipAttr(k)}>${esc(MLABEL[k])}</td>${TFS.map(([t])=>{const x=per[t].checks.find(q=>q.k===k);return `<td class="c" ${tipAttr(k,x,tfLabel(t))} ${detAttr(c,a.name,t,k)}><span style="display:inline-flex;gap:8px;align-items:center">${ck(x.state)}<span class="${x.state==='bad'?'red':x.state==='warn'?'amb':'mute'}" style="min-width:58px;text-align:left;font-size:12.5px">${esc(x.v||'')}</span></span></td>`}).join('')}</tr>`).join('')}</tbody></table></div>`;
   h+=`<h2>Right now</h2><div class="card checklist">${a.now.map(k=>checkRow(k)).join('')}</div>`;
   h+=`<div class="bar" style="margin-top:28px"><h2 style="margin:0">Details</h2><span class="sp"></span>${tfSeg()}</div><div class="card checklist">${a.checks.map(k=>checkRow(k)).join('')}</div>`;
@@ -1576,6 +1578,46 @@ function vApps(c){
   h+=`<h2>Latest decisions</h2>`+(a.recent&&a.recent.length?`<div class="tw"><table><thead><tr><th>Creator</th><th>Decision</th><th>When</th><th>Applied</th></tr></thead><tbody>${a.recent.map(x=>`<tr><td><b>${esc(x.name)}</b></td><td><span class="tag ${x.status==='approved'?'grn':'red'}">${x.status==='approved'?'Accepted':'Rejected'}</span></td><td class="mute">${ago(x.decidedAt)}</td><td class="mute">${x.submittedAt?ago(x.submittedAt):''}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">No decisions recorded yet.</div>');
   return h+`<p class="hint" style="margin-top:10px">Brief-based campaigns approve creators per brief, so LaunchPoint doesn't list them here.</p>`;
 }
+
+/* ---------- cut recommendations: posting consistency + views ---------- */
+// Consistency = days with a post / days in the window (last 30, or since joining). Views = average views per video in the
+// last 30 days vs the campaign's typical creator (median of creators with 3+ videos). Cut = both low, or no posts at all.
+const cutWin=x=>Math.max(1,Math.min(30,x.daysOnCampaign||30));
+const consOf=x=>{const d=(x.d30||[]).slice(-cutWin(x));return d.length?d.filter(n=>n>0).length/d.length:null};
+const avgViewsOf=x=>{const m=x.rng&&x.rng.m;return m&&m.posts?m.v/m.posts:null};
+const MEDV={};
+const campMedViews=c=>{if(MEDV[c.id]!=null)return MEDV[c.id];const a=c.creators.filter(x=>x.rng&&x.rng.m&&x.rng.m.posts>=3).map(avgViewsOf).sort((p,q)=>p-q);return MEDV[c.id]=a.length?a[Math.floor(a.length/2)]:null};
+function cutRec(c,x){
+  const days=x.daysOnCampaign||99, cons=consOf(x), av=avgViewsOf(x), med=campMedViews(c), rw=rewarmOf(c,x);
+  if(days<T.cutMinDays||x.everPosted===false||cons==null)return null;
+  const lowC=cons<T.cutCons/100, lowV=av!=null&&med?av<med*T.cutViewsPct/100:false, none=cons===0;
+  const why=[`posted ${Math.round(cons*100)}% of days (last ${cutWin(x)})`,av!=null?`${fmtN(Math.round(av))} avg views${med?` vs ${fmtN(Math.round(med))} typical`:''}`:'no views data'];
+  const level=none||(lowC&&lowV)?'cut':lowC||lowV?'watch':null; if(!level)return null;
+  return {level:rw&&level==='cut'?'hold':level,cons,av,med,why:why.join(' · ')+(rw?' · rewarming an account, give it a few days':''),lowC,lowV,none};
+}
+/* ---------- rewarming: a creator said they're rewarming an account in the last 7 days ---------- */
+const rewarmOf=(c,x)=>{const ch=chInfo(c,x);return ch&&ch.rewarmAt&&Date.now()-new Date(ch.rewarmAt)<7*DAY?{at:ch.rewarmAt,text:ch.rewarmText||''}:null};
+/* ---------- coach video approval rate (from Discord decisions) ---------- */
+function approvalOf(c,name,tf=TF){const cs=((c.discord||{}).coachStats||{})[name]||{},r=cs.reviews||{a:[],r:[]},[t0,t1]=tfWin(tf),inW=l=>(l||[]).filter(e=>e[0]*6e4>=t0&&e[0]*6e4<t1).length,a=inW(r.a),b=inW(r.r);return {a,r:b,n:a+b,rate:a+b?Math.round(a/(a+b)*100):null}}
+const apprCell=p=>p.n?`<b class="${p.rate>=90?'':p.rate>=60?'':'amb'}">${p.rate}%</b> <span class="faint">${p.a} ✓ · ${p.r} ↩</span>`:'<span class="faint">no decisions</span>';
+/* ---------- views by format (LaunchPoint format title on each video) ---------- */
+let FVW='d30';
+function vFormatsViews(c){
+  const F=c.formatViews;
+  if(!F)return `<div class="empty">Shows after the next LaunchPoint API sync (every 15 minutes).</div>`;
+  const W=F[FVW]||F.d30, relay=new Set((((S.formats||{}).campaigns||{})[c.id]||{}).formats?.map(f=>String(f.name||'').toLowerCase().trim())||[]), mx=Math.max(1,...W.formats.map(f=>f.share));
+  return `<div class="bar" style="margin-top:-6px"><span class="hint">Each video's views (all platforms, cross-posts counted once) grouped by the format it's marked as in LaunchPoint.</span><span class="sp"></span><div class="seg">${[['d7','7 days'],['d30','30 days'],['all','All time']].map(([k,l])=>`<span class="${FVW===k?'on':''}" data-fvw="${k}">${l}</span>`).join('')}</div></div>
+  <div class="kpis">${kpi(fmtN(W.totalViews),'Views')}${kpi(W.videos,'Videos')}${kpi(W.formats.filter(f=>!f.other).length,'Formats used')}${kpi(W.formats[0]?Math.round(W.formats[0].share)+'%':'—','From the top format',W.formats[0]&&W.formats[0].share>=50?'amb':'')}</div>
+  ${W.formats.length?`<div class="tw" style="margin-top:14px"><table><thead><tr><th>Format</th><th style="width:34%">Share of views</th><th class="n">Views</th><th class="n">Videos</th><th class="n">Views / video</th><th class="n">Creators</th></tr></thead><tbody>${W.formats.map(f=>`<tr><td style="white-space:normal"><b>${esc(f.name)}</b>${relay.has(f.name.toLowerCase().trim())?' <span class="tag blu">Relay</span>':''}</td>
+    <td><div style="display:flex;align-items:center;gap:8px"><div style="flex:1;height:8px;background:var(--s3);border-radius:4px;overflow:hidden"><i style="display:block;height:100%;width:${f.share/mx*100}%;background:var(--acc)"></i></div><b style="min-width:44px;text-align:right">${f.share}%</b></div></td>
+    <td class="n">${fmtN(f.views)}</td><td class="n">${f.videos}</td><td class="n">${fmtN(Math.round(f.views/Math.max(1,f.videos)))}</td><td class="n">${f.creators??''}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">No videos in this window.</div>'}`;
+}
+function vCutRecs(c){
+  const rows=c.creators.map(x=>({x,r:cutRec(c,x)})).filter(o=>o.r).sort((a,b)=>({cut:0,hold:1,watch:2}[a.r.level]-{cut:0,hold:1,watch:2}[b.r.level])||(a.r.cons-b.r.cons));
+  const lvl={cut:['Recommend cut','red'],hold:['Hold: rewarming','blu'],watch:['Watch','amb']};
+  return `<p class="lede">Based on posting consistency (days with a post, last 30 days or since joining) and average views per video vs this campaign's typical creator (${campMedViews(c)!=null?fmtN(Math.round(campMedViews(c)))+' views':'not enough data'}). <b>Cut</b> = both are low, or no posts at all. <b>Watch</b> = one is low. Creators on the campaign under ${T.cutMinDays} days are left out. Thresholds are on Creators &amp; flags.</p>`+
+    (rows.length?`<div class="tw"><table><thead><tr><th>Creator</th><th>Coach</th><th>Recommendation</th><th class="n">Days posted</th><th class="n">Avg views</th><th class="n">Videos 30d</th><th>Why</th></tr></thead><tbody>${rows.map(({x,r})=>`<tr><td><b>${esc(x.name)}</b> <span class="faint">${esc(x.channel||'')}</span></td><td class="mute">${esc(x.coach||'')}</td><td><span class="tag ${lvl[r.level][1]}">${lvl[r.level][0]}</span></td><td class="n ${r.lowC?'red':''}">${Math.round(r.cons*100)}%</td><td class="n ${r.lowV?'red':''}">${r.av!=null?fmtN(Math.round(r.av)):'—'}</td><td class="n">${(x.rng&&x.rng.m&&x.rng.m.posts)||0}</td><td class="wrapc">${esc(r.why)}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">No cut recommendations right now.</div>');
+}
 /* ---------- CapCut: ready to offboard ---------- */
 // Posted before, then nothing yesterday or the day before (and nothing today). New creators still warming up never show here.
 const OFFMSG="Hey {first}, since there haven't been any posts from you in the last few days, we're going to offboard you from the CapCut campaign. Thanks for the time you put in, and best of luck!";
@@ -1603,7 +1645,7 @@ async function offboard(id){
 }
 /* ---------- other pages ---------- */
 function vCreators(){
-  const FL=[['all','All'],['missed','Missed yesterday'],['idle3','3+ days idle'],['today','No post today'],['warming','Warming up'],['noposts','No first post'],['health','Red health'],['nodiscord','Not in Discord'],['lowviews','Low views'],['cut','Cut candidates'],['scale','Offer 5/day']];
+  const FL=[['all','All'],['missed','Missed yesterday'],['idle3','3+ days idle'],['today','No post today'],['warming','Warming up'],['rewarm','Rewarming'],['noposts','No first post'],['health','Red health'],['nodiscord','Not in Discord'],['lowviews','Low views'],['cut','Recommend cut'],['cutwatch','Watch (cut)'],['scale','Offer 5/day']];
   let rows=all().filter(r=>F.camp==='all'||r.c.id===F.camp);
   const count=k=>k==='all'?rows.length:rows.filter(r=>has(r,k)).length;
   const shown=rows.filter(r=>F.flag==='all'||has(r,F.flag)).sort((a,b)=>b.f.length-a.f.length||(b.x.cpm||0)-(a.x.cpm||0));
@@ -1611,12 +1653,12 @@ function vCreators(){
   <div class="bar"><div class="seg">${FL.map(([k,l])=>`<span class="${F.flag===k?'on':''}" data-ff="${k}">${l}<i>${count(k)}</i></span>`).join('')}</div></div>
   <div class="tw"><table><thead><tr><th>Creator</th><th>Campaign</th><th>Coach</th><th class="n">CPM 7d</th><th class="n">All-time</th><th class="n">Today</th><th class="n">Yest.</th><th class="n">7d</th><th class="n">Replies</th><th>Accounts</th><th>Flags</th></tr></thead><tbody>
   ${shown.map(({c,x,f})=>`<tr><td><b>${esc(x.name)}</b> <span class="faint">${esc(x.handle)}</span></td><td class="mute">${esc(c.name)}</td><td class="mute">${esc(x.coach)}</td><td class="n ${x.cpm==null?'':x.cpm>c.targetCpm?'red':'grn'}">${money(x.cpm)}</td><td class="n ${x.cpmAllTime==null?'':x.cpmAllTime>c.targetCpm?'red':'grn'}">${money(x.cpmAllTime)}</td><td class="n">${x.postsToday}/${x.expectedPerDay}</td><td class="n">${x.postsYesterday}</td><td class="n">${x.posts7d}</td><td class="n">${x.responseRate==null?'—':x.responseRate+'%'}</td><td>${(x.accounts||[]).map(a=>`<span class="tag ${a.avgViews!=null?(a.avgViews<T.lowViews?'red':''):({red:'red',amber:'amb',green:'grn'}[a.health]||'')}" title="${esc(a.handle)}${a.health?' · health '+a.health:''}">${esc(a.platform.slice(0,2))}${a.avgViews!=null?' '+fmtN(a.avgViews):''}</span>`).join(' ')}</td><td class="wrapc">${f.map(g=>`<span class="tag ${g.c}">${esc(g.t)}</span>`).join(' ')}</td></tr>`).join('')||'<tr><td colspan="11" class="faint">Nobody matches.</td></tr>'}</tbody></table></div>
-  <h2>Cut rules</h2><div class="card"><div class="bar">
-  <label>CPM above <input class="num" data-t="cutCpmMult" type="number" step="0.1" value="${T.cutCpmMult}" style="width:70px"> × target</label>
-  <label>Replies below <input class="num" data-t="minResp" type="number" value="${T.minResp}" style="width:70px">%</label>
-  <label>Volume below <input class="num" data-t="minVolPct" type="number" value="${T.minVolPct}" style="width:70px">% of expected</label>
-  <label>Low views under <input class="num" data-t="lowViews" type="number" value="${T.lowViews}" style="width:80px"></label></div>
-  <div class="hint">Any one of these flags a cut candidate. Warming-up creators are never counted as missing posts.</div></div>`;
+  <h2>Cut recommendations</h2><div class="card"><div class="bar">
+  <label>Posted on fewer than <input class="num" data-t="cutCons" type="number" value="${T.cutCons}" style="width:70px">% of days</label>
+  <label>Avg views under <input class="num" data-t="cutViewsPct" type="number" value="${T.cutViewsPct}" style="width:70px">% of the campaign's typical creator</label>
+  <label>On the campaign at least <input class="num" data-t="cutMinDays" type="number" value="${T.cutMinDays}" style="width:70px"> days</label>
+  <label>Low views flag under <input class="num" data-t="lowViews" type="number" value="${T.lowViews}" style="width:80px"></label></div>
+  <div class="hint">Recommend cut = both low (or no posts at all, or no first post past day 5). Watch = one is low. Someone rewarming an account in the last 7 days is held instead of cut. Each campaign's Cut recommendations tab lists them.</div></div>`;
 }
 function vSlack(){
   const item=(m,btn)=>`<div class="item">${av(m.from)}<div><div class="ihead"><b>${esc(m.from)}</b><span class="meta">${esc(m.channel)}</span><span class="sp"></span>${m.waitingMin!=null?`<span class="tag ${waitCls(m.waitingMin)}">waiting ${wait(m.waitingMin)}</span>`:''}</div><div class="quote">${esc(m.text)}</div><div class="actions">${dmUrl(m)?`<a class="lk" href="${esc(dmUrl(m))}" target="_blank" rel="noopener">Open in Discord ↗</a>`:''}${slackUrl(m.url)?`<a class="lk" href="${esc(m.url)}" target="_blank" rel="noopener">Open in Slack ↗</a>`:''}<span class="sp"></span>${btn}</div></div></div>`;
@@ -1711,7 +1753,7 @@ async function sendTo(ids,text){
 }
 async function rescan(scope){if(await act([{type:'rescan',scope}]))toast(fireMsg());$('#menu').classList.remove('on');render()}
 document.addEventListener('click',async e=>{
-  const t=e.target.closest('[data-rescan],[data-recheck],[data-copyreply],[data-welcome],[data-copyta],[data-bulk],[data-cancel],[data-fc],[data-ff],[data-who],[data-tf],[data-markread],[data-unread],[data-showread],[data-sendreply],[data-sendcoach],[data-cof],[data-sendwelcome],[data-rank],[data-clearq],[data-rcamp],[data-runaudit],[data-openmenu],[data-fullaudit],[data-jobinfo],[data-jobclose],[data-jobstop],[data-det],[data-detclose],[data-dismiss],[data-brief],[data-chat],[data-savesettings],[data-resetsettings],[data-mmsend],[data-mmreset],[data-offboard],[data-calday],[data-ccheck],[data-ccsave],[data-payopen],[data-saverates],[data-apsave],[data-pgsave],[data-pgtest],[data-pgprev],[data-incopen],[data-fmc],[data-fmf],[data-fmopen],[data-fmrefresh],[data-savetpl],[data-weeklysend],#mm_send,#scanbtn,#runparts')||e.target, d=t.dataset||{};
+  const t=e.target.closest('[data-rescan],[data-recheck],[data-copyreply],[data-welcome],[data-copyta],[data-bulk],[data-cancel],[data-fc],[data-ff],[data-who],[data-tf],[data-markread],[data-unread],[data-showread],[data-sendreply],[data-sendcoach],[data-cof],[data-sendwelcome],[data-rank],[data-clearq],[data-rcamp],[data-runaudit],[data-openmenu],[data-fullaudit],[data-jobinfo],[data-jobclose],[data-jobstop],[data-det],[data-detclose],[data-dismiss],[data-brief],[data-chat],[data-savesettings],[data-resetsettings],[data-mmsend],[data-mmreset],[data-offboard],[data-calday],[data-ccheck],[data-ccsave],[data-fvw],[data-payopen],[data-saverates],[data-apsave],[data-pgsave],[data-pgtest],[data-pgprev],[data-incopen],[data-fmc],[data-fmf],[data-fmopen],[data-fmrefresh],[data-savetpl],[data-weeklysend],#mm_send,#scanbtn,#runparts')||e.target, d=t.dataset||{};
   if(d.dismiss){e.preventDefault();const ids=d.dismiss.split(',');(S.queue||[]).forEach(a=>{if(ids.includes(a.id))a.dismissed=true});render();
     if(live)try{const r=await fetch('api/actions/dismiss',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids})});if(!r.ok)throw 0;await load()}catch(err){toast('Could not clear it')}return}
   if(d.chat){if(d.chat==='open')CHATOPEN=true;else if(d.chat==='close')CHATOPEN=false;else if(d.chat==='clear')CHAT=[];renderChat();return}
@@ -1721,6 +1763,7 @@ document.addEventListener('click',async e=>{
   if(d.mmsend){mmSend();return}
   if(d.offboard){offboard(d.offboard);return}
   if(d.calday){CALDAY=d.calday;render();return}
+  if(d.fvw){FVW=d.fvw;render();return}
   if(d.ccheck){clientCheck(d.ccheck);return}
   if(d.fmc){FMC=d.fmc;render();return}
   if(d.fmf){FMF=d.fmf;render();return}
