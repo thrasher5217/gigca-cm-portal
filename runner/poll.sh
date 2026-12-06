@@ -24,6 +24,32 @@ log() { print -r -- "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG"; }
 json_get() { osascript -l JavaScript -e 'function run(a){const o=JSON.parse(a[0]);const v=a[1].split(".").reduce((x,k)=>x==null?x:x[k],o);return v==null?"":typeof v==="object"?JSON.stringify(v):String(v)}' "$1" "$2" 2>/dev/null; }
 mkdir -p "$CONF" "${LOG:h}"
 
+# Turn a failure into a plain cause + fix, so the portal says exactly what to do on the Mac Mini.
+#   explain "<Claude's full output>" "<the reason it gave>"
+explain() {
+  local out="$1" why="$2" chrome_up
+  pgrep -x "Google Chrome" >/dev/null 2>&1 && chrome_up=1 || chrome_up=0
+  if print -r -- "$out $why" | grep -qiE 'please run /login|not logged in|invalid api key|authentication_error|oauth token (has )?expired|401 unauthorized|credit balance is too low|log ?in again'; then
+    print -r -- "Claude Code on the Mac Mini is signed out. Fix: open Terminal on the Mac Mini, run 'claude', sign in, then type /exit."
+  elif (( ! chrome_up )); then
+    print -r -- "Chrome isn't open on the Mac Mini. Fix: open Chrome there (and add it to Login Items so it opens after a restart)."
+  elif print -r -- "$out $why" | grep -qiE 'no connected browsers|came back empty|list (was|is) empty|returned (an )?empty|no browsers|zero browsers'; then
+    print -r -- "No Chrome is connected to Claude: the Claude extension in the Mac Mini's Chrome is probably signed out. Fix: open Chrome on the Mac Mini, click the Claude icon and sign in with the same account as Claude Code."
+  elif print -r -- "$out $why" | grep -qiE 'not responding|did not respond|didn.t respond|timed out|no response from'; then
+    print -r -- "The Mac Mini's Chrome is connected but not responding (asleep, frozen, or a dialog waiting for a click). Fix: wake the Mac Mini, close any dialog in Chrome, or quit and reopen Chrome."
+  elif print -r -- "$out $why" | grep -qiE 'no claude in chrome tools|NO_CHROME_TOOLS'; then
+    print -r -- "Claude Code got no Chrome tools. Fix: check chrome://extensions on the Mac Mini has the Claude extension turned on and signed in."
+  elif print -r -- "$out $why" | grep -qiE 'not in the list|other browsers?|different (device|browser)'; then
+    print -r -- "A Chrome is connected to Claude, but not the Mac Mini's usual one (its ID may have changed after a reinstall). Fix: run 'poll.sh --test' on the Mac Mini and send Claude the IDs it lists. ${why:0:80}"
+  elif print -r -- "$why" | grep -qiE 'discord logged out'; then
+    print -r -- "Discord is logged out in the Mac Mini's Chrome. Fix: open discord.com in Chrome on the Mac Mini and log in."
+  elif print -r -- "$why" | grep -qiE 'slack logged out|slack: logged out'; then
+    print -r -- "Slack is logged out in the Mac Mini's Chrome. Fix: open app.slack.com in Chrome on the Mac Mini and log in. ${why:0:80}"
+  else
+    print -r -- "${why:0:280}"
+  fi
+}
+
 if [[ "${1:-}" == "--test" ]]; then
   [[ -x "$CLAUDE" ]] || { print "Claude Code not found (looked for: $CLAUDE). Install it first."; exit 1; }
   print "Asking Claude Code on this Mac to list the Chrome browsers it can reach..."
@@ -31,6 +57,7 @@ if [[ "${1:-}" == "--test" ]]; then
         --chrome --no-session-persistence --allowedTools "ToolSearch,mcp__claude-in-chrome__list_connected_browsers" 2>&1)
   print -r -- "$out"
   if print -r -- "$out" | grep -q "$MINI_BROWSER"; then print "OK: the Mac Mini's Chrome is reachable."; exit 0; fi
+  print -r -- "FAILED: $(explain "$out" "$(print -r -- "$out" | tail -3)")"; exit 1
   if print -r -- "$out" | grep -q "NO_CHROME_TOOLS"; then print "FAILED: Claude Code got no Claude in Chrome tools. Open Chrome, check the Claude extension is signed in, and try again."; exit 1; fi
   print "FAILED: the Mac Mini's Chrome ($MINI_BROWSER) was not in the list. If the output above mentions logging in, run 'claude' once and sign in."; exit 1
 fi
@@ -121,8 +148,8 @@ if [[ -n "$sends" && "$sends" != "[]" ]]; then
   for id in ${(f)sids}; do
     line=$(print -r -- "$out" | grep -E "^(SENT|FAILED) $id( |\$)" | tail -1)
     if [[ "$line" == "SENT $id" ]]; then report "$id" done ""
-    elif [[ -n "$line" ]]; then report "$id" failed "${line#FAILED $id - }"
-    else report "$id" failed "the Mac Mini did not say whether it was sent. Check the channel before sending again"; fi
+    elif [[ -n "$line" ]]; then report "$id" failed "$(explain "$out" "${line#FAILED $id - }")"
+    else report "$id" failed "$(explain "$out" "the Mac Mini did not say whether it was sent. Check the channel before sending again")"; fi
   done
   log "send finished"
   exit 0
@@ -142,7 +169,7 @@ if [[ -n "$oid" ]]; then
   out=$(cd "$DIR" && perl -e 'alarm shift; exec @ARGV' 900 "$CLAUDE" -p "$prompt" --chrome --no-session-persistence \
         --allowedTools "ToolSearch,Read,mcp__claude-in-chrome" 2>&1)
   print -r -- "$out" | tail -20 | sed 's/^/    /' >> "$LOG"
-  step() { local l; l=$(print -r -- "$out" | grep -E "^STEP $1 " | tail -1); l="${l#STEP $1 }"; print -r -- "${l:-failed - the Mac Mini did not report this step. Check Discord}"; }
+  step() { local l; l=$(print -r -- "$out" | grep -E "^STEP $1 " | tail -1); l="${l#STEP $1 }"; [[ -z "$l" ]] && l="failed - $(explain "$out" "the Mac Mini did not report this step. Check Discord")"; print -r -- "$l"; }
   oreport "$(step message)" "$(step kick)" "$(step archive)"
   log "offboard finished"
   exit 0
@@ -169,7 +196,7 @@ if [[ -n "$aid" ]]; then
   wait $cpid; out="$(<"$RAW")"
   aprog uploading
   print -r -- "$out" | awk '/^AUDIT_JSON_START$/{f=1;next}/^AUDIT_JSON_END$/{f=0}f' > "$OUTF"
-  if [[ ! -s "$OUTF" ]]; then print -r -- "$out" | tail -20 | sed 's/^/    /' >> "$LOG"; afail "the audit came back empty"; exit 0; fi
+  if [[ ! -s "$OUTF" ]]; then print -r -- "$out" | tail -20 | sed 's/^/    /' >> "$LOG"; afail "$(explain "$out" "the audit came back empty")"; exit 0; fi
   { print -rn -- "{\"id\":\"$aid\",\"audits\":"; cat "$OUTF"; print -rn -- "}"; } > "$BODY"
   if r=$(curl -fsS -m 60 -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" --data-binary @"$BODY" "$PORTAL/api/runner/audit" 2>&1); then log "audit done: $r"
   else afail "upload failed (the audit was not valid JSON?)"; fi
@@ -189,7 +216,7 @@ if [[ -n "$bid" ]]; then
   prompt="$(<"$DIR/runner/brief.md")"$'\n\n'"MODE=$bmode"$'\n'"INPUT_FILE=$IN"
   out=$(cd "$DIR" && perl -e 'alarm shift; exec @ARGV' 1500 "$CLAUDE" -p "$prompt" --chrome --no-session-persistence --add-dir "$CONF" --allowedTools "ToolSearch,Read,mcp__claude-in-chrome" 2>&1)
   print -r -- "$out" | awk '/^BRIEF_JSON_START$/{f=1;next}/^BRIEF_JSON_END$/{f=0}f' > "$OUTF"
-  if [[ ! -s "$OUTF" ]]; then print -r -- "$out" | tail -20 | sed 's/^/    /' >> "$LOG"; bfail "the brief came back empty"; exit 0; fi
+  if [[ ! -s "$OUTF" ]]; then print -r -- "$out" | tail -20 | sed 's/^/    /' >> "$LOG"; bfail "$(explain "$out" "the brief came back empty")"; exit 0; fi
   { print -rn -- "{\"id\":\"$bid\",\"mode\":\"$bmode\",\"brief\":"; cat "$OUTF"; print -rn -- "}"; } > "$BODY"
   if r=$(curl -fsS -m 60 -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" --data-binary @"$BODY" "$PORTAL/api/runner/brief" 2>&1); then log "brief done"
   else bfail "upload failed (the brief was not valid JSON?)"; fi
@@ -221,6 +248,7 @@ if [[ $code -eq 0 && "$result" == "RESULT: ok" ]]; then
 else
   detail="${result#RESULT: failed - }"
   [[ -z "$result" ]] && detail=$([[ $code -eq 142 ]] && print "stopped after $((MAX_SECONDS/60)) minutes" || print -r -- "$out" | tail -1 | cut -c1-200)
+  detail=$(explain "$out" "$detail")
   finish failed "$detail"; log "failed scope=$scope code=$code: $detail"
 fi
 # keep the log from growing forever
