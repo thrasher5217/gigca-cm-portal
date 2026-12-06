@@ -322,6 +322,7 @@ app.post('/api/runner/offboard/:id', runnerAuth, async (req, res) => {
     if (c) { c.creators = (c.creators || []).filter(x => x.id !== a.creatorId); c.unanswered = (c.unanswered || []).filter(u => u.channelId !== a.channelId); c.tagged = (c.tagged || []).filter(u => u.channelId !== a.channelId); writeJson(STATE, st); } }
 });
 // What LaunchPoint would remove (shown in the confirm popup before offboarding). Changes nothing.
+app.post('/api/videos/approve-now', async (req, res) => { const r = await approveTyVideos('pressed Approve now'); res.status(r && r.error ? 400 : 200).json(r); });
 app.post('/api/formats/refresh', async (req, res) => { if (!lpApi.enabled()) return res.status(400).json({ error: 'LAUNCHPOINT_API_KEY is not set on the server' }); const r = await syncFormats(); res.json(r || { error: 'could not load Relay formats' }); });
 app.get('/api/offboard/preview', async (req, res) => {
   const st = readJson(STATE, null), c = st && (st.campaigns || []).find(x => x.id === req.query.campaign), x = c && (c.creators || []).find(y => y.id === req.query.creatorId);
@@ -429,7 +430,7 @@ const DEFAULT_CAMPAIGNS = [
   { id: 'astrocade', name: 'Astrocade', role: 'GigaCM', active: false }];
 const getSettings = () => { const s = readJson(SETTINGS, {}); const by = new Map((s.campaigns || []).map(c => [c.id, c]));
   return { ...s, campaigns: [...DEFAULT_CAMPAIGNS.map(d => ({ ...d, ...(by.get(d.id) || {}) })), ...(s.campaigns || []).filter(c => !DEFAULT_CAMPAIGNS.some(d => d.id === c.id))] }; };
-app.get('/api/state', (req, res) => res.json({ ...getState(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), applications: readJson(APPS, null), settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
+app.get('/api/state', (req, res) => res.json({ ...getState(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg() }, applications: readJson(APPS, null), settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
 app.post('/api/settings', (req, res) => {
   const b = req.body || {}, cur = readJson(SETTINGS, {}), list = getSettings().campaigns;
   if (Array.isArray(b.campaigns)) cur.campaigns = list.map(c => { const u = b.campaigns.find(x => x && x.id === c.id) || {};
@@ -439,6 +440,8 @@ app.post('/api/settings', (req, res) => {
   if (b.cms && typeof b.cms === 'object') { cur.cms = cur.cms || {};
     for (const [k, v] of Object.entries(b.cms).slice(0, 20)) if (/^[a-z0-9-]{1,30}$/.test(k)) cur.cms[k] = (Array.isArray(v) ? v : String(v || '').split(',')).map(x => String(x).trim().slice(0, 80)).filter(Boolean).slice(0, 10); }
   if (typeof b.autoApproveWarmups === 'boolean') cur.autoApproveWarmups = b.autoApproveWarmups;
+  if (typeof b.autoApproveVideos === 'boolean') cur.autoApproveVideos = b.autoApproveVideos;
+  if (typeof b.videoApproveTime === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(b.videoApproveTime)) cur.videoApproveTime = b.videoApproveTime;
   if (b.pings && typeof b.pings === 'object') { const t = (Array.isArray(b.pings.times) ? b.pings.times : []).map(String).filter(x => /^([01]\d|2[0-3]):[0-5]\d$/.test(x)).slice(0, 6);
     cur.pings = { enabled: b.pings.enabled !== false, times: t.length ? t : PING_DEFAULT.times, allClear: b.pings.allClear !== false }; }
   // message templates Ty edits on the Calendar page ({campaign} becomes the campaign name)
@@ -534,6 +537,32 @@ function syncLp() { if (!lpApi.enabled()) { mergeState({ scanStatus: { lpSource:
   return lpApi.sync({ readState: () => readJson(STATE, null), mergeState }).catch(e => console.error('lp api', e)).then(r => autoApproveWarmups().then(() => syncApps()).catch(e => console.error('after sync', e)).then(() => r)); }
 // Every CapCut sync: approve all warm-up proofs waiting in LaunchPoint's Onboarding tasks (Ty's standing instruction). Logged for the portal.
 const APPROVALS = path.join(DATA_DIR, 'approvals.json');
+// End of day: approve every CapCut video waiting in LaunchPoint's Media review queue from Ty's own creators.
+// Runs once a day at the last check (default 23:43 Chicago, the last scheduled scan); catches up until 2 AM if it was missed.
+const VAPPR = path.join(DATA_DIR, 'video-approvals.json');
+const vapprCfg = () => { const s = readJson(SETTINGS, {}) || {}; return { enabled: s.autoApproveVideos !== false, time: /^([01]\d|2[0-3]):[0-5]\d$/.test(s.videoApproveTime || '') ? s.videoApproveTime : '23:43' }; };
+let vapprBusy = false;
+async function approveTyVideos(source) {
+  if (vapprBusy) return { error: 'already running' };
+  if (!lpApi.enabled()) return { error: 'LAUNCHPOINT_API_KEY is not set' };
+  const st = readJson(STATE, null), c = st && (st.campaigns || []).find(x => x.id === 'capcut'); if (!c || !c.lpId) return { error: 'no CapCut program id yet' };
+  const mine = (c.creators || []).filter(x => /^Ty\b/i.test(x.lpCoach || x.coach || '')), ids = new Set(mine.map(x => x.id)), byId = Object.fromEntries(mine.map(x => [x.id, x.name]));
+  vapprBusy = true;
+  const log = readJson(VAPPR, { runs: [], items: [] }), now = new Date().toISOString();
+  try {
+    const r = await lpApi.approveMedia(c.lpId, ids);
+    const items = r.results.map(x => ({ ...x, creator: byId[x.creatorId] || 'Unknown', at: now }));
+    log.runs = [{ at: now, source, creators: mine.length, queue: r.checked, mine: items.length, approved: items.filter(x => x.ok).length, failed: items.filter(x => !x.ok).length }].concat(log.runs || []).slice(0, 60);
+    log.items = items.concat(log.items || []).slice(0, 500); log.error = null;
+    writeJson(VAPPR, log); console.log(`videos: approved ${log.runs[0].approved} of ${items.length} for Ty's CapCut creators (${source})`);
+    return log.runs[0];
+  } catch (e) { log.error = String(e.message || e).slice(0, 200); log.runs = [{ at: now, source, error: log.error }].concat(log.runs || []).slice(0, 60); writeJson(VAPPR, log); return { error: log.error }; }
+  finally { vapprBusy = false; }
+}
+setInterval(() => { const cfg = vapprCfg(); if (!cfg.enabled) return; const rn = readJson(RUNNER, {}), at = chiAt(cfg.time), now = Date.now();
+  // the "day" the run belongs to: today's slot, or yesterday's slot while still before 2 AM
+  const slot = now >= at ? at : chiAt(cfg.time, now - 864e5), key = new Date(slot).toISOString();
+  if (now >= slot && now - slot < Math.max(0, (chiAt('23:59', slot) + 2 * 36e5 + 60000) - slot) && rn.lastVideoApprove !== key) { rn.lastVideoApprove = key; writeJson(RUNNER, rn); approveTyVideos('end of day').catch(() => {}); } }, 60000);
 // Application queues for every campaign, after each LaunchPoint sync (every 15 minutes).
 const APPS = path.join(DATA_DIR, 'applications.json');
 let appsBusy = false;

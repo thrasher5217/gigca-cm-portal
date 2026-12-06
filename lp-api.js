@@ -192,6 +192,24 @@ async function applications(programId) {
     approved7d: A.filter(a => a.decidedAt >= wk).length, rejected7d: R.filter(a => a.decidedAt >= wk).length,
     queue: P.slice(0, 25).map(slim), recent: [...A.slice(0, 8).map(a => ({ ...slim(a), status: 'approved' })), ...R.slice(0, 8).map(a => ({ ...slim(a), status: 'rejected' }))].sort((a, b) => (a.decidedAt < b.decidedAt ? 1 : -1)).slice(0, 10) };
 }
+// Approve every video waiting in a program's Media review queue from the given creators (Ty's own CapCut creators,
+// once a day). Sends the revision it saw, so a newer upload is never approved blind. Approving twice is safe.
+async function approveMedia(programId, creatorIds) {
+  const pending = await all('/media', { programId, status: 'pending_review' }, 100), out = [];
+  const why = (st, j) => st === 402 ? 'over the program budget' : st === 422 ? "the program's pay setup blocks approval" : st === 403 ? (j.code === 'agency_key_not_supported' ? 'agency API keys cannot approve; a brand key is needed' : 'the API key is read-only for this campaign')
+    : st === 409 ? (j.code === 'media_newer_revision' ? 'the creator sent a newer version; left for the next run' : j.code === 'media_already_reviewed' ? 'already reviewed by someone else' : 'no longer in the review queue') : `LaunchPoint ${st}${j.error ? ': ' + j.error : ''}`;
+  for (const m of pending) {
+    if (!creatorIds.has(m.creatorId)) continue;
+    const u = new URL(BASE + `/media/${encodeURIComponent(m.id)}/approve`); u.searchParams.set('scope', SCOPE());
+    let ok = false, error = null;
+    try { const r = await fetch(u, { method: 'POST', headers: { 'x-api-key': KEY(), accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify(m.revisionId ? { revisionId: m.revisionId } : {}) });
+      const j = await r.json().catch(() => ({})); ok = r.ok; if (!r.ok) error = why(r.status, j); }
+    catch (e) { error = String(e.message || e).slice(0, 160); }
+    out.push({ mediaId: m.id, creatorId: m.creatorId, kind: (m.media || {}).kind || 'video', submittedAt: m.submittedAt ? new Date(m.submittedAt).toISOString() : null, ok, error });
+    await sleep(250);
+  }
+  return { checked: pending.length, results: out };
+}
 // Relay formats for each campaign (GET /programs/{id}/relay-formats): status, setup issues, delivery counts and each clip's brief.
 async function relayFormats(programs) {
   const out = { fetchedAt: new Date().toISOString(), campaigns: {} };
@@ -216,4 +234,4 @@ async function relayFormats(programs) {
 }
 // Just the number of pending applications (one tiny request), for the near-real-time count.
 async function pendingCount(programId) { const j = await get('/applications', { programId, status: 'pending', limit: 1 }); return j.total ?? (j.data || []).length; }
-module.exports = { sync, previewRemoval, removeCreator, relayFormats, approveWarmups, applications, pendingCount, enabled: () => !!KEY() };
+module.exports = { sync, previewRemoval, removeCreator, relayFormats, approveWarmups, approveMedia, applications, pendingCount, enabled: () => !!KEY() };
