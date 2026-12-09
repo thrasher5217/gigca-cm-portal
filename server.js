@@ -124,7 +124,7 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
   const rn = readJson(RUNNER, {}), q = getQueue(), now = new Date().toISOString();
   rn.lastPollAt = now; rn.host = String((req.body || {}).host || '').slice(0, 60);
   const ch = (req.body || {}).chrome; rn.chrome = typeof ch === 'boolean' ? ch : null; // null = an older runner that doesn't report it
-  if (q.some(a => (a.type === 'rescan' || a.type === 'audit' || a.type === 'brief' || a.type === 'offboard' || a.live) && a.status === 'running')) { writeJson(RUNNER, rn); return res.json({ scope: null, why: 'the Mac Mini is busy' }); }
+  if (q.some(a => (a.type === 'rescan' || a.type === 'audit' || a.type === 'brief' || a.type === 'offboard' || a.type === 'approve_videos' || a.live) && a.status === 'running')) { writeJson(RUNNER, rn); return res.json({ scope: null, why: 'the Mac Mini is busy' }); }
   // Replies to send go first: they're quick. A waiting scan is picked up on the next poll, 30 seconds later.
   const sends = q.filter(a => a.type === 'discord_send' && a.live && a.status === 'pending').slice(0, 10);
   if (sends.length) {
@@ -141,6 +141,8 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
       if (nowMs >= at - 16 * 60000 && nowMs < at - 4 * 60000 && !rn.pingScans[key]) { rn.pingScans[key] = now;
         if (!q.some(a => a.type === 'rescan' && ['pending', 'running'].includes(a.status))) q.push({ id: crypto.randomUUID(), type: 'rescan', scope: 'parts:dc.capcut', source: 'check-in text', status: 'pending', createdAt: now }); } });
     for (const k of Object.keys(rn.pingScans)) if (nowMs - Date.parse(k) > 864e5) delete rn.pingScans[k]; }
+  const apj = q.find(a => a.type === 'approve_videos' && a.status === 'pending');
+  if (apj) { apj.status = 'running'; apj.startedAt = now; writeJson(QUEUE, q); writeJson(RUNNER, rn); return res.json({ scope: null, approveVideos: { id: apj.id, guildId: apj.guildId, channels: apj.channels } }); }
   let picked = q.filter(a => a.type === 'rescan' && a.status === 'pending');
   const slot = dueSlot();
   if (!picked.length && slot && rn.lastSlot !== slot) {
@@ -187,7 +189,7 @@ app.post('/api/runner/finish', runnerAuth, (req, res) => {
 // Scans get 40 minutes, sends 15. A send that times out may still have gone out, so check the channel before retrying.
 setInterval(() => {
   const q = getQueue(), now = Date.now(); let n = 0;
-  q.forEach(a => { const lim = (a.live ? 15 : a.type === 'offboard' ? 20 : a.type === 'audit' ? 25 : a.type === 'brief' ? 30 : 40) * 60000; if (a.status === 'running' && a.startedAt && +new Date(a.startedAt) < now - lim) { a.status = 'failed'; a.finishedAt = new Date().toISOString(); a.detail = a.live ? 'no report from the Mac Mini after 15 minutes. Check the channel before sending again' : a.type === 'audit' ? 'no report from the Mac Mini after 25 minutes (asleep, restarted or offline?)' : 'no report from the Mac Mini after 40 minutes'; n++; } });
+  q.forEach(a => { const lim = (a.live ? 15 : a.type === 'offboard' ? 20 : a.type === 'approve_videos' ? 30 : a.type === 'audit' ? 25 : a.type === 'brief' ? 30 : 40) * 60000; if (a.status === 'running' && a.startedAt && +new Date(a.startedAt) < now - lim) { a.status = 'failed'; a.finishedAt = new Date().toISOString(); a.detail = a.live ? 'no report from the Mac Mini after 15 minutes. Check the channel before sending again' : a.type === 'audit' ? 'no report from the Mac Mini after 25 minutes (asleep, restarted or offline?)' : 'no report from the Mac Mini after 40 minutes'; n++; } });
   if (n) writeJson(QUEUE, q);
 }, 60000);
 app.post('/api/runner/actions/:id', runnerAuth, (req, res) => {
@@ -322,7 +324,18 @@ app.post('/api/runner/offboard/:id', runnerAuth, async (req, res) => {
     if (c) { c.creators = (c.creators || []).filter(x => x.id !== a.creatorId); c.unanswered = (c.unanswered || []).filter(u => u.channelId !== a.channelId); c.tagged = (c.tagged || []).filter(u => u.channelId !== a.channelId); writeJson(STATE, st); } }
 });
 // What LaunchPoint would remove (shown in the confirm popup before offboarding). Changes nothing.
-app.post('/api/videos/approve-now', async (req, res) => { const r = await approveTyVideos('pressed Approve now'); res.status(r && r.error ? 400 : 200).json(r); });
+app.post('/api/videos/approve-now', (req, res) => { const r = queueVideoApprovals('pressed Approve now'); res.status(r && r.error ? 400 : 200).json(r); });
+// The Mac Mini reports which reviews it approved in Discord.
+app.post('/api/runner/approvals/:id', runnerAuth, (req, res) => {
+  const q = getQueue(), a = q.find(x => x.id === req.params.id && x.type === 'approve_videos'); if (!a) return res.status(404).json({ error: 'not found' });
+  const b = req.body || {}, now = new Date().toISOString(), log = readJson(VAPPR, { runs: [], items: [] });
+  const items = (Array.isArray(b.items) ? b.items : []).slice(0, 200).map(x => ({ channelId: String(x.channelId || ''), creator: String(x.channel || '').replace(/^#/, '').slice(0, 80), ok: !!x.ok, error: x.ok ? null : String(x.detail || 'not approved').slice(0, 160), at: now, kind: 'video' }));
+  const errs = (Array.isArray(b.errors) ? b.errors : []).map(e => String(e).slice(0, 160)).slice(0, 10), fail = b.error ? String(b.error).slice(0, 280) : null;
+  log.runs = [{ at: now, source: a.source || '', via: 'discord', channels: (a.channels || []).length, scanned: +b.scanned || 0, approved: items.filter(x => x.ok).length, failed: items.filter(x => !x.ok).length, errors: errs, error: fail }].concat(log.runs || []).slice(0, 60);
+  log.items = items.concat(log.items || []).slice(0, 500); log.error = fail; writeJson(VAPPR, log);
+  a.status = fail ? 'failed' : 'done'; a.detail = fail || `${log.runs[0].approved} approved in ${log.runs[0].scanned} channels`; a.finishedAt = now; writeJson(QUEUE, q);
+  res.json({ ok: true });
+});
 app.post('/api/formats/refresh', async (req, res) => { if (!lpApi.enabled()) return res.status(400).json({ error: 'LAUNCHPOINT_API_KEY is not set on the server' }); const r = await syncFormats(); res.json(r || { error: 'could not load Relay formats' }); });
 app.get('/api/offboard/preview', async (req, res) => {
   const st = readJson(STATE, null), c = st && (st.campaigns || []).find(x => x.id === req.query.campaign), x = c && (c.creators || []).find(y => y.id === req.query.creatorId);
@@ -430,7 +443,7 @@ const DEFAULT_CAMPAIGNS = [
   { id: 'astrocade', name: 'Astrocade', role: 'GigaCM', active: false }];
 const getSettings = () => { const s = readJson(SETTINGS, {}); const by = new Map((s.campaigns || []).map(c => [c.id, c]));
   return { ...s, campaigns: [...DEFAULT_CAMPAIGNS.map(d => ({ ...d, ...(by.get(d.id) || {}) })), ...(s.campaigns || []).filter(c => !DEFAULT_CAMPAIGNS.some(d => d.id === c.id))] }; };
-app.get('/api/state', (req, res) => res.json({ ...getState(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg() }, applications: readJson(APPS, null), settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
+app.get('/api/state', (req, res) => res.json({ ...getState(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg(), job: getQueue().filter(a => a.type === 'approve_videos').slice(-1)[0] || null }, applications: readJson(APPS, null), settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
 app.post('/api/settings', (req, res) => {
   const b = req.body || {}, cur = readJson(SETTINGS, {}), list = getSettings().campaigns;
   if (Array.isArray(b.campaigns)) cur.campaigns = list.map(c => { const u = b.campaigns.find(x => x && x.id === c.id) || {};
@@ -537,32 +550,26 @@ function syncLp() { if (!lpApi.enabled()) { mergeState({ scanStatus: { lpSource:
   return lpApi.sync({ readState: () => readJson(STATE, null), mergeState }).catch(e => console.error('lp api', e)).then(r => autoApproveWarmups().then(() => syncApps()).catch(e => console.error('after sync', e)).then(() => r)); }
 // Every CapCut sync: approve all warm-up proofs waiting in LaunchPoint's Onboarding tasks (Ty's standing instruction). Logged for the portal.
 const APPROVALS = path.join(DATA_DIR, 'approvals.json');
-// End of day: approve every CapCut video waiting in LaunchPoint's Media review queue from Ty's own creators.
-// Runs once a day at the last check (default 23:43 Chicago, the last scheduled scan); catches up until 2 AM if it was missed.
+// End of day (default 11:00 PM Chicago): the Mac Mini opens Discord in Chrome and clicks Approve on every video review Ty
+// hasn't decided yet in his own CapCut creator channels (his coach category). Never through the LaunchPoint API.
+// If the Mac Mini is offline at 11, the job waits and runs as soon as it checks in.
 const VAPPR = path.join(DATA_DIR, 'video-approvals.json');
-const vapprCfg = () => { const s = readJson(SETTINGS, {}) || {}; return { enabled: s.autoApproveVideos !== false, time: /^([01]\d|2[0-3]):[0-5]\d$/.test(s.videoApproveTime || '') ? s.videoApproveTime : '23:43' }; };
-let vapprBusy = false;
-async function approveTyVideos(source) {
-  if (vapprBusy) return { error: 'already running' };
-  if (!lpApi.enabled()) return { error: 'LAUNCHPOINT_API_KEY is not set' };
-  const st = readJson(STATE, null), c = st && (st.campaigns || []).find(x => x.id === 'capcut'); if (!c || !c.lpId) return { error: 'no CapCut program id yet' };
-  const mine = (c.creators || []).filter(x => /^Ty\b/i.test(x.lpCoach || x.coach || '')), ids = new Set(mine.map(x => x.id)), byId = Object.fromEntries(mine.map(x => [x.id, x.name]));
-  vapprBusy = true;
-  const log = readJson(VAPPR, { runs: [], items: [] }), now = new Date().toISOString();
-  try {
-    const r = await lpApi.approveMedia(c.lpId, ids);
-    const items = r.results.map(x => ({ ...x, creator: byId[x.creatorId] || 'Unknown', at: now }));
-    log.runs = [{ at: now, source, creators: mine.length, queue: r.checked, mine: items.length, approved: items.filter(x => x.ok).length, failed: items.filter(x => !x.ok).length }].concat(log.runs || []).slice(0, 60);
-    log.items = items.concat(log.items || []).slice(0, 500); log.error = null;
-    writeJson(VAPPR, log); console.log(`videos: approved ${log.runs[0].approved} of ${items.length} for Ty's CapCut creators (${source})`);
-    return log.runs[0];
-  } catch (e) { log.error = String(e.message || e).slice(0, 200); log.runs = [{ at: now, source, error: log.error }].concat(log.runs || []).slice(0, 60); writeJson(VAPPR, log); return { error: log.error }; }
-  finally { vapprBusy = false; }
+const vapprCfg = () => { const s = readJson(SETTINGS, {}) || {}; return { enabled: s.autoApproveVideos !== false, time: /^([01]\d|2[0-3]):[0-5]\d$/.test(s.videoApproveTime || '') ? s.videoApproveTime : '23:00' }; };
+function tyChannels() {
+  const st = readJson(STATE, null), c = st && (st.campaigns || []).find(x => x.id === 'capcut'), ch = (c && c.discord && c.discord.channels) || {};
+  return { guildId: String((c && c.guildId) || '1569756845319520387'), channels: Object.entries(ch).filter(([id, v]) => !v.general && /^Ty\b/i.test(v.coach || '') && /^\d{15,22}$/.test(id)).map(([id, v]) => ({ id, name: v.name })) };
+}
+function queueVideoApprovals(source) {
+  const q = getQueue();
+  if (q.some(a => a.type === 'approve_videos' && ['pending', 'running'].includes(a.status))) return { error: 'already queued' };
+  const t = tyChannels(); if (!t.channels.length) return { error: 'no channels for your creators yet: run a CapCut Discord scan first' };
+  q.push({ id: crypto.randomUUID(), type: 'approve_videos', source, guildId: t.guildId, channels: t.channels, status: 'pending', createdAt: new Date().toISOString() });
+  writeJson(QUEUE, q); return { queued: true, channels: t.channels.length };
 }
 setInterval(() => { const cfg = vapprCfg(); if (!cfg.enabled) return; const rn = readJson(RUNNER, {}), at = chiAt(cfg.time), now = Date.now();
   // the "day" the run belongs to: today's slot, or yesterday's slot while still before 2 AM
   const slot = now >= at ? at : chiAt(cfg.time, now - 864e5), key = new Date(slot).toISOString();
-  if (now >= slot && now - slot < Math.max(0, (chiAt('23:59', slot) + 2 * 36e5 + 60000) - slot) && rn.lastVideoApprove !== key) { rn.lastVideoApprove = key; writeJson(RUNNER, rn); approveTyVideos('end of day').catch(() => {}); } }, 60000);
+  if (now >= slot && now - slot < Math.max(0, (chiAt('23:59', slot) + 2 * 36e5 + 60000) - slot) && rn.lastVideoApprove !== key) { rn.lastVideoApprove = key; writeJson(RUNNER, rn); queueVideoApprovals('11 PM run'); } }, 60000);
 // Application queues for every campaign, after each LaunchPoint sync (every 15 minutes).
 const APPS = path.join(DATA_DIR, 'applications.json');
 let appsBusy = false;

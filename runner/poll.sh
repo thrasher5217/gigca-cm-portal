@@ -175,6 +175,26 @@ if [[ -n "$oid" ]]; then
   exit 0
 fi
 
+# Approve Ty's undecided video reviews in Discord (11 PM, or Approve now): click Approve in his CapCut creator channels.
+avid=$(json_get "$resp" approveVideos.id)
+if [[ -n "$avid" ]]; then
+  alist=$(osascript -l JavaScript -e 'function run(a){const o=JSON.parse(a[0]).approveVideos;return JSON.stringify({guildId:o.guildId,channels:o.channels})}' "$resp" 2>/dev/null)
+  areport() { curl -fsS -m 30 -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" --data-binary @"$1" "$PORTAL/api/runner/approvals/$avid" >/dev/null 2>&1 || log "could not report approvals $avid"; }
+  afailj() { local f="$CONF/approve-body.json"; osascript -l JavaScript -e 'function run(a){return JSON.stringify({items:[],error:a[0]})}' "$1" > "$f"; areport "$f"; log "approvals failed: $1"; }
+  log "approvals start id=$avid"
+  git -C "$DIR" pull --ff-only -q >/dev/null 2>&1 || log "git pull failed; using the scripts already here"
+  [[ -x "$CLAUDE" ]] || { afailj "Claude Code is not installed on the Mac Mini"; exit 1; }
+  prompt="$(<"$DIR/runner/approve.md")"$'\n\n'"APPROVE=$alist"
+  out=$(cd "$DIR" && perl -e 'alarm shift; exec @ARGV' 1500 "$CLAUDE" -p "$prompt" --chrome --no-session-persistence \
+        --allowedTools "ToolSearch,Read,mcp__claude-in-chrome" 2>&1)
+  print -r -- "$out" | tail -20 | sed 's/^/    /' >> "$LOG"
+  OUTF="$CONF/approve-out.json"
+  print -r -- "$out" | awk '/^APPROVE_JSON_START$/{f=1;next}/^APPROVE_JSON_END$/{f=0}f' > "$OUTF"
+  if [[ -s "$OUTF" ]]; then areport "$OUTF"; log "approvals done"
+  else why=$(print -r -- "$out" | grep -E '^RESULT: failed' | tail -1); afailj "$(explain "$out" "${why#RESULT: failed - }")"; fi
+  exit 0
+fi
+
 # The in-depth campaign audit (every 2 days): fetch last week's digest, have Claude write the audit, upload it.
 aid=$(json_get "$resp" audit.id)
 if [[ -n "$aid" ]]; then
