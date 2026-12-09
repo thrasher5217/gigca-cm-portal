@@ -464,7 +464,7 @@ app.post('/api/settings', (req, res) => {
   if (typeof b.autoApproveWarmups === 'boolean') cur.autoApproveWarmups = b.autoApproveWarmups;
   if (typeof b.autoApproveVideos === 'boolean') cur.autoApproveVideos = b.autoApproveVideos;
   if (b.devinReminder && typeof b.devinReminder === 'object') { const d = b.devinReminder; cur.devinReminder = { enabled: d.enabled !== false, to: String(d.to || 'Devin').trim().slice(0, 60) || 'Devin',
-    text: String(d.text || '').trim().slice(0, 1000) || "Move anyone who's no longer in the campaign. Move their channels to archive.", times: (Array.isArray(d.times) ? d.times : []).map(String).filter(t => /^([01]\d|2[0-3]):[0-5]\d$/.test(t)).slice(0, 6) }; }
+    text: String(d.text || '').trim().slice(0, 1000) || "Move anyone who's no longer in the CapCut campaign. Move their CapCut channels to archive.", times: (Array.isArray(d.times) ? d.times : []).map(String).filter(t => /^([01]\d|2[0-3]):[0-5]\d$/.test(t)).slice(0, 6) }; }
   if (typeof b.videoApproveTime === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(b.videoApproveTime)) cur.videoApproveTime = b.videoApproveTime;
   if (b.pings && typeof b.pings === 'object') { const t = (Array.isArray(b.pings.times) ? b.pings.times : []).map(String).filter(x => /^([01]\d|2[0-3]):[0-5]\d$/.test(x)).slice(0, 6);
     cur.pings = { enabled: b.pings.enabled !== false, times: t.length ? t : PING_DEFAULT.times, allClear: b.pings.allClear !== false }; }
@@ -569,7 +569,8 @@ const VAPPR = path.join(DATA_DIR, 'video-approvals.json');
 // Sent by the Mac Mini in Slack in Chrome. Each time slot is queued once; if the Mac Mini is busy it goes out as soon as it's free.
 const SLACKLOG = path.join(DATA_DIR, 'slack-reminders.json');
 const remindCfg = () => { const s = (readJson(SETTINGS, {}) || {}).devinReminder || {};
-  return { enabled: s.enabled !== false, to: String(s.to || 'Devin').slice(0, 60), text: String(s.text || "Move anyone who's no longer in the campaign. Move their channels to archive.").slice(0, 1000),
+  if (s.text === "Move anyone who's no longer in the campaign. Move their channels to archive.") s.text = '';
+  return { enabled: s.enabled !== false, to: String(s.to || 'Devin').slice(0, 60), text: String(s.text || "Move anyone who's no longer in the CapCut campaign. Move their CapCut channels to archive.").slice(0, 1000),
     times: (Array.isArray(s.times) ? s.times : ['12:00', '18:00', '00:00']).filter(t => /^([01]\d|2[0-3]):[0-5]\d$/.test(t)).slice(0, 6) }; };
 function queueSlackReminder(source) { const C = remindCfg(), q = getQueue();
   if (q.some(a => a.type === 'slack_msg' && ['pending', 'running'].includes(a.status))) return { error: 'one is already waiting to go out' };
