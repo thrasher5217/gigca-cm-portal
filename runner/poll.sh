@@ -155,7 +155,8 @@ if [[ -n "$sends" && "$sends" != "[]" ]]; then
   exit 0
 fi
 
-# Offboarding one creator: goodbye message, kick, archive the channel (Discord, in Chrome); the portal then removes them in LaunchPoint.
+# Offboarding one creator: the "Offboarded <date>" note, then a kick (Discord, in Chrome); the portal then removes them in LaunchPoint.
+# Channels aren't archived here: Devin archives them (the portal reminds him in Slack three times a day).
 oid=$(json_get "$resp" offboard.id)
 if [[ -n "$oid" ]]; then
   ob=$(osascript -l JavaScript -e 'function run(a){return JSON.stringify(JSON.parse(a[0]).offboard)}' "$resp" 2>/dev/null)
@@ -170,7 +171,7 @@ if [[ -n "$oid" ]]; then
         --allowedTools "ToolSearch,Read,mcp__claude-in-chrome" 2>&1)
   print -r -- "$out" | tail -20 | sed 's/^/    /' >> "$LOG"
   step() { local l; l=$(print -r -- "$out" | grep -E "^STEP $1 " | tail -1); l="${l#STEP $1 }"; [[ -z "$l" ]] && l="failed - $(explain "$out" "the Mac Mini did not report this step. Check Discord")"; print -r -- "$l"; }
-  oreport "$(step message)" "$(step kick)" "$(step archive)"
+  oreport "$(step message)" "$(step kick)" "skipped (Devin archives channels)"
   log "offboard finished"
   exit 0
 fi
@@ -192,6 +193,25 @@ if [[ -n "$avid" ]]; then
   print -r -- "$out" | awk '/^APPROVE_JSON_START$/{f=1;next}/^APPROVE_JSON_END$/{f=0}f' > "$OUTF"
   if [[ -s "$OUTF" ]]; then areport "$OUTF"; log "approvals done"
   else why=$(print -r -- "$out" | grep -E '^RESULT: failed' | tail -1); afailj "$(explain "$out" "${why#RESULT: failed - }")"; fi
+  exit 0
+fi
+
+# A scheduled Slack DM (the reminders to Devin): open Slack in Chrome, send the one message, report back.
+smid=$(json_get "$resp" slackMsg.id)
+if [[ -n "$smid" ]]; then
+  smsg=$(osascript -l JavaScript -e 'function run(a){const o=JSON.parse(a[0]).slackMsg;return JSON.stringify({to:o.to,text:o.text})}' "$resp" 2>/dev/null)
+  sreport() { local body; body=$(osascript -l JavaScript -e 'function run(a){return JSON.stringify({ok:a[0]==="1",detail:a[1]})}' "$1" "$2")
+    curl -fsS -m 20 -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d "$body" "$PORTAL/api/runner/slackmsg/$smid" >/dev/null 2>&1 || log "could not report slack message $smid"; }
+  log "slack message start id=$smid"
+  git -C "$DIR" pull --ff-only -q >/dev/null 2>&1 || log "git pull failed; using the scripts already here"
+  [[ -x "$CLAUDE" ]] || { sreport 0 "Claude Code is not installed on the Mac Mini"; exit 1; }
+  prompt="$(<"$DIR/runner/slack.md")"$'\n\n'"SLACK=$smsg"
+  out=$(cd "$DIR" && perl -e 'alarm shift; exec @ARGV' 600 "$CLAUDE" -p "$prompt" --chrome --no-session-persistence \
+        --allowedTools "ToolSearch,Read,mcp__claude-in-chrome" 2>&1)
+  print -r -- "$out" | tail -12 | sed 's/^/    /' >> "$LOG"
+  line=$(print -r -- "$out" | grep -E '^(SENT|FAILED)' | tail -1)
+  if [[ "$line" == "SENT" ]]; then sreport 1 ""; log "slack message sent"
+  else sreport 0 "$(explain "$out" "${line#FAILED - }")"; log "slack message failed: ${line:-no result}"; fi
   exit 0
 fi
 

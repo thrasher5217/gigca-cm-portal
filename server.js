@@ -124,7 +124,7 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
   const rn = readJson(RUNNER, {}), q = getQueue(), now = new Date().toISOString();
   rn.lastPollAt = now; rn.host = String((req.body || {}).host || '').slice(0, 60);
   const ch = (req.body || {}).chrome; rn.chrome = typeof ch === 'boolean' ? ch : null; // null = an older runner that doesn't report it
-  if (q.some(a => (a.type === 'rescan' || a.type === 'audit' || a.type === 'brief' || a.type === 'offboard' || a.type === 'approve_videos' || a.live) && a.status === 'running')) { writeJson(RUNNER, rn); return res.json({ scope: null, why: 'the Mac Mini is busy' }); }
+  if (q.some(a => (a.type === 'rescan' || a.type === 'audit' || a.type === 'brief' || a.type === 'offboard' || a.type === 'approve_videos' || a.type === 'slack_msg' || a.live) && a.status === 'running')) { writeJson(RUNNER, rn); return res.json({ scope: null, why: 'the Mac Mini is busy' }); }
   // Replies to send go first: they're quick. A waiting scan is picked up on the next poll, 30 seconds later.
   const sends = q.filter(a => a.type === 'discord_send' && a.live && a.status === 'pending').slice(0, 10);
   if (sends.length) {
@@ -141,6 +141,8 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
       if (nowMs >= at - 16 * 60000 && nowMs < at - 4 * 60000 && !rn.pingScans[key]) { rn.pingScans[key] = now;
         if (!q.some(a => a.type === 'rescan' && ['pending', 'running'].includes(a.status))) q.push({ id: crypto.randomUUID(), type: 'rescan', scope: 'parts:dc.capcut', source: 'check-in text', status: 'pending', createdAt: now }); } });
     for (const k of Object.keys(rn.pingScans)) if (nowMs - Date.parse(k) > 864e5) delete rn.pingScans[k]; }
+  const smj = q.find(a => a.type === 'slack_msg' && a.status === 'pending');
+  if (smj) { smj.status = 'running'; smj.startedAt = now; writeJson(QUEUE, q); writeJson(RUNNER, rn); return res.json({ scope: null, slackMsg: { id: smj.id, to: smj.to, text: smj.text } }); }
   const apj = q.find(a => a.type === 'approve_videos' && a.status === 'pending');
   if (apj) { apj.status = 'running'; apj.startedAt = now; writeJson(QUEUE, q); writeJson(RUNNER, rn); return res.json({ scope: null, approveVideos: { id: apj.id, guildId: apj.guildId, channels: apj.channels } }); }
   let picked = q.filter(a => a.type === 'rescan' && a.status === 'pending');
@@ -189,7 +191,7 @@ app.post('/api/runner/finish', runnerAuth, (req, res) => {
 // Scans get 40 minutes, sends 15. A send that times out may still have gone out, so check the channel before retrying.
 setInterval(() => {
   const q = getQueue(), now = Date.now(); let n = 0;
-  q.forEach(a => { const lim = (a.live ? 15 : a.type === 'offboard' ? 20 : a.type === 'approve_videos' ? 30 : a.type === 'audit' ? 25 : a.type === 'brief' ? 30 : 40) * 60000; if (a.status === 'running' && a.startedAt && +new Date(a.startedAt) < now - lim) { a.status = 'failed'; a.finishedAt = new Date().toISOString(); a.detail = a.live ? 'no report from the Mac Mini after 15 minutes. Check the channel before sending again' : a.type === 'audit' ? 'no report from the Mac Mini after 25 minutes (asleep, restarted or offline?)' : 'no report from the Mac Mini after 40 minutes'; n++; } });
+  q.forEach(a => { const lim = (a.live ? 15 : a.type === 'slack_msg' ? 15 : a.type === 'offboard' ? 20 : a.type === 'approve_videos' ? 30 : a.type === 'audit' ? 25 : a.type === 'brief' ? 30 : 40) * 60000; if (a.status === 'running' && a.startedAt && +new Date(a.startedAt) < now - lim) { a.status = 'failed'; a.finishedAt = new Date().toISOString(); a.detail = a.live ? 'no report from the Mac Mini after 15 minutes. Check the channel before sending again' : a.type === 'audit' ? 'no report from the Mac Mini after 25 minutes (asleep, restarted or offline?)' : 'no report from the Mac Mini after 40 minutes'; n++; } });
   if (n) writeJson(QUEUE, q);
 }, 60000);
 app.post('/api/runner/actions/:id', runnerAuth, (req, res) => {
@@ -309,7 +311,7 @@ app.post('/api/runner/offboard/:id', runnerAuth, async (req, res) => {
   const q = getQueue(), a = q.find(x => x.id === req.params.id && x.type === 'offboard');
   if (!a) return res.status(404).json({ error: 'not found' });
   const inS = (req.body || {}).steps || {}, cl = v => String(v || 'no report').slice(0, 200);
-  a.steps = { message: a.text ? cl(inS.message) : 'skipped (no message)', kick: cl(inS.kick), archive: cl(inS.archive) };
+  a.steps = { message: a.text ? cl(inS.message) : 'skipped (no message)', kick: cl(inS.kick) };
   writeJson(QUEUE, q); res.json({ ok: true });
   let lp;
   try { if (!lpApi.enabled()) throw new Error('LAUNCHPOINT_API_KEY is not set'); if (!a.programId) throw new Error('no LaunchPoint program id for CapCut');
@@ -325,6 +327,13 @@ app.post('/api/runner/offboard/:id', runnerAuth, async (req, res) => {
 });
 // What LaunchPoint would remove (shown in the confirm popup before offboarding). Changes nothing.
 app.post('/api/videos/approve-now', (req, res) => { const r = queueVideoApprovals('pressed Approve now'); res.status(r && r.error ? 400 : 200).json(r); });
+app.post('/api/runner/slackmsg/:id', runnerAuth, (req, res) => {
+  const q = getQueue(), a = q.find(x => x.id === req.params.id && x.type === 'slack_msg'); if (!a) return res.status(404).json({ error: 'not found' });
+  const b = req.body || {}, now = new Date().toISOString(); a.status = b.ok ? 'done' : 'failed'; a.detail = b.ok ? '' : String(b.detail || 'not sent').slice(0, 300); a.finishedAt = now; writeJson(QUEUE, q);
+  const log = readJson(SLACKLOG, { items: [] }); log.items = [{ at: now, to: a.to, source: a.source, ok: !!b.ok, detail: a.detail }].concat(log.items || []).slice(0, 60); writeJson(SLACKLOG, log);
+  res.json({ ok: true });
+});
+app.post('/api/reminders/send-now', (req, res) => { const r = queueSlackReminder('pressed Send now'); res.status(r.error ? 400 : 200).json(r); });
 // The Mac Mini reports which reviews it approved in Discord.
 app.post('/api/runner/approvals/:id', runnerAuth, (req, res) => {
   const q = getQueue(), a = q.find(x => x.id === req.params.id && x.type === 'approve_videos'); if (!a) return res.status(404).json({ error: 'not found' });
@@ -443,7 +452,7 @@ const DEFAULT_CAMPAIGNS = [
   { id: 'astrocade', name: 'Astrocade', role: 'GigaCM', active: false }];
 const getSettings = () => { const s = readJson(SETTINGS, {}); const by = new Map((s.campaigns || []).map(c => [c.id, c]));
   return { ...s, campaigns: [...DEFAULT_CAMPAIGNS.map(d => ({ ...d, ...(by.get(d.id) || {}) })), ...(s.campaigns || []).filter(c => !DEFAULT_CAMPAIGNS.some(d => d.id === c.id))] }; };
-app.get('/api/state', (req, res) => res.json({ ...getState(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg(), job: getQueue().filter(a => a.type === 'approve_videos').slice(-1)[0] || null }, applications: readJson(APPS, null), settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
+app.get('/api/state', (req, res) => res.json({ ...getState(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), devinReminder: { cfg: remindCfg(), log: (readJson(SLACKLOG, { items: [] }).items || []).slice(0, 10), job: getQueue().filter(a => a.type === 'slack_msg').slice(-1)[0] || null }, videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg(), job: getQueue().filter(a => a.type === 'approve_videos').slice(-1)[0] || null }, applications: readJson(APPS, null), settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
 app.post('/api/settings', (req, res) => {
   const b = req.body || {}, cur = readJson(SETTINGS, {}), list = getSettings().campaigns;
   if (Array.isArray(b.campaigns)) cur.campaigns = list.map(c => { const u = b.campaigns.find(x => x && x.id === c.id) || {};
@@ -454,6 +463,8 @@ app.post('/api/settings', (req, res) => {
     for (const [k, v] of Object.entries(b.cms).slice(0, 20)) if (/^[a-z0-9-]{1,30}$/.test(k)) cur.cms[k] = (Array.isArray(v) ? v : String(v || '').split(',')).map(x => String(x).trim().slice(0, 80)).filter(Boolean).slice(0, 10); }
   if (typeof b.autoApproveWarmups === 'boolean') cur.autoApproveWarmups = b.autoApproveWarmups;
   if (typeof b.autoApproveVideos === 'boolean') cur.autoApproveVideos = b.autoApproveVideos;
+  if (b.devinReminder && typeof b.devinReminder === 'object') { const d = b.devinReminder; cur.devinReminder = { enabled: d.enabled !== false, to: String(d.to || 'Devin').trim().slice(0, 60) || 'Devin',
+    text: String(d.text || '').trim().slice(0, 1000) || "Move anyone who's no longer in the campaign. Move their channels to archive.", times: (Array.isArray(d.times) ? d.times : []).map(String).filter(t => /^([01]\d|2[0-3]):[0-5]\d$/.test(t)).slice(0, 6) }; }
   if (typeof b.videoApproveTime === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(b.videoApproveTime)) cur.videoApproveTime = b.videoApproveTime;
   if (b.pings && typeof b.pings === 'object') { const t = (Array.isArray(b.pings.times) ? b.pings.times : []).map(String).filter(x => /^([01]\d|2[0-3]):[0-5]\d$/.test(x)).slice(0, 6);
     cur.pings = { enabled: b.pings.enabled !== false, times: t.length ? t : PING_DEFAULT.times, allClear: b.pings.allClear !== false }; }
@@ -485,7 +496,7 @@ app.post('/api/actions', async (req, res) => {
   const list = Array.isArray(req.body) ? req.body : [req.body], q = getQueue(), out = [];
   for (const a of list) {
     if (!['discord_send', 'rescan', 'audit', 'brief', 'offboard'].includes(a.type)) return res.status(400).json({ error: 'unknown action type' });
-    if (a.type === 'offboard') { // remove from LaunchPoint, kick from Discord, archive the channel (CapCut only)
+    if (a.type === 'offboard') { // "Offboarded <date>" note in their channel, kick from Discord, remove from LaunchPoint (CapCut only; Devin archives channels)
       const st = readJson(STATE, null), c = st && (st.campaigns || []).find(x => x.id === a.campaign), x = c && (c.creators || []).find(y => y.id === a.creatorId);
       if (a.campaign !== 'capcut' || !x) return res.status(400).json({ error: 'offboarding needs a CapCut creator the portal knows' });
       if (!/^\d{15,22}$/.test(String(x.channelId || '')) || !/^\d{15,22}$/.test(String(c.guildId || '1569756845319520387'))) return res.status(400).json({ error: 'no Discord channel on file for this creator; rescan CapCut first' });
@@ -554,6 +565,20 @@ const APPROVALS = path.join(DATA_DIR, 'approvals.json');
 // hasn't decided yet in his own CapCut creator channels (his coach category). Never through the LaunchPoint API.
 // If the Mac Mini is offline at 11, the job waits and runs as soon as it checks in.
 const VAPPR = path.join(DATA_DIR, 'video-approvals.json');
+// Slack reminders (default: DM Devin at 12 PM, 6 PM and midnight Chicago to archive channels of people no longer on the campaign).
+// Sent by the Mac Mini in Slack in Chrome. Each time slot is queued once; if the Mac Mini is busy it goes out as soon as it's free.
+const SLACKLOG = path.join(DATA_DIR, 'slack-reminders.json');
+const remindCfg = () => { const s = (readJson(SETTINGS, {}) || {}).devinReminder || {};
+  return { enabled: s.enabled !== false, to: String(s.to || 'Devin').slice(0, 60), text: String(s.text || "Move anyone who's no longer in the campaign. Move their channels to archive.").slice(0, 1000),
+    times: (Array.isArray(s.times) ? s.times : ['12:00', '18:00', '00:00']).filter(t => /^([01]\d|2[0-3]):[0-5]\d$/.test(t)).slice(0, 6) }; };
+function queueSlackReminder(source) { const C = remindCfg(), q = getQueue();
+  if (q.some(a => a.type === 'slack_msg' && ['pending', 'running'].includes(a.status))) return { error: 'one is already waiting to go out' };
+  q.push({ id: crypto.randomUUID(), type: 'slack_msg', source, to: C.to, text: C.text, status: 'pending', createdAt: new Date().toISOString() }); writeJson(QUEUE, q); return { queued: true }; }
+setInterval(() => { const C = remindCfg(); if (!C.enabled) return; const rn = readJson(RUNNER, {}), now = Date.now(); rn.remindSlots = rn.remindSlots || {}; let changed = false;
+  for (const t of C.times) { let at = chiAt(t, now); if (at > now) at = chiAt(t, now - 864e5); const key = t + '@' + new Date(at).toISOString();
+    if (now - at < 2 * 36e5 && !rn.remindSlots[key]) { rn.remindSlots[key] = new Date().toISOString(); changed = true; queueSlackReminder(t === '00:00' ? 'midnight' : t); } }
+  for (const k of Object.keys(rn.remindSlots)) if (now - Date.parse(rn.remindSlots[k]) > 3 * 864e5) { delete rn.remindSlots[k]; changed = true; }
+  if (changed) writeJson(RUNNER, rn); }, 60000);
 const vapprCfg = () => { const s = readJson(SETTINGS, {}) || {}; return { enabled: s.autoApproveVideos !== false, time: /^([01]\d|2[0-3]):[0-5]\d$/.test(s.videoApproveTime || '') ? s.videoApproveTime : '23:00' }; };
 function tyChannels() {
   const st = readJson(STATE, null), c = st && (st.campaigns || []).find(x => x.id === 'capcut'), ch = (c && c.discord && c.discord.channels) || {};
