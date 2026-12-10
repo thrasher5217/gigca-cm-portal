@@ -11,7 +11,7 @@ HARD RULES
 STEP 0: SCOPE
 The last line of this prompt is "SCOPE=<value>", set by the runner. Use it only if it exactly matches one of these forms; otherwise use all.
 - all -> steps 4 and 5, everything.
-- capcut | artlist | creatify | melius | yri -> step 4 for that one campaign; skip step 5.
+- capcut | artlist | creatify | melius | stash | yri -> step 4 for that one campaign; skip step 5.
 - channel:<campaign>:<digits> (campaign is one of the five above; digits is a Discord channel id) -> step 4 for that single channel only; skip step 5.
 - dms -> step 4 for DMs only; skip step 5.
 - slack -> step 5 only.
@@ -35,7 +35,7 @@ javascript_tool notes: a call times out at 45 seconds, so never wait longer than
 
 STEP 3: (removed) LaunchPoint comes from the portal's LaunchPoint API. Never open dashboard.launchpointhq.com.
 
-STEP 4: DISCORD (creator channels for CapCut, Artlist, Creatify, Melius, YRI's Team Ty in the UGC University server, Ty's DMs, and the Launchpoint Coaches server, minus its Polymarket categories and the Launchpoint Hotline channel)
+STEP 4: DISCORD (creator channels for CapCut, Artlist, Creatify, Melius, Stash, YRI's Team Ty in the UGC University server, Ty's DMs, and the Launchpoint Coaches server, minus its Polymarket categories and the Launchpoint Hotline channel)
 Navigate the tab to https://discord.com/channels/@me. If it shows a login page, record "Discord: logged out" and skip to step 5. Otherwise run discord.js (with the scope line first when scoped). When SCOPE has no Discord pieces, skip this step. A full run walks about 250 channels and takes 8 to 12 minutes. Poll `JSON.stringify({done: window.__disc.done, progress: window.__disc.progress, errors: window.__disc.errors})` every 30 seconds (every 10 seconds for a single channel) until done is true.
 Then read `window.__disc.mine` (an array of strings, one per creator of Ty's who spoke last and is waiting, on CapCut or YRI: key | hours waiting | what the coach last said | what the creator said). The key is "#channel" for CapCut and "yri #channel" for YRI; use the key exactly as given in drafts and acks. It also holds lines keyed "tag <campaign> #channel": someone wrote @Ty in a creator channel of any campaign (whoever the coach is) and is waiting on Ty himself. Draft Ty's reply to whoever tagged him the same way; CapCut facts apply only to tag capcut lines. It can be empty. If strings are cut off, read them in slices. Also read `(window.__disc.dms||[]).length`, and `window.__disc.coachLines` (an array of strings, one per Launchpoint Coaches channel where a CM, coach or leadership needs Ty: key | hours | why (mention, your channel, leadership, question) | what Ty last said | what they said; the key is "coaches #channel"). It can be empty.
 For each item decide:

@@ -12,6 +12,7 @@ const CAMPAIGNS = [
   { id: '4caad8fb-2d1d-4207-86c6-0386a84418bc', name: 'Artlist', cid: 'artlist', role: 'oversight', re: /\bartlist\b/i },
   { id: 'a54e33c7-1fef-48bb-8afd-f7e7212225ab', name: 'Creatify', cid: 'creatify', role: 'oversight', re: /\bcreatify\b/i },
   { id: '82b90bac-8d38-4d08-b101-39702efb9b1c', name: 'Melius', cid: 'melius', role: 'oversight', re: /\bmelius\b/i },
+  { id: null, name: 'Stash', cid: 'stash', role: 'oversight', re: /\bstash\b/i }, // found by name in LaunchPoint
   { id: null, name: 'YRI', cid: 'yri', role: 'cm', re: /\bYRI\b/i },
 ];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -56,7 +57,7 @@ async function all(path, params, limit) {
   return out;
 }
 async function findProgram(re) {
-  for (const term of ['YRI', 'Artlist', 'CapCut', 'Creatify', 'Melius']) {
+  for (const term of ['YRI', 'Artlist', 'CapCut', 'Creatify', 'Melius', 'Stash']) {
     if (!re.test(term)) continue;
     const j = await get('/programs', { search: term, limit: 25 }).catch(() => null);
     const hit = (j && j.data || []).find(p => re.test(p.name) && p.status !== 'archived' && p.status !== 'draft') || (j && j.data || []).find(p => re.test(p.name));
