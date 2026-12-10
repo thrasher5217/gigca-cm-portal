@@ -56,6 +56,13 @@ async function all(path, params, limit) {
   }
   return out;
 }
+// A program's formats (its briefs). LaunchPoint has no "added" date for a format, so the portal keeps the date it first
+// saw each one (formats that already existed when tracking began keep that start date, marked as "before").
+async function programFormats(programId) {
+  try { const j = await get(`/programs/${encodeURIComponent(programId)}`); const d = j.data || j, b = d.briefs || d.formats || [];
+    return Array.isArray(b) ? b.map(x => ({ id: x.id, name: String(x.title || x.name || '').trim(), createdAt: x.createdAt ? new Date(x.createdAt).toISOString() : null, activeFrom: x.activeFrom ? new Date(x.activeFrom).toISOString() : null, activeUntil: x.activeUntil ? new Date(x.activeUntil).toISOString() : null })).filter(x => x.name) : null; }
+  catch (e) { return null; }
+}
 async function findProgram(re) {
   for (const term of ['YRI', 'Artlist', 'CapCut', 'Creatify', 'Melius', 'Stash']) {
     if (!re.test(term)) continue;
@@ -75,10 +82,8 @@ function formatStats(posts, today, ids) {
     cur.t = cur.t || String(p.title || '').trim() || null; cur.v += p.views || 0; if (p.uploadedAt && chiDate(p.uploadedAt) < cur.d) cur.d = chiDate(p.uploadedAt); groups.set(g, cur); }
   const vids = [...groups.values()], win = from => vids.filter(v => !from || v.d >= from);
   const agg = list => { const m = new Map(), tot = list.reduce((a, v) => a + v.v, 0);
-    for (const v of list) { const k = v.t || '(no format)', e = m.get(k) || { name: k, views: 0, videos: 0, cr: new Set() }; e.views += v.v; e.videos++; e.cr.add(v.c); m.set(k, e); }
-    const rows = [...m.values()].sort((a, b) => b.views - a.views), top = rows.slice(0, 15), rest = rows.slice(15);
-    const out = top.map(e => ({ name: e.name, views: e.views, videos: e.videos, creators: e.cr.size, share: tot ? +(e.views / tot * 100).toFixed(1) : 0 }));
-    if (rest.length) { const v = rest.reduce((a, e) => a + e.views, 0); out.push({ name: `Other formats (${rest.length})`, views: v, videos: rest.reduce((a, e) => a + e.videos, 0), creators: null, share: tot ? +(v / tot * 100).toFixed(1) : 0, other: true }); }
+    for (const v of list) { const k = v.t || '(no format)', e = m.get(k) || { name: k, views: 0, videos: 0, cr: new Set(), first: v.d }; e.views += v.v; e.videos++; e.cr.add(v.c); if (v.d && (!e.first || v.d < e.first)) e.first = v.d; m.set(k, e); }
+    const out = [...m.values()].sort((a, b) => b.views - a.views).map(e => ({ name: e.name, views: e.views, videos: e.videos, creators: e.cr.size, first: e.first || null, share: tot ? +(e.views / tot * 100).toFixed(1) : 0 }));
     return { totalViews: tot, videos: list.length, formats: out }; };
   return { d7: agg(win(addDay(today, -6))), d30: agg(win(addDay(today, -29))), all: agg(win(null)) };
 }
@@ -146,7 +151,12 @@ async function sync({ readState, mergeState, log = console.log } = {}) {
         try { creators = await all('/creators', { programId: pid }, 100); }
         catch (e) { const alt = await findProgram(camp.re); if (!alt || alt === pid) throw e; pid = alt; notes[camp.cid] = `saved program id failed; found ${camp.name} by name`; creators = await all('/creators', { programId: pid }, 100); }
         const posts = await all('/posts', { program: pid }, 500);
-        done.push(build(camp, pid, creators, posts, (cur.campaigns || []).find(c => c.id === camp.cid)));
+        const prevC = (cur.campaigns || []).find(c => c.id === camp.cid), briefs = await programFormats(pid), built = build(camp, pid, creators, posts, prevC);
+        if (briefs) { const seen = { ...((prevC && prevC.formatSeen) || {}) }, start = (prevC && prevC.formatSeenStart) || new Date().toISOString(), first = !(prevC && prevC.formatSeenStart);
+          for (const b of briefs) if (!seen[b.id]) seen[b.id] = first ? 'before' : new Date().toISOString();
+          Object.assign(built, { formatCatalog: briefs.map(b => ({ ...b, seen: seen[b.id] })), formatSeen: seen, formatSeenStart: start }); }
+        else if (prevC && prevC.formatCatalog) Object.assign(built, { formatCatalog: prevC.formatCatalog, formatSeen: prevC.formatSeen, formatSeenStart: prevC.formatSeenStart });
+        done.push(built);
       } catch (e) { errs[camp.cid] = String(e.message || e).slice(0, 200); }
     }
     const status = Object.keys(errs).length ? 'partial: ' + Object.entries(errs).map(([k, v]) => `${k} ${v}`).join('; ') : 'ok';
