@@ -811,6 +811,7 @@ function describeScope(s,c){
   s=s||'all';
   if(s==='all')return 'Full check';
   if(CAMPS.includes(s))return NAMES[s]+' · messages + analytics';
+  if(s==='mine')return 'Your CapCut channels';
   if(s==='dms')return 'Discord DMs';if(s==='slack')return 'Slack';if(s==='coaches')return 'Coaches server only';
   if(s.startsWith('channel:')){const [,k,id]=s.split(':'),v=((camp(k)||{}).discord||{}).channels||{};return NAMES[k]+' · '+(v[id]?'#'+v[id].name:'one channel')}
   const p=s.slice(6).split(','), out=[];
@@ -1021,7 +1022,7 @@ function vCampaign(id,sub){
     ...(id==='capcut'?[['approvals','Approvals',null],['scale','Offer 5/day',null],['mass','Mass message',null],['offboard','Ready to offboard',offList(c).length,offList(c).length>0]]:[]),...(cap?[['queue','Queue',null]]:[])];
   const cur=sub&&tabs.some(t=>t[0]===sub)?sub:(cap?'reply':tagsOf(c).length?'tagged':'summary');
   let h=`<div class="tabs">${tabs.map(([k,l,n,hot])=>`<a href="#${id}/${encodeURIComponent(k)}" class="${k===cur?'on':''}">${esc(l)}${n?`<span class="cnt ${hot?'hot':''}">${n}</span>`:''}</a>`).join('')}</div>`;
-  h+=`<div class="bar" style="margin-top:-8px"><span class="hint">Analytics ${ago(c.scannedAt)} · Discord messages ${c.discordScannedAt?ago(c.discordScannedAt):'not scanned yet'}</span><span class="sp"></span><button class="sm ghost" data-rescan="parts:dc.${id}">↻ Messages</button><button class="sm ghost" data-rescan="parts:lp.${id}">↻ Analytics</button></div>${id==='yri'&&!c.scannedAt?'<p class="hint" style="margin-top:-4px">No LaunchPoint analytics for YRI yet, so posting checks are empty. Replies come from Team Ty in the UGC University Discord.</p>':''}`;
+  h+=`<div class="bar" style="margin-top:-8px"><span class="hint">Analytics ${ago(c.scannedAt)} · Discord messages ${c.discordScannedAt?ago(c.discordScannedAt):'not scanned yet'}</span><span class="sp"></span>${id==='capcut'?'<button class="sm ghost" data-rescan="mine" title="Just your own creator channels (a few minutes)">↻ My channels</button>':''}<button class="sm ghost" data-rescan="parts:dc.${id}">↻ Messages</button><button class="sm ghost" data-rescan="parts:lp.${id}">↻ Analytics</button></div>${id==='yri'&&!c.scannedAt?'<p class="hint" style="margin-top:-4px">No LaunchPoint analytics for YRI yet, so posting checks are empty. Replies come from Team Ty in the UGC University Discord.</p>':''}`;
   if(cur==='reply')return h+vReply(c);
   if(cur==='new')return h+vNew(c);
   if(cur==='approvals')return h+videoLog(c)+warmupLog(c);
@@ -1365,6 +1366,8 @@ function vSettings(){
     <td><select data-setrole="${i}">${['CM','Coach','GigaCM'].map(r=>`<option ${o.role===r?'selected':''}>${r}</option>`).join('')}</select></td>
     <td><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-setactive="${i}" ${o.active?'checked':''}> ${o.active?'Active':'Not active'}</label></td></tr>`).join('')}</tbody></table></div>
   <div class="bar"><button class="pri" data-savesettings="1">Save</button><button class="ghost" data-resetsettings="1">Undo changes</button>${live?'':'<span class="hint">Preview: not saved</span>'}</div>
+  <h2>Hourly check of your CapCut channels</h2><div class="card">${(()=>{const M=S.mineCheck||{enabled:true,from:8,to:24};const opt=(v,sel)=>Array.from({length:25},(_,h)=>h).filter(h=>v==='from'?h<24:h>0).map(h=>`<option value="${h}" ${h===sel?'selected':''}>${h===24||h===0?'12 AM':h===12?'12 PM':h>12?(h-12)+' PM':h+' AM'}</option>`).join('');
+    return `<div class="bar"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="mc_on" ${M.enabled?'checked':''}> Check just your CapCut creator channels every hour (at :13) from</label><select id="mc_from">${opt('from',M.from)}</select><span class="hint">to</span><select id="mc_to">${opt('to',M.to)}</select><span class="hint">Central</span><button class="pri sm" data-mcsave="1">Save</button></div><div class="hint">Takes a few minutes on the Mac Mini and only updates your own channels. Skipped when a full check is already running or waiting. The full checks at :43 still cover everything.</div>`})()}</div>
   <h2>Slack reminder to Devin</h2><div class="card">${(()=>{const D=S.devinReminder||{cfg:{enabled:true,to:'Devin',text:"Move anyone who's no longer in the CapCut campaign. Move their CapCut channels to archive.",times:['12:00','18:00','00:00']},log:[]},C=D.cfg,busy=D.job&&['pending','running'].includes(D.job.status);
     return `<div class="bar"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="dv_on" ${C.enabled?'checked':''}> Send a Slack DM to</label><input id="dv_to" value="${esc(C.to)}" style="width:140px"><span class="hint">at</span>${C.times.concat(['','','']).slice(0,3).map(t=>`<input type="time" class="dv_t" value="${esc(t)}" style="width:118px">`).join('')}<span class="hint">Central</span></div>
     <textarea id="dv_text" rows="2">${esc(C.text)}</textarea>
@@ -1796,6 +1799,7 @@ function renderMenu(){
 function phasesFor(scope){
   if(scope==='all')return [['discord','Discord',14,'discordAt'],['slack','Slack',1.5,'finishedAt']];
   if(/^channel:/.test(scope))return [['discord','Discord channel',2.5,'finishedAt']];
+  if(scope==='mine')return [['discord','Your CapCut channels',4,'finishedAt']];
   if(scope==='dms')return [['discord','Discord DMs',3,'finishedAt']];
   if(scope==='slack')return [['slack','Slack',3,'finishedAt']];
   if(scope==='coaches')return [['discord','Coaches server',3,'finishedAt']];
@@ -1856,7 +1860,7 @@ async function sendTo(ids,text){
 }
 async function rescan(scope){if(await act([{type:'rescan',scope}]))toast(fireMsg());$('#menu').classList.remove('on');render()}
 document.addEventListener('click',async e=>{
-  const t=e.target.closest('[data-rescan],[data-recheck],[data-copyreply],[data-welcome],[data-copyta],[data-bulk],[data-cancel],[data-fc],[data-ff],[data-who],[data-tf],[data-markread],[data-unread],[data-showread],[data-sendreply],[data-sendcoach],[data-cof],[data-sendwelcome],[data-rank],[data-clearq],[data-rcamp],[data-runaudit],[data-openmenu],[data-fullaudit],[data-jobinfo],[data-jobclose],[data-jobstop],[data-det],[data-detclose],[data-dismiss],[data-brief],[data-chat],[data-savesettings],[data-resetsettings],[data-mmsend],[data-mmreset],[data-offboard],[data-calday],[data-ccheck],[data-ccsave],[data-fvw],[data-askchip],[data-asknew],[data-askhide],[data-askshow],[data-askcopy],[data-payopen],[data-saverates],[data-apsave],[data-vasave],[data-vapprnow],[data-dvsave],[data-dvnow],[data-pgsave],[data-pgtest],[data-pgprev],[data-incopen],[data-fmc],[data-fmf],[data-fmopen],[data-fmrefresh],[data-savetpl],[data-weeklysend],#mm_send,#scanbtn,#runparts')||e.target, d=t.dataset||{};
+  const t=e.target.closest('[data-rescan],[data-recheck],[data-copyreply],[data-welcome],[data-copyta],[data-bulk],[data-cancel],[data-fc],[data-ff],[data-who],[data-tf],[data-markread],[data-unread],[data-showread],[data-sendreply],[data-sendcoach],[data-cof],[data-sendwelcome],[data-rank],[data-clearq],[data-rcamp],[data-runaudit],[data-openmenu],[data-fullaudit],[data-jobinfo],[data-jobclose],[data-jobstop],[data-det],[data-detclose],[data-dismiss],[data-brief],[data-chat],[data-savesettings],[data-resetsettings],[data-mmsend],[data-mmreset],[data-offboard],[data-calday],[data-ccheck],[data-ccsave],[data-fvw],[data-askchip],[data-asknew],[data-askhide],[data-askshow],[data-askcopy],[data-payopen],[data-saverates],[data-apsave],[data-vasave],[data-vapprnow],[data-dvsave],[data-dvnow],[data-mcsave],[data-pgsave],[data-pgtest],[data-pgprev],[data-incopen],[data-fmc],[data-fmf],[data-fmopen],[data-fmrefresh],[data-savetpl],[data-weeklysend],#mm_send,#scanbtn,#runparts')||e.target, d=t.dataset||{};
   if(d.dismiss){e.preventDefault();const ids=d.dismiss.split(',');(S.queue||[]).forEach(a=>{if(ids.includes(a.id))a.dismissed=true});render();
     if(live)try{const r=await fetch('api/actions/dismiss',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids})});if(!r.ok)throw 0;await load()}catch(err){toast('Could not clear it')}return}
   if(d.chat){if(d.chat==='open')CHATOPEN=true;else if(d.chat==='close')CHATOPEN=false;else if(d.chat==='clear')CHAT=[];renderChat();return}
@@ -1880,6 +1884,7 @@ document.addEventListener('click',async e=>{
   if(d.incopen){INCOPEN[d.incopen]=!INCOPEN[d.incopen];render();return}
   if(d.pgsave){const times=[...document.querySelectorAll('.pg_t')].map(i=>i.value).filter(Boolean);saveSettings({pings:{enabled:$('#pg_on').checked,allClear:$('#pg_clear').checked,times}},'Check-in texts saved');return}
   if(d.pgtest||d.pgprev){if(!live)return toast('Preview: works on the live portal');try{const r=await fetch(d.pgtest?'api/pings/test':'api/pings/preview',{method:d.pgtest?'POST':'GET'}),j=await r.json();const el=$('#pg_prev');if(el){el.style.display='block';el.textContent=j.preview||'(nothing to send: all clear and “All clear” texts are off)'}toast(d.pgtest?'Test queued · the Mac Mini texts you within 30 seconds':'Preview below');if(d.pgtest)setTimeout(load,40000)}catch(err){toast('Failed: '+err.message)}return}
+  if(d.mcsave){saveSettings({mineCheck:{enabled:$('#mc_on').checked,from:+$('#mc_from').value,to:+$('#mc_to').value}},'Hourly check saved');return}
   if(d.dvsave){saveSettings({devinReminder:{enabled:$('#dv_on').checked,to:$('#dv_to').value,text:$('#dv_text').value,times:[...document.querySelectorAll('.dv_t')].map(i=>i.value).filter(Boolean)}},'Reminder saved');return}
   if(d.dvnow){if(!live)return toast('Preview: works on the live portal');if(!confirm('Send the reminder to '+(($('#dv_to')||{}).value||'Devin')+' in Slack now?'))return;try{const r=await fetch('api/reminders/send-now',{method:'POST'}),j=await r.json();if(!r.ok)throw new Error(j.error);toast('Queued · the Mac Mini sends it shortly');await load()}catch(err){toast('Failed: '+err.message)}return}
   if(d.vasave){saveSettings({autoApproveVideos:$('#va_on').checked,videoApproveTime:$('#va_time').value},'Video approvals saved');return}

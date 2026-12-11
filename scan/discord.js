@@ -228,6 +228,19 @@
         D.channelUpdates = [{ campaign: SC.key, guildId: gid, channelId: SC.channelId, item: r.unanswered[0] || null, tagged: r.tagged[0] || null, info: r.channels[SC.channelId] || null }];
       } catch (e) { D.errors.push('channel: ' + e); }
     }
+    if (SC.mode === 'mine') { // just Ty's own CapCut creator channels; each channel's result replaces only that channel
+      try {
+        const G = GUILDS.find(x => x[0] === 'capcut'), gid = await guildOf(G);
+        go(`/channels/${gid}`); await sleep(3500);
+        const sb = await sidebar(), mine = c => { const k = String(c || '').replace(/['’]s Creators.*$/i, '').trim(); return /^Ty\b/i.test(COACH[k] || k); };
+        const cats = [...new Set(sb.filter(x => !x.isCat && x.catName && G[2].test(x.catName) && mine(x.catName)).map(x => x.catName))];
+        if (!cats.length) throw new Error("no category for Ty's creators found on the CapCut server");
+        const list = sb.filter(x => !x.isCat && cats.includes(x.catName) && !/voice channel|stage channel/i.test(x.name)), chans = [];
+        for (const ch of list) { D.progress = `my channels ${chans.length}/${list.length}`; const msgs = await read(`/channels/${gid}/${ch.id}`, ch.id, needStart(ch.id)).catch(() => []); chans.push({ id: ch.id, name: ch.name.replace(/ \(.*$/, '').replace(/^unread, /, ''), cat: ch.catName, msgs, startLoaded: read.top }); }
+        const r = analyze(chans);
+        D.channelUpdates = chans.map(ch => ({ campaign: 'capcut', guildId: gid, channelId: ch.id, item: r.unanswered.find(u => u.channelId === ch.id) || null, tagged: r.tagged.find(u => u.channelId === ch.id) || null, info: r.channels[ch.id] || null }));
+      } catch (e) { D.errors.push('my channels: ' + e); }
+    }
     for (const G0 of GUILDS.filter(x => SC.mode === 'all' || (SC.mode === 'campaign' && x[0] === SC.key) || (SC.mode === 'parts' && (SC.keys || []).includes(x[0])))) {
       let G = G0; const [key, , re] = G0, opt = G0[3] && !G0[3].fallbackOnly ? G0[3] : null;
       try {

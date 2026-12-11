@@ -51,13 +51,14 @@ const SENDABLE = [...CAMPS, 'coaches']; // live replies Ty sends himself: his cr
   q.forEach(a => { if (a.type === 'discord_send' && a.status === 'pending' && !a.live) { a.status = 'cancelled'; a.detail = 'queued before sending was turned on'; n++; } });
   if (n) writeJson(QUEUE, q); }
 const PART = `((lp|dc)\\.(${CAMPS.join('|')})|dms|slack|coaches)`;
-const SCOPE_OK = new RegExp(`^(all|${CAMPS.join('|')}|dms|slack|coaches|channel:(${CAMPS.join('|')}):\\d{15,22}|parts:${PART}(,${PART})*)$`);
+const SCOPE_OK = new RegExp(`^(all|mine|${CAMPS.join('|')}|dms|slack|coaches|channel:(${CAMPS.join('|')}):\\d{15,22}|parts:${PART}(,${PART})*)$`);
 const ALL_PARTS = [...CAMPS.map(c => 'lp.' + c), ...CAMPS.map(c => 'dc.' + c), 'dms', 'coaches', 'slack'];
 function toParts(s) {
   if (s === 'all') return ALL_PARTS;
   if (CAMPS.includes(s)) return ['lp.' + s, 'dc.' + s];
   if (s === 'dms' || s === 'slack' || s === 'coaches') return [s];
   if (s.startsWith('channel:')) return ['dc.' + s.split(':')[1]];
+  if (s === 'mine') return ['dc.capcut']; // merged with anything else, it widens to all of CapCut's Discord
   return s.slice(6).split(',');
 }
 // One run covers every waiting request: a single scope runs as is, several are merged into the pieces they need.
@@ -151,6 +152,11 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
     const a = { id: crypto.randomUUID(), type: 'rescan', scope: 'all', source: 'schedule', status: 'pending', createdAt: now };
     q.push(a); picked = [a]; rn.lastSlot = slot;
   }
+  // Every hour at :13 from 8 AM through midnight Chicago: just Ty's own CapCut creator channels (a few minutes).
+  { const M = mineCfg(), p = chiParts(Date.now()), h = +p.hour, m = +p.minute, inHours = M.hours.includes(h);
+    const key = `${p.year}-${p.month}-${p.day} ${p.hour}`;
+    if (M.enabled && !picked.length && inHours && m >= M.minute && m < M.minute + 40 && rn.lastMineSlot !== key && !q.some(a => a.type === 'rescan' && ['pending', 'running'].includes(a.status))) {
+      const a = { id: crypto.randomUUID(), type: 'rescan', scope: 'mine', source: 'hourly', status: 'pending', createdAt: now }; q.push(a); picked = [a]; rn.lastMineSlot = key; } }
   if (!picked.length) {
     // The in-depth campaign audit: when asked for, or every 2 days (7 AM to 9 PM Chicago), once nothing else is waiting.
     let au = q.find(a => a.type === 'audit' && a.status === 'pending');
@@ -174,7 +180,7 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
     const rest = toParts(scope).filter(p => !p.startsWith('lp.'));
     if (toParts(scope).some(p => p.startsWith('lp.'))) syncLp();
     if (!rest.length) { picked.forEach(a => { a.status = 'done'; a.startedAt = a.finishedAt = now; a.runScope = scope; a.detail = lpApi.enabled() ? 'LaunchPoint pulled by the API' : 'LaunchPoint API key missing on the server'; }); writeJson(QUEUE, q); writeJson(RUNNER, rn); return res.json({ scope: null }); }
-    send = rest.length === 1 && rest[0] === 'coaches' ? 'coaches' : 'parts:' + rest.join(',');
+    send = scope === 'mine' ? 'mine' : rest.length === 1 && rest[0] === 'coaches' ? 'coaches' : 'parts:' + rest.join(',');
   }
   picked.forEach(a => { a.status = 'running'; a.startedAt = now; a.runScope = scope; });
   if (scope === 'all' && slot) rn.lastSlot = slot; // a manual full scan in the slot window counts as the scheduled one
@@ -452,7 +458,7 @@ const DEFAULT_CAMPAIGNS = [
   { id: 'astrocade', name: 'Astrocade', role: 'GigaCM', active: false }];
 const getSettings = () => { const s = readJson(SETTINGS, {}); const by = new Map((s.campaigns || []).map(c => [c.id, c]));
   return { ...s, campaigns: [...DEFAULT_CAMPAIGNS.map(d => ({ ...d, ...(by.get(d.id) || {}) })), ...(s.campaigns || []).filter(c => !DEFAULT_CAMPAIGNS.some(d => d.id === c.id))] }; };
-app.get('/api/state', (req, res) => res.json({ ...getState(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), devinReminder: { cfg: remindCfg(), log: (readJson(SLACKLOG, { items: [] }).items || []).slice(0, 10), job: getQueue().filter(a => a.type === 'slack_msg').slice(-1)[0] || null }, videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg(), job: getQueue().filter(a => a.type === 'approve_videos').slice(-1)[0] || null }, applications: readJson(APPS, null), settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
+app.get('/api/state', (req, res) => res.json({ ...getState(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), mineCheck: mineCfg(), devinReminder: { cfg: remindCfg(), log: (readJson(SLACKLOG, { items: [] }).items || []).slice(0, 10), job: getQueue().filter(a => a.type === 'slack_msg').slice(-1)[0] || null }, videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg(), job: getQueue().filter(a => a.type === 'approve_videos').slice(-1)[0] || null }, applications: readJson(APPS, null), settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
 app.post('/api/settings', (req, res) => {
   const b = req.body || {}, cur = readJson(SETTINGS, {}), list = getSettings().campaigns;
   if (Array.isArray(b.campaigns)) cur.campaigns = list.map(c => { const u = b.campaigns.find(x => x && x.id === c.id) || {};
@@ -463,6 +469,8 @@ app.post('/api/settings', (req, res) => {
     for (const [k, v] of Object.entries(b.cms).slice(0, 20)) if (/^[a-z0-9-]{1,30}$/.test(k)) cur.cms[k] = (Array.isArray(v) ? v : String(v || '').split(',')).map(x => String(x).trim().slice(0, 80)).filter(Boolean).slice(0, 10); }
   if (typeof b.autoApproveWarmups === 'boolean') cur.autoApproveWarmups = b.autoApproveWarmups;
   if (typeof b.autoApproveVideos === 'boolean') cur.autoApproveVideos = b.autoApproveVideos;
+  if (b.mineCheck && typeof b.mineCheck === 'object') { const f = +b.mineCheck.from, t = +b.mineCheck.to;
+    cur.mineCheck = { enabled: b.mineCheck.enabled !== false, from: Number.isInteger(f) && f >= 0 && f <= 23 ? f : 8, to: Number.isInteger(t) && t >= 1 && t <= 24 ? t : 24 }; }
   if (b.devinReminder && typeof b.devinReminder === 'object') { const d = b.devinReminder; cur.devinReminder = { enabled: d.enabled !== false, to: String(d.to || 'Devin').trim().slice(0, 60) || 'Devin',
     text: String(d.text || '').trim().slice(0, 1000) || "Move anyone who's no longer in the CapCut campaign. Move their CapCut channels to archive.", times: (Array.isArray(d.times) ? d.times : []).map(String).filter(t => /^([01]\d|2[0-3]):[0-5]\d$/.test(t)).slice(0, 6) }; }
   if (typeof b.videoApproveTime === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(b.videoApproveTime)) cur.videoApproveTime = b.videoApproveTime;
@@ -564,6 +572,8 @@ const APPROVALS = path.join(DATA_DIR, 'approvals.json');
 // End of day (default 11:00 PM Chicago): the Mac Mini opens Discord in Chrome and clicks Approve on every video review Ty
 // hasn't decided yet in his own CapCut creator channels (his coach category). Never through the LaunchPoint API.
 // If the Mac Mini is offline at 11, the job waits and runs as soon as it checks in.
+const mineCfg = () => { const s = (readJson(SETTINGS, {}) || {}).mineCheck || {}; const from = Number.isInteger(s.from) ? s.from : 8, to = Number.isInteger(s.to) ? s.to : 24;
+  const hours = []; for (let h = from; h <= to; h++) hours.push(h % 24); return { enabled: s.enabled !== false, from, to, minute: 13, hours }; };
 const VAPPR = path.join(DATA_DIR, 'video-approvals.json');
 // Slack reminders (default: DM Devin at 12 PM, 6 PM and midnight Chicago to archive channels of people no longer on the campaign).
 // Sent by the Mac Mini in Slack in Chrome. Each time slot is queued once; if the Mac Mini is busy it goes out as soon as it's free.

@@ -12,6 +12,7 @@ STEP 0: SCOPE
 The last line of this prompt is "SCOPE=<value>", set by the runner. Use it only if it exactly matches one of these forms; otherwise use all.
 - all -> steps 4 and 5, everything.
 - capcut | artlist | creatify | melius | stash | yri -> step 4 for that one campaign; skip step 5.
+- mine -> step 4 for Ty's own CapCut creator channels only, with exactly this setup line: window.__discScope = {mode:'mine'};  Do not open any other server, skip step 5. It takes a few minutes.
 - channel:<campaign>:<digits> (campaign is one of the five above; digits is a Discord channel id) -> step 4 for that single channel only; skip step 5.
 - dms -> step 4 for DMs only; skip step 5.
 - slack -> step 5 only.
