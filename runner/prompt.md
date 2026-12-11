@@ -9,11 +9,11 @@ HARD RULES
 - Opening Discord channels marks them read; Ty knows and accepts this.
 
 STEP 0: SCOPE
-The last line of this prompt is "SCOPE=<value>", set by the runner. Use it only if it exactly matches one of these forms; otherwise use all.
+The last line of this prompt is "SCOPE=<value>", set by the runner. Use it only if it exactly matches one of these forms. If it matches none of them, do not scan anything: end with "RESULT: failed - unknown scope <value>: the Mac Mini's scripts may be out of date". Never widen a scope to a bigger one.
 - all -> steps 4 and 5, everything.
 - capcut | artlist | creatify | melius | stash | yri -> step 4 for that one campaign; skip step 5.
 - mine -> step 4 for Ty's own CapCut creator channels only, with exactly this setup line: window.__discScope = {mode:'mine'};  Do not open any other server, skip step 5. It takes a few minutes.
-- channel:<campaign>:<digits> (campaign is one of the five above; digits is a Discord channel id) -> step 4 for that single channel only; skip step 5.
+- channel:<campaign>:<digits> (campaign is one of the campaigns above; digits is a Discord channel id) -> step 4 for that single channel only; skip step 5.
 - dms -> step 4 for DMs only; skip step 5.
 - slack -> step 5 only.
 - coaches -> step 4 for the Launchpoint Coaches server ONLY, with exactly this setup line: window.__discScope = {mode:'coaches'};  Do not open any other server, skip step 5, and leave Slack alone. It takes about 3 minutes.
