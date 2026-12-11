@@ -400,6 +400,20 @@ select.apill{padding:4px 26px 4px 10px;appearance:auto}
 .adots{display:inline-flex;gap:4px}.adots i{width:6px;height:6px;border-radius:50%;background:var(--t3);animation:adot 1.2s infinite}.adots i:nth-child(2){animation-delay:.15s}.adots i:nth-child(3){animation-delay:.3s}
 @keyframes adot{0%,80%,100%{opacity:.25;transform:none}40%{opacity:1;transform:translateY(-2px)}}
 @media(max-width:860px){.apill.age{display:none}.ask .hello{font-size:26px}.ask .asub{font-size:14px}.amsg.u div{max-width:88%}.achip{font-size:13px;padding:8px 12px}}
+
+/* ---------- response bar (fixed at the bottom) ---------- */
+#respbar{position:fixed;left:0;right:0;bottom:0;z-index:55;height:22px;background:var(--s3);cursor:pointer;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+#respbar .fill{position:absolute;left:0;top:0;bottom:0;transition:width .6s ease,background-color .6s ease}
+#respbar .lbl{position:absolute;left:0;right:0;top:0;height:22px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:11.5px;font-weight:700;color:var(--text);text-shadow:0 0 3px var(--s1),0 0 2px var(--s1);letter-spacing:.01em}
+#respbar .lbl span{font-weight:500;color:var(--t2)}
+#resppop{position:fixed;left:50%;bottom:30px;transform:translateX(-50%);z-index:56;background:var(--s1);border:1px solid var(--line2);border-radius:14px;box-shadow:var(--shadow);padding:14px 16px;width:min(380px,calc(100vw - 24px));display:none;font-size:13px}
+#resppop.on{display:block;animation:pop .14s ease-out}
+#resppop .r{display:flex;justify-content:space-between;gap:12px;padding:5px 0;border-bottom:1px solid var(--line)}#resppop .r:last-of-type{border-bottom:0}
+#resppop a{text-decoration:none}
+main{padding-bottom:110px}
+#chatpanel .chatfab{bottom:36px!important}
+#toast{bottom:40px!important}
+.mmsend{bottom:22px!important}
 </style>
 </head>
 <body>
@@ -926,7 +940,7 @@ function render(){
   $('#banner').innerHTML=(probs.length?`<div class="mstatus ${probs.some(l=>l.k==='bad')?'':probs.some(l=>l.k==='off')?'warn':'info'}">${probs.map(stLine).join('')}</div>`:'')+(offline?'<div class="sample"><b>Can\'t reach the portal server right now</b> (it may be restarting). Showing the last data loaded; retrying every few seconds.</div>':S.sample?'<div class="sample"><b>Sample data.</b> Names and numbers are made up to show the layout.</div>':'');
   $('#view').innerHTML=CAMPS.includes(v)?vCampaign(v,sub):({today:vToday,calendar:vCalendar,formats:vFormats,coaches:vCoaches,creators:vCreators,slack:vSlack,audits:vAudits,brief:vBrief,settings:vSettings}[v]||vToday)();
   if($('#menu').classList.contains('on'))renderMenu();
-  renderProgress();renderJob();if(!$('#chatpanel'))renderChat();
+  renderProgress();renderJob();if(!$('#chatpanel'))renderChat();renderRespBar();
 }
 const kpi=(v,l,cls='')=>`<div class="kpi"><div class="v ${cls}">${v}</div><div class="l">${l}</div></div>`;
 
@@ -1587,6 +1601,40 @@ function askHome(){
     ${CHATBUSY?'<div class="amsg a"><span class="spk s">✦</span><div class="athink"><span class="adots"><i></i><i></i><i></i></span>Thinking…</div></div>':''}</div>
     ${box('Ask a follow-up…',false)}</div>`;
 }
+
+/* ---------- response bar: how much of what's come in has been answered ---------- */
+// Waiting now: CapCut replies + @tags, Discord DMs, coaches server threads waiting on you, @tags of you in other
+// campaigns, Slack. Answered: your CapCut replies in the last 24h (from the scans), sends from the portal since the
+// last scan, and anything marked read in the last 24h. Percent = answered / (answered + waiting); nothing waiting = 100%.
+function respStats(){
+  const now=Date.now(), d0=now-DAY, cc=camp('capcut');
+  const capW=cc?pendingUn(cc).length+tagsOf(cc).length:0, tagW=CAMPS.filter(k=>k!=='capcut'&&!MINE.includes(k)).reduce((n,k)=>n+tagsOf(camp(k)).length,0);
+  const dmW=(S.dms||[]).length, coW=(S.coachItems||[]).length, slW=(S.slack||[]).length, W=capW+tagW+dmW+coW+slW;
+  let cap=0; if(cc){const cs=((cc.discord||{}).coachStats||{}), ty=Object.keys(cs).find(k=>isTy(k)); if(ty)cap=(cs[ty].resp||[]).filter(e=>(e[0]+e[1])*6e4>=d0).length}
+  const lastScan=cc&&cc.discordScannedAt?+new Date(cc.discordScannedAt):0;
+  const sends=(S.queue||[]).filter(a=>a.type==='discord_send'&&a.live&&a.status==='done'&&a.source!=='auto welcome'&&+new Date(a.finishedAt||0)>=Math.max(d0,a.campaign==='capcut'?lastScan:0)).length;
+  const reads=Object.values(S.read||{}).filter(m=>+new Date(m.at)>=d0).length, R=cap+sends+reads;
+  const pct=W===0?100:Math.round(R/(R+W)*100);
+  return {pct,W,R,capW,tagW,dmW,coW,slW,cap,sends,reads};
+}
+const respColor=p=>`hsl(${Math.round(Math.max(0,Math.min(100,p))*1.2)} 70% 42%)`;
+let RESPOPEN=false;
+function renderRespBar(){
+  let el=$('#respbar'); if(!el){el=document.createElement('div');el.id='respbar';el.setAttribute('role','progressbar');el.setAttribute('aria-label','Messages answered');el.innerHTML='<div class="fill"></div><div class="lbl"></div>';document.body.appendChild(el);const pop=document.createElement('div');pop.id='resppop';document.body.appendChild(pop)}
+  const s=respStats();
+  el.setAttribute('aria-valuenow',s.pct);el.title='Click for the breakdown';
+  el.querySelector('.fill').style.cssText=`width:${s.pct}%;background-color:${respColor(s.pct)}`;
+  el.querySelector('.lbl').innerHTML=`${s.pct}% answered <span>· ${s.W?plural(s.W,'message')+' waiting on you':'nothing waiting on you'}</span>`;
+  const pop=$('#resppop'); pop.classList.toggle('on',RESPOPEN);
+  if(RESPOPEN)pop.innerHTML=`<div style="font-weight:700;margin-bottom:6px">${s.pct}% answered <span class="faint" style="font-weight:400">(answered ÷ answered + waiting)</span></div>
+    <div class="r"><a href="#capcut/reply">CapCut: replies + @ tags</a><b class="${s.capW?'red':''}">${s.capW} waiting</b></div>
+    <div class="r"><a href="#slack">Discord DMs</a><b class="${s.dmW?'red':''}">${s.dmW} waiting</b></div>
+    <div class="r"><a href="#coaches">Coaches server</a><b class="${s.coW?'red':''}">${s.coW} waiting</b></div>
+    <div class="r"><span>@ tags in other campaigns</span><b class="${s.tagW?'red':''}">${s.tagW} waiting</b></div>
+    <div class="r"><a href="#slack">Slack</a><b class="${s.slW?'red':''}">${s.slW} waiting</b></div>
+    <div class="r"><span>Answered, last 24h</span><b class="grn">${s.R}</b></div>
+    <div class="hint" style="margin-top:6px">Answered = ${s.cap} CapCut replies seen by the scans + ${s.sends} sent from the portal since + ${s.reads} marked read. It updates with every scan.</div>`;
+}
 /* ---------- Ask the portal (chat) ---------- */
 let CHAT=[], CHATOPEN=false, CHATBUSY=false;
 const mdLite=t=>esc(t).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/^[-•] (.*)$/gm,'<span class="cb">• $1</span>').replace(/\n/g,'<br>');
@@ -1872,6 +1920,8 @@ document.addEventListener('click',async e=>{
   if(d.mmsend){mmSend();return}
   if(d.offboard){offboard(d.offboard);return}
   if(d.calday){CALDAY=d.calday;render();return}
+  if(e.target.closest('#respbar')){RESPOPEN=!RESPOPEN;renderRespBar();return}
+  if(RESPOPEN&&!e.target.closest('#resppop')){RESPOPEN=false;renderRespBar()}
   if(d.fvw){FVW=d.fvw;render();return}
   if(d.askchip){if(!(S.chat&&S.chat.enabled))return toast(live?'Ask is off: add ANTHROPIC_API_KEY in Railway':'Preview: Ask works on the live portal');if(!CHATBUSY)askChat(d.askchip,ASKC);return}
   if(d.asknew){CHAT=[];ASKQ='';ASKHIDE=false;askRefresh();return}
