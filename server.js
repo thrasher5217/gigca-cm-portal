@@ -420,6 +420,7 @@ app.post('/api/runner/ingest-form', express.urlencoded({ extended: false, limit:
   if (!TOKEN || !same(String(req.body.token || ''), TOKEN)) return res.status(401).send('bad token');
   let inc; try { inc = JSON.parse(req.body.payload); } catch { return res.status(400).send('bad payload'); }
   const cur = mergeState(inc);
+  try { autoWelcome(); } catch (e) { console.error('auto welcome', e); }
   res.send('ingest ok: ' + cur.campaigns.map(c => c.name + ' ' + (c.creators || []).length).join(', '));
 });
 
@@ -458,7 +459,7 @@ const DEFAULT_CAMPAIGNS = [
   { id: 'astrocade', name: 'Astrocade', role: 'GigaCM', active: false }];
 const getSettings = () => { const s = readJson(SETTINGS, {}); const by = new Map((s.campaigns || []).map(c => [c.id, c]));
   return { ...s, campaigns: [...DEFAULT_CAMPAIGNS.map(d => ({ ...d, ...(by.get(d.id) || {}) })), ...(s.campaigns || []).filter(c => !DEFAULT_CAMPAIGNS.some(d => d.id === c.id))] }; };
-app.get('/api/state', (req, res) => res.json({ ...getState(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), mineCheck: mineCfg(), devinReminder: { cfg: remindCfg(), log: (readJson(SLACKLOG, { items: [] }).items || []).slice(0, 10), job: getQueue().filter(a => a.type === 'slack_msg').slice(-1)[0] || null }, videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg(), job: getQueue().filter(a => a.type === 'approve_videos').slice(-1)[0] || null }, applications: readJson(APPS, null), settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
+app.get('/api/state', (req, res) => res.json({ ...getState(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), autoWelcome: { enabled: (readJson(SETTINGS, {}) || {}).autoWelcome !== false, sent: Object.entries(readJson(WELCOMES, {})).slice(-20).map(([id, v]) => ({ channelId: id, ...v })) }, mineCheck: mineCfg(), devinReminder: { cfg: remindCfg(), log: (readJson(SLACKLOG, { items: [] }).items || []).slice(0, 10), job: getQueue().filter(a => a.type === 'slack_msg').slice(-1)[0] || null }, videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg(), job: getQueue().filter(a => a.type === 'approve_videos').slice(-1)[0] || null }, applications: readJson(APPS, null), settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
 app.post('/api/settings', (req, res) => {
   const b = req.body || {}, cur = readJson(SETTINGS, {}), list = getSettings().campaigns;
   if (Array.isArray(b.campaigns)) cur.campaigns = list.map(c => { const u = b.campaigns.find(x => x && x.id === c.id) || {};
@@ -469,6 +470,7 @@ app.post('/api/settings', (req, res) => {
     for (const [k, v] of Object.entries(b.cms).slice(0, 20)) if (/^[a-z0-9-]{1,30}$/.test(k)) cur.cms[k] = (Array.isArray(v) ? v : String(v || '').split(',')).map(x => String(x).trim().slice(0, 80)).filter(Boolean).slice(0, 10); }
   if (typeof b.autoApproveWarmups === 'boolean') cur.autoApproveWarmups = b.autoApproveWarmups;
   if (typeof b.autoApproveVideos === 'boolean') cur.autoApproveVideos = b.autoApproveVideos;
+  if (typeof b.autoWelcome === 'boolean') cur.autoWelcome = b.autoWelcome;
   if (b.mineCheck && typeof b.mineCheck === 'object') { const f = +b.mineCheck.from, t = +b.mineCheck.to;
     cur.mineCheck = { enabled: b.mineCheck.enabled !== false, from: Number.isInteger(f) && f >= 0 && f <= 23 ? f : 8, to: Number.isInteger(t) && t >= 1 && t <= 24 ? t : 24 }; }
   if (b.devinReminder && typeof b.devinReminder === 'object') { const d = b.devinReminder; cur.devinReminder = { enabled: d.enabled !== false, to: String(d.to || 'Devin').trim().slice(0, 60) || 'Devin',
@@ -574,6 +576,30 @@ const APPROVALS = path.join(DATA_DIR, 'approvals.json');
 // If the Mac Mini is offline at 11, the job waits and runs as soon as it checks in.
 const mineCfg = () => { const s = (readJson(SETTINGS, {}) || {}).mineCheck || {}; const from = Number.isInteger(s.from) ? s.from : 8, to = Number.isInteger(s.to) ? s.to : 24;
   const hours = []; for (let h = from; h <= to; h++) hours.push(h % 24); return { enabled: s.enabled !== false, from, to, minute: 13, hours }; };
+// Auto welcome: after every scan, Ty's new CapCut creators (channel made in the last 3 days, only the LaunchPoint welcome in it,
+// nobody else has said anything) get Ty's welcome, tagged, sent from the Mac Mini. Once per channel.
+const WELCOMES = path.join(DATA_DIR, 'welcomes.json');
+const WELCOME_TEXT = "Yooo pumped to have you here {tag}\n\nMake sure to check out start here^ and then get your onboarding call booked with me below\n\nhttps://docs.google.com/spreadsheets/d/1krglVJD3PJPJg8gQjrxlkdjdX2rv4HnrpiPG67KPCrU/edit?usp=sharing\n\nlmk if you have any questions 🤝";
+const bornAt = id => { try { return Number((BigInt(id) >> 22n) + 1420070400000n); } catch (e) { return 0; } };
+function welcomeText(x, v) { const uid = x && x.discordUserId && /^\d{15,22}$/.test(String(x.discordUserId)) ? String(x.discordUserId) : null;
+  return WELCOME_TEXT.replace('{tag}', uid ? `<@${uid}>` : (x ? String(x.name || '').split(' ')[0] : '')).replace(/ \n/, '\n'); }
+function autoWelcome() {
+  const set = readJson(SETTINGS, {}) || {}; if (set.autoWelcome === false) return 0;
+  const st = readJson(STATE, null), c = st && (st.campaigns || []).find(x => x.id === 'capcut'), ch = (c && c.discord && c.discord.channels) || {}; if (!c) return 0;
+  const sent = readJson(WELCOMES, {}), q = getQueue(), now = Date.now(), byCh = Object.fromEntries((c.creators || []).filter(x => x.channelId).map(x => [String(x.channelId), x]));
+  let n = 0;
+  for (const [id, v] of Object.entries(ch)) {
+    if (n >= 10 || v.general || !/^Ty\b/i.test(v.coach || '') || sent[id]) continue;
+    if (now - bornAt(id) > 3 * 864e5 || !v.firstMsgAt || v.lastCreatorMsgAt || v.lastStaffMsgAt) continue; // new, the welcome is there, nobody has spoken
+    if (q.some(a => a.type === 'discord_send' && a.channelId === id && a.status !== 'cancelled')) continue;
+    const x = byCh[id];
+    q.push({ id: crypto.randomUUID(), type: 'discord_send', campaign: 'capcut', creator: x ? x.name : v.name, channel: '#' + v.name, channelId: id, guildId: String(c.guildId || '1569756845319520387'), live: true,
+      text: welcomeText(x, v), source: 'auto welcome', status: 'pending', createdAt: new Date().toISOString() });
+    sent[id] = { at: new Date().toISOString(), creator: x ? x.name : v.name }; n++;
+  }
+  if (n) { writeJson(QUEUE, q); writeJson(WELCOMES, sent); console.log(`auto welcome: queued ${n}`); }
+  return n;
+}
 const VAPPR = path.join(DATA_DIR, 'video-approvals.json');
 // Slack reminders (default: DM Devin at 12 PM, 6 PM and midnight Chicago to archive channels of people no longer on the campaign).
 // Sent by the Mac Mini in Slack in Chrome. Each time slot is queued once; if the Mac Mini is busy it goes out as soon as it's free.
