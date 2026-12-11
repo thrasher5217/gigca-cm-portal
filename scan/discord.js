@@ -10,6 +10,8 @@
     ['creatify', '1562201369811877949', /Creators/i], ['melius', '1559661121588306052', /Creators/i],
     // Stash: no saved server id yet, found by name in the server list; every coach category ("X's Creators" / "Team X")
     ['stash', null, /Creators|^Team /i, { server: /\bstash\b/i, fallbackOnly: true }],
+    ['atria', null, /Creators|^Team /i, { server: /\batria\b/i, fallbackOnly: true }],
+    ['astrocade', null, /Creators|^Team /i, { server: /\bastrocade\b/i, fallbackOnly: true }],
     // YRI lives in the shared UGC University server: no fixed id, found by server name; only the Team Ty category (Ty's creators).
     ['yri', null, /Team Ty\b/i, { server: /UGC\s*Univ/i, section: /\bYRI\b/i, coach: 'Ty McGuire', name: 'YRI', role: 'cm' }]];
   const MINE = ['capcut', 'yri']; // Ty is the coach: drafts are written for these
@@ -124,7 +126,7 @@
   // A reaction on a creator message (Ty's, or anyone's in a creator channel: that's the coach) acknowledges it and everything before it in the run.
   const clockStart = r => { let k = -1; r.ms.forEach((m, i) => { if (m.me || m.rx) k = i; }); const m = r.ms.slice(k + 1).find(m => !noReply(m.x)); return m ? m.t : null; };
   const COACHES = { id: '1552479657566142566', own: '1567608337720152285',
-    cats: /capcut|artlist|creatify|melius|stash|yri|ugc op|\bops\b|admin/i,
+    cats: /capcut|artlist|creatify|melius|stash|atria|astrocade|yri|ugc op|\bops\b|admin/i,
     skip: /polymarket/i, // Ty no longer oversees Polymarket: never read its categories (even ones like "Polymarket Admin")
     skipCh: /hotline/i, skipIds: ['1555005292360630333'], // the Launchpoint Hotline channel: never notify Ty about it
     lead: /^(Rich Lin|Andrew Shin|Henry Pan|RichBot|Robo-?Pan|benlemwomper|andrewcshin|henrypandisc)/i };
@@ -284,7 +286,7 @@
       if (!list.length) throw new Error('no matching categories (is the Launchpoint Coaches server in the server list?)');
       const now = Date.now(), items = [], asks = [], eods = [], generals = {}, weekly = [];
       // each campaign's general channel in this server (for "ready for the client call?" and the Sunday reminders)
-      const CAMPRE = [['capcut', /cap\s?cut/i], ['artlist', /artlist/i], ['creatify', /creatify/i], ['melius', /melius/i], ['stash', /\bstash\b/i], ['yri', /\byri\b/i], ['weave', /weave|figma/i], ['astrocade', /astrocade/i]];
+      const CAMPRE = [['capcut', /cap\s?cut/i], ['artlist', /artlist/i], ['creatify', /creatify/i], ['melius', /melius/i], ['stash', /\bstash\b/i], ['atria', /\batria\b/i], ['yri', /\byri\b/i], ['weave', /weave|figma/i], ['astrocade', /astrocade/i]];
       list.forEach(ch => { const nm = ch.name.replace(/ \(.*$/, '').replace(/^unread, /, '').replace(/^\d+ mentions?, /, ''); if (!/general/i.test(nm)) return;
         const k = (CAMPRE.find(([, re]) => re.test(ch.catName) || re.test(nm)) || [])[0]; if (k && !generals[k]) generals[k] = { channelId: ch.id, channel: '#' + nm, category: ch.catName }; });
       for (const [i, ch] of list.entries()) {

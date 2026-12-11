@@ -435,8 +435,8 @@ main{padding-bottom:110px}
 <div id="detpanel"></div>
 <script>
 /* ---------- constants ---------- */
-const CAMPS=['capcut','artlist','creatify','melius','stash','yri'];
-const NAMES={capcut:'CapCut',artlist:'Artlist',creatify:'Creatify',melius:'Melius',stash:'Stash',yri:'YRI'};
+const CAMPS=['capcut','artlist','creatify','melius','stash','atria','astrocade','yri'];
+const NAMES={capcut:'CapCut',artlist:'Artlist',creatify:'Creatify',melius:'Melius',stash:'Stash',atria:'Atria',astrocade:'Astrocade',yri:'YRI'};
 const MINE=['capcut','yri']; // Ty coaches these: reply queue, drafts and Send
 const ICON={
   today:'<path d="M3 9h18M7 3v4M17 3v4M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/>',
@@ -448,7 +448,7 @@ const ICON={
   sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   gear:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'};
 const svg=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICON[k]}</svg>`;
-const VIEWS=[['today','Today','today'],['capcut','CapCut','camp'],['artlist','Artlist','camp'],['creatify','Creatify','camp'],['melius','Melius','camp'],['stash','Stash','camp'],['yri','YRI','camp'],['calendar','Calendar','today'],['formats','Relay formats','film'],['coaches','Coaches server','chat'],['creators','Creators & flags','people'],['slack','Slack & DMs','chat'],['audits','Weekly audits','doc'],['brief','Daily brief','sun'],['settings','Settings','gear']];
+const VIEWS=[['today','Today','today'],['capcut','CapCut','camp'],['artlist','Artlist','camp'],['creatify','Creatify','camp'],['melius','Melius','camp'],['stash','Stash','camp'],['atria','Atria','camp'],['astrocade','Astrocade','camp'],['yri','YRI','camp'],['calendar','Calendar','today'],['formats','Relay formats','film'],['coaches','Coaches server','chat'],['creators','Creators & flags','people'],['slack','Slack & DMs','chat'],['audits','Weekly audits','doc'],['brief','Daily brief','sun'],['settings','Settings','gear']];
 // CapCut Discord channels used in the welcome message (<#id> renders as a channel link in Discord).
 const CH={startHere:'1569757043642867835',tyAnn:'1570964214728630322'};
 const CHNAME={[CH.startHere]:'🏁-start-here',[CH.tyAnn]:'team-ty-announcements'};
@@ -1358,7 +1358,7 @@ function payTable(){
       (open?rows.map(x=>`<tr><td style="padding-left:62px">${esc(x.name)}</td><td><span class="tag ${x.role==='CM'?'acc':'blu'}">${x.role}</span></td><td class="n">${x.creators}</td><td class="n">${x.acu}</td><td class="n mute">$${x.rate}</td><td class="n"><b>${usd(x.pay)}</b></td><td class="n">${x.close.length||'—'}</td><td class="n">${x.close.length?`<b class="grn">${usd(x.could)}</b> <span class="tag grn">+${usd(x.could-x.pay)}</span>`:'—'}</td><td>${x.close.length?`<button class="sm ghost" data-incopen="${esc(c.id+'|'+x.name)}">${INCOPEN[c.id+'|'+x.name]?'Hide':'Who'}</button>`:''}</td></tr>${x.close.length&&INCOPEN[c.id+'|'+x.name]?incRow(c,x):''}`).join('')+(un?`<tr><td colspan="9" class="hint" style="padding-left:62px">${plural(un,'creator')} with no coach in LaunchPoint are left out</td></tr>`:''):'')}).join('')}</tbody></table></div>`;
 }
 /* ---------- campaigns I oversee (Settings) + overview ---------- */
-const DEFCAMPS=[{id:'capcut',name:'CapCut',role:'CM',active:true},{id:'yri',name:'YRI',role:'Coach',active:true},{id:'artlist',name:'Artlist',role:'GigaCM',active:true},{id:'creatify',name:'Creatify',role:'GigaCM',active:true},{id:'melius',name:'Melius',role:'GigaCM',active:true},{id:'stash',name:'Stash',role:'GigaCM',active:true},{id:'weave',name:'Weave (Figma)',role:'GigaCM',active:false},{id:'astrocade',name:'Astrocade',role:'GigaCM',active:false}];
+const DEFCAMPS=[{id:'capcut',name:'CapCut',role:'CM',active:true},{id:'yri',name:'YRI',role:'Coach',active:true},{id:'artlist',name:'Artlist',role:'GigaCM',active:true},{id:'creatify',name:'Creatify',role:'GigaCM',active:true},{id:'melius',name:'Melius',role:'GigaCM',active:true},{id:'stash',name:'Stash',role:'GigaCM',active:true},{id:'atria',name:'Atria',role:'GigaCM',active:true},{id:'weave',name:'Weave (Figma)',role:'GigaCM',active:false},{id:'astrocade',name:'Astrocade',role:'GigaCM',active:true}];
 const oversee=()=>(S.settings&&S.settings.campaigns&&S.settings.campaigns.length?S.settings.campaigns:DEFCAMPS);
 const ROLETAG={CM:'acc',Coach:'blu',GigaCM:''};
 let OVF='active';

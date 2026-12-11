@@ -13,6 +13,8 @@ const CAMPAIGNS = [
   { id: 'a54e33c7-1fef-48bb-8afd-f7e7212225ab', name: 'Creatify', cid: 'creatify', role: 'oversight', re: /\bcreatify\b/i },
   { id: '82b90bac-8d38-4d08-b101-39702efb9b1c', name: 'Melius', cid: 'melius', role: 'oversight', re: /\bmelius\b/i },
   { id: '4d4f15ec-c5e9-4d04-ba12-4d4026c0eeef', name: 'Stash', cid: 'stash', role: 'oversight', re: /\bstash\b/i }, // LaunchPoint program "STASH"
+  { id: '0cd3c8ac-45b3-4f9d-810d-c20347098807', name: 'Atria', cid: 'atria', role: 'oversight', re: /\batria\b/i }, // "Atria AI"
+  { id: '08b71f85-e21e-42bf-955d-f12fc274bb8d', name: 'Astrocade', cid: 'astrocade', role: 'oversight', re: /\bastrocade\b/i }, // the active one (there are also empty drafts)
   { id: null, name: 'YRI', cid: 'yri', role: 'cm', re: /\bYRI\b/i },
 ];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -64,7 +66,7 @@ async function programFormats(programId) {
   catch (e) { return null; }
 }
 async function findProgram(re) {
-  for (const term of ['YRI', 'Artlist', 'CapCut', 'Creatify', 'Melius', 'Stash']) {
+  for (const term of ['YRI', 'Artlist', 'CapCut', 'Creatify', 'Melius', 'Stash', 'Atria', 'Astrocade']) {
     if (!re.test(term)) continue;
     const j = await get('/programs', { search: term, limit: 25 }).catch(() => null);
     const hit = (j && j.data || []).find(p => re.test(p.name) && p.status !== 'archived' && p.status !== 'draft') || (j && j.data || []).find(p => re.test(p.name));

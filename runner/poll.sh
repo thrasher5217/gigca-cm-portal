@@ -267,7 +267,7 @@ fi
 
 [[ -z "$scope" ]] && exit 0                            # nothing to do; this is the normal case
 ids=$(json_get "$resp" ids); [[ -z "$ids" ]] && ids="[]"
-C='(capcut|artlist|creatify|melius|stash|yri)'         # campaign ids the portal knows
+C='(capcut|artlist|creatify|melius|stash|atria|astrocade|yri)'         # campaign ids the portal knows
 P="((lp|dc)\\.$C|dms|slack|coaches)"
 # Only scan types this script knows; anything else fails (never quietly widened to a full scan).
 okscope=1; [[ "$scope" =~ "^(all|mine|$C|dms|slack|coaches|channel:$C:[0-9]{15,22}|parts:$P(,$P)*)\$" ]] || okscope=0
