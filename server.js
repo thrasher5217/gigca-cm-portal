@@ -583,8 +583,14 @@ const mineCfg = () => { const s = (readJson(SETTINGS, {}) || {}).mineCheck || {}
 const WELCOMES = path.join(DATA_DIR, 'welcomes.json');
 const WELCOME_TEXT = "Yooo pumped to have you here {tag}\n\nMake sure to check out start here^ and then get your onboarding call booked with me below\n\nhttps://docs.google.com/spreadsheets/d/1krglVJD3PJPJg8gQjrxlkdjdX2rv4HnrpiPG67KPCrU/edit?usp=sharing\n\nlmk if you have any questions 🤝";
 const bornAt = id => { try { return Number((BigInt(id) >> 22n) + 1420070400000n); } catch (e) { return 0; } };
+// The tag: the creator's Discord mention (their Discord ID from LaunchPoint); without one, their first name (from the
+// LaunchPoint name, or from the channel name like #brody-nguyen -> Brody). Never blank.
+const chanFirst = v => { const w = String((v && v.name) || '').replace(/^[^a-z0-9]+/i, '').split(/[-_]/)[0]; return w ? w[0].toUpperCase() + w.slice(1) : ''; };
 function welcomeText(x, v) { const uid = x && x.discordUserId && /^\d{15,22}$/.test(String(x.discordUserId)) ? String(x.discordUserId) : null;
-  return WELCOME_TEXT.replace('{tag}', uid ? `<@${uid}>` : (x ? String(x.name || '').split(' ')[0] : '')).replace(/ \n/, '\n'); }
+  return WELCOME_TEXT.replace('{tag}', uid ? `<@${uid}>` : (x && x.name ? String(x.name).split(' ')[0] : chanFirst(v))).replace(/ \n/, '\n'); }
+const slugName = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_]+/g, '-');
+// Find the LaunchPoint creator for a channel: the linked channel first, else the channel name matching their name.
+const creatorFor = (c, id, v) => (c.creators || []).find(x => String(x.channelId) === String(id)) || (c.creators || []).find(x => { const s = slugName(x.name), n = String((v && v.name) || ''); return s && (n === s || n.startsWith(s + '-') || n === s.split('-').reverse().join('-')); }) || null;
 function autoWelcome() {
   const set = readJson(SETTINGS, {}) || {}; if (set.autoWelcome === false) return 0;
   const st = readJson(STATE, null), c = st && (st.campaigns || []).find(x => x.id === 'capcut'), ch = (c && c.discord && c.discord.channels) || {}; if (!c) return 0;
@@ -594,10 +600,10 @@ function autoWelcome() {
     if (n >= 10 || v.general || !/^Ty\b/i.test(v.coach || '') || sent[id]) continue;
     if (now - bornAt(id) > 3 * 864e5 || !v.firstMsgAt || v.lastCreatorMsgAt || v.lastStaffMsgAt) continue; // new, the welcome is there, nobody has spoken
     if (q.some(a => a.type === 'discord_send' && a.channelId === id && a.status !== 'cancelled')) continue;
-    const x = byCh[id];
+    const x = byCh[id] || creatorFor(c, id, v);
     q.push({ id: crypto.randomUUID(), type: 'discord_send', campaign: 'capcut', creator: x ? x.name : v.name, channel: '#' + v.name, channelId: id, guildId: String(c.guildId || '1569756845319520387'), live: true,
       text: welcomeText(x, v), source: 'auto welcome', status: 'pending', createdAt: new Date().toISOString() });
-    sent[id] = { at: new Date().toISOString(), creator: x ? x.name : v.name }; n++;
+    sent[id] = { at: new Date().toISOString(), creator: x ? x.name : v.name, tagged: !!(x && x.discordUserId) }; n++;
   }
   if (n) { writeJson(QUEUE, q); writeJson(WELCOMES, sent); console.log(`auto welcome: queued ${n}`); }
   return n;
