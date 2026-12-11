@@ -100,6 +100,16 @@ input[type=checkbox]{accent-color:var(--acc2);width:15px;height:15px;vertical-al
 
 /* surfaces */
 /* Ops POC */
+.hlhead{display:flex;gap:18px;align-items:center}
+.hlring{--p:0;width:86px;height:86px;border-radius:50%;flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(closest-side,var(--bg,var(--s1)) 78%,transparent 80%),conic-gradient(var(--c) calc(var(--p)*1%),var(--s3) 0)}
+.hlring b{font-size:19px}.hlring span{font-size:11px;color:var(--t3)}
+.hlgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:0 18px}@media(max-width:700px){.hlgrid{grid-template-columns:1fr}}
+.hlrow{display:grid;grid-template-columns:26px 1fr;gap:10px;padding:9px 0;border-top:1px solid var(--line);align-items:start}.hlrow:first-child{border-top:0}
+.hll{font-weight:600;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.hlk{display:inline-flex;width:22px;height:22px;border-radius:50%;align-items:center;justify-content:center;font-size:13px;font-weight:700;border:2px solid var(--line2);color:var(--t3)}
+.hlk.ok{background:var(--grn);border-color:var(--grn);color:#fff}.hlk.part{background:var(--ambbg);border-color:var(--amb);color:var(--amb)}.hlk.bad{background:var(--redbg);border-color:var(--red);color:var(--red)}.hlk.na{border-style:dashed}
+.hlman{cursor:pointer}.hlman:hover .hlk.todo{border-color:var(--grn)}
+
 input[type=date],input[type=time],input[type=datetime-local]{background:var(--s1);border:1px solid var(--line2);border-radius:8px;padding:5px 8px;outline:none}
 .opck{display:flex;gap:9px;align-items:flex-start;padding:6px 0;border-top:1px solid var(--line);cursor:pointer;line-height:1.45}.opck:first-of-type{border-top:0}.opck input{margin-top:3px;flex:none}
 td .opck{border:0;padding:2px 0}
@@ -957,6 +967,7 @@ function render(){
     (ls.part?`<span class="pillinfo" title="Only part of the data was refreshed">Recheck · ${esc(describeScope(ls.part.runScope||ls.part.scope))} <b>${ago(ls.part.finishedAt)}</b></span>`:'');
   const probs=statusLines().filter(l=>l.k!=='on');
   $('#banner').innerHTML=(probs.length?`<div class="mstatus ${probs.some(l=>l.k==='bad')?'':probs.some(l=>l.k==='off')?'warn':'info'}">${probs.map(stLine).join('')}</div>`:'')+(offline?'<div class="sample"><b>Can\'t reach the portal server right now</b> (it may be restarting). Showing the last data loaded; retrying every few seconds.</div>':S.sample?'<div class="sample"><b>Sample data.</b> Names and numbers are made up to show the layout.</div>':'');
+  try{opsVisit(v,sub)}catch(e){}
   $('#view').innerHTML=CAMPS.includes(v)?vCampaign(v,sub):({today:vToday,calendar:vCalendar,formats:vFormats,coaches:vCoaches,creators:vCreators,slack:vSlack,audits:vAudits,brief:vBrief,ops:()=>vOps(sub),settings:vSettings}[v]||vToday)();
   if($('#menu').classList.contains('on'))renderMenu();
   renderProgress();renderJob();if(!$('#chatpanel'))renderChat();renderRespBar();
@@ -1900,13 +1911,13 @@ function opsBadge(){const w=waitingClient().filter(m=>!(clientById(m.client)||{}
 function opsHot(){return waitingClient().some(m=>!(clientById(m.client)||{}).cm&&slaDue(m.at)-Date.now()<15*6e4)||devinOver().length>0}
 
 /* --- views --- */
-const OTABS=[['today','Today'],['clients','Clients'],['team','Team & strikes'],['money','Payouts'],['approvals','Approvals'],['eod','EOD report'],['playbook','Playbook']];
+const OTABS=[['highlights','Highlights'],['today','Today'],['clients','Clients'],['team','Team & strikes'],['money','Payouts'],['approvals','Approvals'],['eod','EOD report'],['playbook','Playbook']];
 function vOps(sub){
-  const cur=OTABS.some(t=>t[0]===sub)?sub:'today', wc=waitingClient().filter(m=>!(clientById(m.client)||{}).cm).length;
+  const cur=OTABS.some(t=>t[0]===sub)?sub:'highlights', wc=waitingClient().filter(m=>!(clientById(m.client)||{}).cm).length;
   const cnt={clients:wc,approvals:devinOver().length+opsArr('gated').filter(g=>!g.yes&&!g.declined&&!g.doneAt).length,team:actionsDue().length};
   let h=`<div class="tabs">${OTABS.map(([k,l])=>`<a href="#ops/${k}" class="${k===cur?'on':''}">${l}${cnt[k]?`<span class="cnt ${k==='clients'||k==='approvals'?'hot':''}">${cnt[k]}</span>`:''}</a>`).join('')}</div>`;
   h+=`<div class="bar" style="margin-top:-8px"><span class="hint">Eastern <b data-etclock="1">${etTime(Date.now())}</b> · Central ${ctTime(Date.now())} · All SOP times are Eastern</span><span class="sp"></span>${live?'':'<span class="hint">Preview: changes are not saved</span>'}</div>`;
-  return h+({today:oToday,clients:oClients,team:oTeam,money:oMoney,approvals:oApprovals,eod:oEod,playbook:oPlaybook}[cur])();
+  return h+({highlights:oHighlights,today:oToday,clients:oClients,team:oTeam,money:oMoney,approvals:oApprovals,eod:oEod,playbook:oPlaybook}[cur])();
 }
 function schedToday(){const n=Date.now(),d=etDate(n),dow=etDow(n),M=opsObj('meet'),ev=[];
   ev.push({t:etAt(d,9,0),l:'Morning: internal dashboard for every campaign, overnight digest and Operations Bot alerts, catch up on coaches, review yesterday\'s coach performance',end:etAt(d,10,0)});
@@ -2143,6 +2154,77 @@ function oPlaybook(){
     h+=`<h2>AI automation setup <span class="sub">${AISETUP.filter(([k])=>getP(OPS,'setup.ai.'+k)).length}/${AISETUP.length} · required by the Ops AI Automation Guide</span></h2><div class="card">${AISETUP.map(([k,l])=>ock('setup.ai.'+k,esc(l))).join('')}</div>`;
   }
   if(q&&!PB.some(x=>m(x[1]+' '+x[2]))&&!pr.length)h+='<div class="empty">Nothing matches. Ask in #devin-questions.</div>';
+  return h}
+
+/* --- Highlights: did I do the SOP today? Checked from the portal's own data where it can be --- */
+// Pages you open in the portal today (campaign pages, coach audits, brief, Slack…), so "looked at it" can be checked for you.
+function opsVisit(v,sub){if(!live)return;const d=etDate(Date.now()),V=opsObj('visits');V[d]=V[d]||{};const keys=[];
+  if(CAMPS.includes(v)){keys.push(v);if(sub==='summary'||String(sub).startsWith('coach:')||sub==='caudit')keys.push('coach')}else if(v==='ops'){if(sub)keys.push('ops:'+sub)}else keys.push(v);
+  const add=keys.filter(k=>!V[d][k]);if(!add.length)return;add.forEach(k=>V[d][k]=new Date().toISOString());
+  Object.keys(V).filter(x=>x<addDay(d,-14)).forEach(x=>delete V[x]);opsSave('visits',1500)}
+const onDay=(iso,d)=>iso&&etDate(iso)===d;
+function hlChecks(){
+  const n=Date.now(),d=etDate(n),hm=etHM(n),V=(opsObj('visits')[d])||{},D=(opsObj('checks')['d:'+d])||{},W=(opsObj('checks')['w:'+etWeek(n)])||{},q=S.queue||[],rs=respStats(),cc=camp('capcut'),dow=etDow(n),M=opsObj('meet');
+  const out=[],add=(o)=>out.push(o),man=(k)=>({manual:`checks.d:${d}.${k}`,state:D[k]?'ok':'todo'});
+  // 1 meeting
+  add({g:'Morning',l:'10 AM ET Ops POC meeting',...man('meet'),detail:D.meet?'You ticked it':hm<600?'At '+(dow==='Mon'?'10:10':'10:00')+' AM ET':'Tick it once you\'ve been'});
+  // 2 every campaign looked at
+  const oc=OCAMPS(),seen=oc.filter(k=>V[k]),miss=oc.filter(k=>!V[k]);
+  add({g:'Morning',l:'Looked at every campaign',auto:1,state:!miss.length||D.dash?'ok':seen.length?'part':'todo',detail:!miss.length?'Opened all '+oc.length+' campaign pages today':D.dash?'You ticked "internal dashboard checked"':'Not opened yet: '+miss.map(ON).join(', '),href:miss.length?'#'+miss[0]:''});
+  // 3 fresh data
+  const ls=lastScans(),full=ls.full&&onDay(ls.full.finishedAt,d);
+  add({g:'Morning',l:'Fresh data: a full check ran today',auto:1,state:full?'ok':'todo',detail:full?'Full check '+ago(ls.full.finishedAt):ls.full?'Last full check '+ago(ls.full.finishedAt):'No full check yet'});
+  // 4 overnight catch-up
+  const br=S.brief&&onDay(S.brief.generatedAt,d);
+  add({g:'Morning',l:'Caught up on overnight (daily brief)',auto:1,state:br&&V.brief?'ok':br||V.brief||D.overnight?'part':'todo',detail:(br?'Brief made '+ago(S.brief.generatedAt):'No brief today yet')+(V.brief?' · you opened it':' · not opened yet'),href:'#brief'});
+  // 5 coach performance reviewed
+  add({g:'Morning',l:'Reviewed coach performance',auto:1,state:V.coach||V['ops:team']||D.coachfb?'ok':'todo',detail:V.coach?'Opened a coach audit today':V['ops:team']?'Opened the scorecard today':D.coachfb?'You ticked it':'Open a campaign\'s Coach audit or Team & strikes',href:'#ops/team'});
+  // 6 your creators
+  const cap=cc?pendingUn(cc).concat(tagsOf(cc)):[],late=cap.filter(u=>u.waitingMin>=900).length,sentToday=q.filter(a=>a.type==='discord_send'&&a.status==='done'&&a.source!=='auto welcome'&&onDay(a.finishedAt,d)).length;
+  add({g:'Messages',l:'Your CapCut creators answered',auto:1,state:!cap.length?'ok':late?'bad':'part',detail:(cap.length?plural(cap.length,'message')+' waiting'+(late?`, ${late} over 15h`:''):'Nobody waiting on you')+(sentToday?` · ${plural(sentToday,'reply')} sent from the portal today`:''),href:'#capcut/reply'});
+  // 7 coaches & CMs
+  add({g:'Messages',l:'Coaches and CMs answered (daily contact)',auto:1,state:!rs.coW?'ok':'part',detail:rs.coW?plural(rs.coW,'message')+' waiting in the coaches server':'Nothing waiting in the coaches server'+(V.coaches?' · you opened it today':''),href:'#coaches'});
+  // 8 slack & dms
+  add({g:'Messages',l:'Slack and Discord DMs answered',auto:1,state:!(rs.slW+rs.dmW)?'ok':'part',detail:rs.slW+rs.dmW?`${rs.slW} in Slack, ${rs.dmW} DMs waiting`:'Nothing waiting',href:'#slack'});
+  // 9 other campaigns' tags
+  add({g:'Messages',l:'@ tags in the campaigns you oversee',auto:1,state:!rs.tagW?'ok':'part',detail:rs.tagW?plural(rs.tagW,'tag')+' waiting':'None waiting'});
+  // 10 clients
+  const cw=waitingClient().filter(m=>!(clientById(m.client)||{}).cm),over=cw.filter(m=>slaDue(m.at)<n),todayR=opsArr('cmsgs').filter(m=>m.repliedAt&&onDay(m.repliedAt,d)),lateR=todayR.filter(m=>Date.parse(m.repliedAt)>slaDue(Date.parse(m.at)));
+  add({g:'Messages',l:'Clients answered within 1 hour',auto:1,state:over.length||lateR.length?'bad':cw.length?'part':'ok',detail:[todayR.length?`${todayR.length-lateR.length}/${todayR.length} on time today`:'',cw.length?plural(cw.length,'message')+' waiting'+(over.length?`, ${over.length} past the hour`:''):'none waiting'].filter(Boolean).join(' · ')+(opsArr('clients').length?'':' (add your clients on the Clients tab)'),href:'#ops/clients'});
+  // 11 response rate
+  add({g:'Messages',l:'Answered 90%+ of what\'s waiting on you',auto:1,state:rs.pct>=90?'ok':rs.pct>=70?'part':'bad',detail:`${rs.pct}% answered (bar at the bottom)`});
+  // 12 strikes
+  const wk=addDay(d,-6),risks=scoreRows().filter(r=>r.a.strikes.length),unlogged=risks.filter(r=>!opsArr('strikes').some(s=>s.who.toLowerCase()===r.n.toLowerCase()&&s.date>=wk));
+  add({g:'Team',l:'Strike risks dealt with',auto:1,state:!risks.length?'ok':unlogged.length?'part':'ok',detail:!risks.length?'No strike risks in the portal data this week':unlogged.length?'No strike logged this week for: '+unlogged.map(r=>`${r.n} (${ON(r.k)})`).join(', ')+'. Log it or decide it isn\'t one':'Every coach with a risk has a strike logged',href:'#ops/team'});
+  // 13 tasks
+  const ad=actionsDue();
+  add({g:'Team',l:'Team tasks checked at their deadline',auto:1,state:ad.length?'bad':'ok',detail:ad.length?ad.map(a=>`${a.owner||'?'}: ${a.task}`).slice(0,4).join('; '):'Nothing overdue or due today left open',href:'#ops/team'});
+  // 14 weekly meeting on its day
+  if(M.day===dow)add({g:'Team',l:'Weekly team meeting held',manual:`checks.w:${etWeek(n)}.team`,state:W.team?'ok':'todo',detail:W.team?'You ticked it':`Today${M.time?' at '+M.time+' ET':''}`});
+  if(dow==='Wed')add({g:'Team',l:'Wednesday 7 PM session: late people got a strike',manual:`checks.w:${etWeek(n)}.wed`,state:W.wed?'ok':'todo',detail:hm<1140?'Tonight at 7 PM ET':'Tick it after the session'});
+  // 15 video approvals
+  const VA=S.videoApprovals||{},run=(VA.runs||[])[0],vt=(VA.cfg&&VA.cfg.time)||'23:00',ranToday=run&&(onDay(run.at,d)||Date.now()-Date.parse(run.at)<8*H);
+  add({g:'Money',l:'CapCut videos approved',auto:1,state:ranToday?(run.error||run.failed?'part':'ok'):'na',detail:ranToday?`Nightly run ${ago(run.at)}: ${run.approved} approved${run.failed?`, ${run.failed} failed`:''}${run.error?' · '+run.error.slice(0,80):''}`:`Runs at ${vt} Central`});
+  // 16 payouts
+  const due=OCAMPS().filter(k=>{const p=opPay(k);return p.mode==='manual'&&nextPayout(p)===d});
+  if(due.length){const ckd=k=>{const c=((opPay(k).ck||{})[d])||{};return ['m','f','p','r'].every(x=>c[x])};add({g:'Money',l:'Payout checks done before release',auto:1,state:due.every(ckd)?'ok':'bad',detail:due.map(k=>`${ON(k)}: ${ckd(k)?'all 4 checks ✓':'checks not done'}`).join(' · '),href:'#ops/money'})}
+  // 17 devin / rich
+  const dv=devinOver(),gw=opsArr('gated').filter(g=>!g.yes&&!g.declined&&!g.doneAt);
+  add({g:'Escalations',l:'Nothing stuck in #devin-questions past 30 min',auto:1,state:dv.length?'bad':'ok',detail:dv.length?dv.map(x=>x.issue).slice(0,3).join('; ')+' → DM Rich Lin':'All clear',href:'#ops/approvals'});
+  if(gw.length)add({g:'Escalations',l:'Waiting on Rich\'s yes (don\'t act yet)',auto:1,state:'na',detail:gw.map(g=>`${g.action} · ${ON(g.camp)}`).join('; '),href:'#ops/approvals'});
+  // 18 eod
+  const e=opsObj('eod')[d]||{};
+  add({g:'Close',l:'EOD report sent to Operations Bot',auto:1,state:e.sentAt?'ok':'todo',detail:e.sentAt?'Sent '+ago(e.sentAt)+(e.via?' · '+e.via:''):hm<1260?'Due at the end of the day':'Not sent yet',href:'#ops/eod'});
+  return out}
+function hlStats(){const n=Date.now(),d=etDate(n),q=S.queue||[],done=a=>a.status==='done'&&onDay(a.finishedAt,d),VA=S.videoApprovals||{};
+  return [['Replies sent',q.filter(a=>a.type==='discord_send'&&a.source!=='auto welcome'&&done(a)).length],['Auto welcomes',((S.autoWelcome||{}).sent||[]).filter(w=>onDay(w.at,d)).length],['Videos approved',(VA.items||[]).filter(x=>x.ok&&onDay(x.at,d)).length],['Creators offboarded',q.filter(a=>a.type==='offboard'&&done(a)).length],['Client replies',opsArr('cmsgs').filter(m=>m.repliedAt&&onDay(m.repliedAt,d)).length],['Strikes logged',opsArr('strikes').filter(s=>s.date===d&&!s.void).length],['Slack DMs sent',q.filter(a=>a.type==='slack_msg'&&done(a)).length],['Marked read',Object.values(S.read||{}).filter(m=>onDay(m.at,d)).length]]}
+function oHighlights(){
+  const ch=hlChecks(),graded=ch.filter(c=>c.state!=='na'),ok=graded.filter(c=>c.state==='ok').length,pct=graded.length?Math.round(ok/graded.length*100):0,n=Date.now();
+  const icon=s=>s==='ok'?'<span class="hlk ok">✓</span>':s==='part'?'<span class="hlk part">!</span>':s==='bad'?'<span class="hlk bad">✕</span>':s==='na'?'<span class="hlk na">–</span>':'<span class="hlk todo"></span>';
+  let h=`<div class="hlhead"><div class="hlring" style="--p:${pct};--c:${respColor(pct)}"><b>${ok}/${graded.length}</b><span>done</span></div><div><div style="font-size:18px;font-weight:700">${pct===100?'Every SOP item done today 🎉':pct>=70?'Good day so far':'Still to do today'}</div><div class="hint">${etDow(n)} ${fmtD(etDate(n))} · Eastern ${etTime(n)}. Ticks marked <i>auto</i> come from what the portal sees: your messages, waiting queues, pages you opened, approvals and the EOD. The rest you tick yourself.</div></div></div>`;
+  h+=`<div class="kpis" style="margin-top:14px">${hlStats().map(([l,v])=>kpi(v,l,v?'grn':'')).join('')}</div>`;
+  const gs=[...new Set(ch.map(c=>c.g))];
+  h+=`<div class="hlgrid">${gs.map(g=>`<div><h2>${g}</h2><div class="card">${ch.filter(c=>c.g===g).map(c=>`<div class="hlrow ${c.state}">${c.manual?`<label class="hlman">${c.state==='ok'?'<span class="hlk ok">✓</span>':'<span class="hlk todo"></span>'}<input type="checkbox" data-o="${esc(c.manual)}" ${c.state==='ok'?'checked':''} hidden></label>`:icon(c.state)}<div><div class="hll">${esc(c.l)} ${c.auto?'<span class="tag">auto</span>':'<span class="tag blu">tick it</span>'}</div><div class="hint">${esc(c.detail||'')}${c.href?` <a class="lk" href="${c.href}">Open →</a>`:''}</div></div></div>`).join('')}</div></div>`).join('')}</div>`;
   return h}
 
 /* --- events --- */
