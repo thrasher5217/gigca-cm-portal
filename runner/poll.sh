@@ -267,14 +267,17 @@ fi
 
 [[ -z "$scope" ]] && exit 0                            # nothing to do; this is the normal case
 ids=$(json_get "$resp" ids); [[ -z "$ids" ]] && ids="[]"
-P='((lp|dc)\.(capcut|artlist|creatify|melius|yri)|dms|slack|coaches)'
-[[ "$scope" =~ "^(all|capcut|artlist|creatify|melius|yri|dms|slack|coaches|channel:(capcut|artlist|creatify|melius|yri):[0-9]{15,22}|parts:$P(,$P)*)\$" ]] || scope=all
+C='(capcut|artlist|creatify|melius|stash|yri)'         # campaign ids the portal knows
+P="((lp|dc)\\.$C|dms|slack|coaches)"
+# Only scan types this script knows; anything else fails (never quietly widened to a full scan).
+okscope=1; [[ "$scope" =~ "^(all|mine|$C|dms|slack|coaches|channel:$C:[0-9]{15,22}|parts:$P(,$P)*)\$" ]] || okscope=0
 
 finish() { # status detail
   local body; body=$(osascript -l JavaScript -e 'function run(a){return JSON.stringify({ids:JSON.parse(a[0]),status:a[1],detail:a[2]})}' "$ids" "$1" "$2")
   curl -fsS -m 20 -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d "$body" "$PORTAL/api/runner/finish" >/dev/null 2>&1 || log "could not report finish"
 }
 
+(( okscope )) || { log "unknown scope: $scope"; finish failed "$(explain "" "unknown scope $scope")"; exit 0; }
 log "start scope=$scope ids=$ids"
 git -C "$DIR" pull --ff-only -q >/dev/null 2>&1 || log "git pull failed; using the scripts already here"
 [[ -x "$CLAUDE" ]] || { log "claude not found at $CLAUDE"; finish failed "Claude Code is not installed on the Mac Mini"; exit 1; }
