@@ -30,7 +30,7 @@
         S.items.push({ id: 's-' + r.name + '-' + pick[0].t, channel: isDm ? 'Slack DM: ' + r.name : '#' + r.name, from: pick[pick.length - 1].a, lastAt: new Date(pick[pick.length - 1].t).toISOString(), text: pick.map(m => m.x).join('\n').slice(0, 500), waitingMin: w, url: pick[0].url || r.chUrl || null });
       }
     } catch (e) { S.error = String(e); }
-    const payload = { completeRescans: true, slack: S.items, scanStatus: { slack: S.error ? 'failed: ' + S.error : 'ok', at: new Date().toISOString() } };
+    const payload = { completeRescans: true, slack: S.items, scanStatus: { slack: S.error ? 'failed: ' + S.error : 'ok', slackVia: 'Chrome', slackAt: new Date().toISOString(), at: new Date().toISOString() } };
     const f = document.createElement('form'); f.method = 'POST'; f.action = 'https://gigca-cm-portal-production.up.railway.app/api/runner/ingest-form'; f.style.display = 'none';
     for (const [k, v] of [['token', TOKEN], ['payload', JSON.stringify(payload)]]) { const i = document.createElement('input'); i.type = 'hidden'; i.name = k; i.value = v; f.appendChild(i); }
     document.body.appendChild(f); S.done = true; setTimeout(() => f.submit(), 1500);

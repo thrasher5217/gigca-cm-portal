@@ -202,7 +202,7 @@ fi
 smid=$(json_get "$resp" slackMsg.id)
 if [[ -n "$smid" ]]; then
   smsg=$(osascript -l JavaScript -e 'function run(a){const o=JSON.parse(a[0]).slackMsg;return JSON.stringify({to:o.to,text:o.text})}' "$resp" 2>/dev/null)
-  sreport() { local body; body=$(osascript -l JavaScript -e 'function run(a){return JSON.stringify({ok:a[0]==="1",detail:a[1]})}' "$1" "$2")
+  sreport() { local body; body=$(osascript -l JavaScript -e 'function run(a){return JSON.stringify({ok:a[0]==="1",detail:a[1],via:a[2]||""})}' "$1" "$2" "$3")
     curl -fsS -m 20 -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d "$body" "$PORTAL/api/runner/slackmsg/$smid" >/dev/null 2>&1 || log "could not report slack message $smid"; }
   log "slack message start id=$smid"
   git -C "$DIR" pull --ff-only -q >/dev/null 2>&1 || log "git pull failed; using the scripts already here"
@@ -212,7 +212,8 @@ if [[ -n "$smid" ]]; then
         --allowedTools "ToolSearch,Read,mcp__claude-in-chrome,mcp__claude_ai_Slack,mcp__slack,mcp__Slack" 2>&1)
   print -r -- "$out" | tail -12 | sed 's/^/    /' >> "$LOG"
   line=$(print -r -- "$out" | grep -E '^(SENT|FAILED)' | tail -1)
-  if [[ "$line" == "SENT" ]]; then sreport 1 ""; log "slack message sent"
+  if [[ "$line" == "SENT CONNECTOR"* ]]; then sreport 1 "" connector; log "slack message sent via the Slack connector"
+  elif [[ "$line" == "SENT"* ]]; then sreport 1 "" chrome; log "slack message sent via Chrome"
   else sreport 0 "$(explain "$out" "${line#FAILED - }")"; log "slack message failed: ${line:-no result}"; fi
   exit 0
 fi

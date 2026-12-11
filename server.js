@@ -335,8 +335,8 @@ app.post('/api/runner/offboard/:id', runnerAuth, async (req, res) => {
 app.post('/api/videos/approve-now', (req, res) => { const r = queueVideoApprovals('pressed Approve now'); res.status(r && r.error ? 400 : 200).json(r); });
 app.post('/api/runner/slackmsg/:id', runnerAuth, (req, res) => {
   const q = getQueue(), a = q.find(x => x.id === req.params.id && x.type === 'slack_msg'); if (!a) return res.status(404).json({ error: 'not found' });
-  const b = req.body || {}, now = new Date().toISOString(); a.status = b.ok ? 'done' : 'failed'; a.detail = b.ok ? '' : String(b.detail || 'not sent').slice(0, 300); a.finishedAt = now; writeJson(QUEUE, q);
-  const log = readJson(SLACKLOG, { items: [] }); log.items = [{ at: now, to: a.to, source: a.source, ok: !!b.ok, detail: a.detail }].concat(log.items || []).slice(0, 60); writeJson(SLACKLOG, log);
+  const b = req.body || {}, now = new Date().toISOString(); a.status = b.ok ? 'done' : 'failed'; a.detail = b.ok ? '' : String(b.detail || 'not sent').slice(0, 300); a.via = b.ok ? (b.via === 'connector' ? 'Slack connector' : b.via === 'chrome' ? 'Chrome' : '') : ''; a.finishedAt = now; writeJson(QUEUE, q);
+  const log = readJson(SLACKLOG, { items: [] }); log.items = [{ at: now, to: a.to, source: a.source, ok: !!b.ok, detail: a.detail, via: a.via }].concat(log.items || []).slice(0, 60); writeJson(SLACKLOG, log);
   res.json({ ok: true });
 });
 app.post('/api/reminders/send-now', (req, res) => { const r = queueSlackReminder('pressed Send now'); res.status(r.error ? 400 : 200).json(r); });
@@ -426,7 +426,7 @@ app.post('/api/runner/ingest-slack', runnerAuth, (req, res) => {
     const w = Math.max(0, Math.round((now - first) / 6e4)); if (w > 7 * 1440) continue;
     const url = /^https:\/\/[\w.-]*slack\.com\//.test(String(x.url || '')) ? String(x.url) : null;
     items.push({ id: 's-' + name + '-' + first, channel: x.dm ? 'Slack DM: ' + name : '#' + name, from: String(x.from || name).slice(0, 80), lastAt: new Date(isNaN(last) ? first : last).toISOString(), text: String(x.text || '').slice(0, 500), waitingMin: w, url }); }
-  mergeState({ slack: items, scanStatus: { slack: 'ok', slackVia: 'Slack connector', at: new Date().toISOString() } });
+  mergeState({ slack: items, scanStatus: { slack: 'ok', slackVia: 'Slack connector', slackAt: new Date().toISOString() } });
   res.json({ ok: true, n: items.length });
 });
 app.post('/api/runner/ingest-form', express.urlencoded({ extended: false, limit: '10mb' }), (req, res) => {
