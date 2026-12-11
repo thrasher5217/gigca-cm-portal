@@ -361,6 +361,7 @@ app.get('/api/offboard/preview', async (req, res) => {
 });
 // The Mac Mini asks every 30s (before anything else): is a check-in text due in the next ~75 seconds? Handed out once per slot.
 app.get('/api/runner/ping', runnerAuth, (req, res) => {
+  if (twOn()) return res.json({}); // Twilio sends check-in texts from the server
   const P = getPings(), rn = readJson(RUNNER, {}), now = Date.now(); rn.pings = rn.pings || [];
   const due = [];
   if (P.enabled) P.times.forEach((t, i) => { const at = chiAt(t, now); due.push({ key: new Date(at).toISOString(), at, label: PLABEL(i) }); });
@@ -474,7 +475,7 @@ const DEFAULT_CAMPAIGNS = [
 { const s0 = readJson(SETTINGS, null); if (s0 && !s0.astrocadeOn) { (s0.campaigns || []).forEach(c => { if (c.id === 'astrocade') c.active = true; }); s0.astrocadeOn = true; writeJson(SETTINGS, s0); } }
 const getSettings = () => { const s = readJson(SETTINGS, {}); const by = new Map((s.campaigns || []).map(c => [c.id, c]));
   return { ...s, campaigns: [...DEFAULT_CAMPAIGNS.map(d => ({ ...d, ...(by.get(d.id) || {}) })), ...(s.campaigns || []).filter(c => !DEFAULT_CAMPAIGNS.some(d => d.id === c.id))] }; };
-app.get('/api/state', (req, res) => res.json({ ...getState(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), autoWelcome: { enabled: (readJson(SETTINGS, {}) || {}).autoWelcome !== false, sent: Object.entries(readJson(WELCOMES, {})).slice(-20).map(([id, v]) => ({ channelId: id, ...v })) }, mineCheck: mineCfg(), devinReminder: { cfg: remindCfg(), log: (readJson(SLACKLOG, { items: [] }).items || []).slice(0, 10), job: getQueue().filter(a => a.type === 'slack_msg').slice(-1)[0] || null }, videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg(), job: getQueue().filter(a => a.type === 'approve_videos').slice(-1)[0] || null }, applications: readJson(APPS, null), ops: readJson(OPS, {}), settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
+app.get('/api/state', (req, res) => res.json({ ...getState(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), autoWelcome: { enabled: (readJson(SETTINGS, {}) || {}).autoWelcome !== false, sent: Object.entries(readJson(WELCOMES, {})).slice(-20).map(([id, v]) => ({ channelId: id, ...v })) }, mineCheck: mineCfg(), devinReminder: { cfg: remindCfg(), log: (readJson(SLACKLOG, { items: [] }).items || []).slice(0, 10), job: getQueue().filter(a => a.type === 'slack_msg').slice(-1)[0] || null }, videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg(), job: getQueue().filter(a => a.type === 'approve_videos').slice(-1)[0] || null }, applications: readJson(APPS, null), ops: readJson(OPS, {}), texts: textsInfo(), settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
 // Ops POC tab: one JSON doc (checklists, clients, strikes, payouts, approvals, EOD). Each save replaces one top-level key.
 const OPS = path.join(DATA_DIR, 'ops.json');
 const OPS_KEYS = ['checks', 'clients', 'cmsgs', 'strikes', 'actions', 'bottle', 'gated', 'devin', 'pay', 'fraud', 'eod', 'facts', 'meet', 'setup', 'dir', 'visits'];
@@ -482,6 +483,74 @@ app.post('/api/ops', (req, res) => { const { key, value } = req.body || {};
   if (!OPS_KEYS.includes(key)) return res.status(400).json({ error: 'unknown key' });
   if (JSON.stringify(value ?? null).length > 400000) return res.status(413).json({ error: 'too big' });
   const o = readJson(OPS, {}); o[key] = value; o.updatedAt = new Date().toISOString(); writeJson(OPS, o); res.json({ ok: true }); });
+// ---------- Text alerts through Twilio (sent from Railway, no Mac Mini needed) ----------
+// Railway variables: TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM (a Twilio number) or TWILIO_MESSAGING_SERVICE_SID,
+// and TEXT_TO (Ty's phone, +1…). Keys and the number live only in Railway variables, never in the portal's data files.
+const TEXTLOG = path.join(DATA_DIR, 'texts.json');
+const TW = () => ({ sid: process.env.TWILIO_ACCOUNT_SID || '', tok: process.env.TWILIO_AUTH_TOKEN || '', from: process.env.TWILIO_FROM || '', msvc: process.env.TWILIO_MESSAGING_SERVICE_SID || '', to: (process.env.TEXT_TO || '').replace(/[^0-9+]/g, '') });
+const twMissing = () => { const t = TW(), m = []; if (!t.sid) m.push('TWILIO_ACCOUNT_SID'); if (!t.tok) m.push('TWILIO_AUTH_TOKEN'); if (!t.from && !t.msvc) m.push('TWILIO_FROM'); if (!t.to) m.push('TEXT_TO'); return m; };
+const twOn = () => !twMissing().length;
+const ALERT_DEFAULT = { client: true, devin: true, payout: true, strike3: true, eod: true };
+const textCfg = () => { const s = (readJson(SETTINGS, {}) || {}).texts || {}; return { alerts: { ...ALERT_DEFAULT, ...(s.alerts || {}) } }; };
+const PORTAL_URL = (process.env.PORTAL_URL || 'https://gigca-cm-portal-production.up.railway.app').replace(/\/$/, '');
+async function sendText(body, kind, key) {
+  const log = readJson(TEXTLOG, { items: [], sent: {} }); log.sent = log.sent || {};
+  if (key && log.sent[key]) return { skipped: true };
+  if (!twOn()) return { error: 'Twilio is not set up: ' + twMissing().join(', ') };
+  const t = TW(), form = new URLSearchParams({ To: t.to, Body: String(body).slice(0, 1500) }); if (t.msvc) form.set('MessagingServiceSid', t.msvc); else form.set('From', t.from);
+  if (key) { log.sent[key] = new Date().toISOString(); writeJson(TEXTLOG, log); } // claim first so two ticks never double-send
+  let ok = false, detail = '';
+  try { const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(t.sid)}/Messages.json`, { method: 'POST', headers: { Authorization: 'Basic ' + Buffer.from(t.sid + ':' + t.tok).toString('base64'), 'Content-Type': 'application/x-www-form-urlencoded' }, body: form });
+    const j = await r.json().catch(() => ({})); ok = r.ok; detail = ok ? '' : (j.message || ('HTTP ' + r.status)) + (j.code ? ' (code ' + j.code + ')' : ''); }
+  catch (e) { detail = String(e.message || e); }
+  const L = readJson(TEXTLOG, { items: [], sent: {} }); L.sent = L.sent || {}; if (key && log.sent[key]) L.sent[key] = log.sent[key];
+  if (key && !ok) { L.fails = L.fails || {}; L.fails[key] = (L.fails[key] || 0) + 1; if (L.fails[key] < 3) delete L.sent[key]; } // try a failed alert again next minute, up to 3 times
+  L.items = [{ at: new Date().toISOString(), kind, ok, detail: String(detail).slice(0, 200), preview: String(body).slice(0, 120) }].concat(L.items || []).slice(0, 60);
+  const cut = Date.now() - 40 * 864e5; for (const k of Object.keys(L.sent)) if (Date.parse(L.sent[k]) < cut) delete L.sent[k];
+  writeJson(TEXTLOG, L); return ok ? { ok: true } : { error: detail };
+}
+// Eastern time helpers (the Ops POC SOP runs on ET)
+const etParts2 = t => Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(t)).map(x => [x.type, x.value]));
+const etDay = t => { const p = etParts2(t); return `${p.year}-${p.month}-${p.day}`; };
+function etAt2(d, h, m) { const want = Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10), h, m); let g = want; for (let i = 0; i < 3; i++) { const p = etParts2(g); g += want - Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute); } return g; }
+const dayAdd = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+const slaDue2 = at => { const h = +etParts2(at).hour; if (h >= 10 && h < 22) return at + 36e5; const d = etDay(at); return etAt2(h < 10 ? d : dayAdd(d, 1), 11, 0); };
+const DEFSTART2 = { capcut: '2026-11-10', artlist: '2026-11-09', creatify: '2026-10-20', melius: '2026-10-17', stash: '2026-11-10', atria: '2026-11-19', astrocade: '2026-12-10' };
+function nextPayout2(p, today) {
+  if (p.mode === 'dates') { const y = +today.slice(0, 4), m = +today.slice(5, 7), d = +today.slice(8, 10), e30 = Math.min(30, new Date(Date.UTC(y, m, 0)).getUTCDate()); if (d <= 15) return today.slice(0, 8) + '15'; if (d <= e30) return today.slice(0, 8) + String(e30).padStart(2, '0'); return new Date(Date.UTC(y, m, 15)).toISOString().slice(0, 10); }
+  if (!p.start) return null; const days = Math.round((Date.parse(today + 'T12:00:00Z') - Date.parse(p.start + 'T12:00:00Z')) / 864e5); if (days <= 0) return dayAdd(p.start, 14); return dayAdd(p.start, Math.ceil(days / 14) * 14);
+}
+const fmtWait = m => m < 60 ? Math.round(m) + 'm' : Math.floor(m / 60) + 'h ' + Math.round(m % 60) + 'm';
+async function opsAlerts() {
+  if (!twOn()) return; const A = textCfg().alerts, o = readJson(OPS, {}), now = Date.now(), today = etDay(now), hm = (() => { const p = etParts2(now); return +p.hour * 60 + +p.minute; })();
+  const clients = Array.isArray(o.clients) ? o.clients : [], cl = id => clients.find(c => c.id === id) || {}, names = { capcut: 'CapCut', artlist: 'Artlist', creatify: 'Creatify', melius: 'Melius', stash: 'Stash', atria: 'Atria', astrocade: 'Astrocade', yri: 'YRI' };
+  if (A.client) {
+    const msgs = (Array.isArray(o.cmsgs) ? o.cmsgs : []).filter(m => !m.repliedAt).map(m => ({ id: m.id, client: m.client, at: Date.parse(m.at), text: m.text }));
+    const st = readJson(STATE, {}) || {};
+    clients.forEach(c => { const keys = String(c.match || '').split(',').map(s => s.trim().toLowerCase().replace(/^#/, '')).filter(Boolean); if (!keys.length) return;
+      (st.slack || []).forEach(m => { const ch = String(m.channel || '').toLowerCase().replace(/^#/, ''), fr = String(m.from || '').toLowerCase(); if (keys.some(k => ch.includes(k) || fr.includes(k))) msgs.push({ id: 'sl:' + m.id, client: c.id, at: Date.parse(m.lastAt) || now - (m.waitingMin || 0) * 6e4, text: m.text }); }); });
+    for (const m of msgs) { const c = cl(m.client); if (c.cm || isNaN(m.at)) continue; const left = slaDue2(m.at) - now;
+      if (left <= 15 * 6e4 && left > -60 * 6e4) await sendText(`⏰ ${c.name || 'A client'} is waiting${left < 0 ? ' and is past the 1-hour reply' : ': ' + Math.max(0, Math.round(left / 6e4)) + ' min left on the 1-hour reply'}.${m.text ? '\n"' + String(m.text).slice(0, 140) + '"' : ''}\n${PORTAL_URL}/#ops/clients`, 'client', 'client:' + m.id); } }
+  if (A.devin) for (const x of (Array.isArray(o.devin) ? o.devin : [])) if (!x.doneAt && !x.richAt && now - Date.parse(x.at) >= 30 * 6e4 && now - Date.parse(x.at) < 6 * 36e5)
+    await sendText(`🧱 Still stuck after 30 min in #devin-questions: ${String(x.issue).slice(0, 140)}${x.camp ? ' (' + (names[x.camp] || x.camp) + ')' : ''}. Time to DM Rich Lin.\n${PORTAL_URL}/#ops/approvals`, 'devin', 'devin:' + x.id);
+  if (A.payout && hm >= 540 && hm < 660) { const camps = (getSettings().campaigns || []).filter(c => c.active), P = o.pay || {};
+    const due = camps.filter(c => { const p = { start: DEFSTART2[c.id] || '', mode: 'manual', ...(P[c.id] || {}) }; return p.mode === 'manual' && nextPayout2(p, today) === today; });
+    if (due.length) await sendText(`💸 Payout day: ${due.map(c => c.name).join(', ')}. Run the 4 checks (matured, fraud flags, platform pause), then release. Runs at 11 AM and 3 PM ET.\n${PORTAL_URL}/#ops/money`, 'payout', 'payout:' + today); }
+  if (A.strike3) { const mo = today.slice(0, 7), by = {}; (Array.isArray(o.strikes) ? o.strikes : []).filter(s => !s.void && String(s.date || '').startsWith(mo)).forEach(s => { const k = String(s.who || '').toLowerCase(); (by[k] = by[k] || []).push(s); });
+    for (const [k, l] of Object.entries(by)) if (l.length >= 3) await sendText(`🚩 ${l[0].who} has ${l.length} strikes this month. Third strike goes to Rich Lin for the termination decision.\n${PORTAL_URL}/#ops/team`, 'strike3', 'strike3:' + mo + ':' + k); }
+  if (A.eod && hm >= 1350) { const e = (o.eod || {})[today] || {}; if (!e.sentAt) await sendText(`📝 EOD report not sent yet. One DM to Operations Bot starting with EOD.\n${PORTAL_URL}/#ops/eod`, 'eod', 'eod:' + today); }
+}
+setInterval(() => { opsAlerts().catch(e => console.error('ops alerts', e)); }, 60000);
+// Check-in texts go through Twilio when it's set up (the Mac Mini's iMessage is then skipped).
+setInterval(async () => { if (!twOn()) return; const P = getPings(), rn = readJson(RUNNER, {}), now = Date.now(); rn.pings = rn.pings || [];
+  const due = []; if (P.enabled) P.times.forEach((t, i) => { const at = chiAt(t, now); due.push({ key: new Date(at).toISOString(), at, label: PLABEL(i) }); });
+  if (rn.pingTest && now - Date.parse(rn.pingTest) < 10 * 60000) due.push({ key: 'test-' + rn.pingTest, at: now, label: 'test' });
+  const d = due.find(x => now >= x.at && now <= x.at + 20 * 60000 && !rn.pings.some(p => p.key === x.key)); if (!d) return;
+  const body = pingBody(d.label); rn.pings.unshift({ key: d.key, at: new Date(d.at).toISOString(), label: d.label, claimedAt: new Date().toISOString(), status: body ? 'sending' : 'skipped (all clear)', via: 'twilio' }); rn.pings = rn.pings.slice(0, 20); if (d.label === 'test') delete rn.pingTest; writeJson(RUNNER, rn);
+  if (!body) return; const r = await sendText(body, 'check-in ' + d.label);
+  const rn2 = readJson(RUNNER, {}), p = (rn2.pings || []).find(x => x.key === d.key); if (p) { p.status = r.ok ? 'sent' : 'failed'; p.detail = r.error || ''; p.sentAt = new Date().toISOString(); writeJson(RUNNER, rn2); } }, 15000);
+app.post('/api/texts/test', async (req, res) => { const r = await sendText('✅ GigaCM portal: Twilio texts are working.', 'test'); res.status(r.error ? 400 : 200).json(r); });
+const textsInfo = () => ({ twilio: twOn(), missing: twMissing(), toEnd: TW().to ? TW().to.slice(-4) : '', cfg: textCfg(), log: (readJson(TEXTLOG, { items: [] }).items || []).slice(0, 12) });
 // Send a Slack DM from the Ops POC tab (EOD to Operations Bot, a question to Rich Lin). Same Mac Mini job as the Devin reminder.
 app.post('/api/ops/slack', (req, res) => { const to = String((req.body || {}).to || '').trim().slice(0, 60), text = String((req.body || {}).text || '').trim().slice(0, 4000);
   if (!to || !text) return res.status(400).json({ error: 'who to send to and the message are both needed' });
@@ -505,6 +574,7 @@ app.post('/api/settings', (req, res) => {
   if (typeof b.videoApproveTime === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(b.videoApproveTime)) cur.videoApproveTime = b.videoApproveTime;
   if (b.pings && typeof b.pings === 'object') { const t = (Array.isArray(b.pings.times) ? b.pings.times : []).map(String).filter(x => /^([01]\d|2[0-3]):[0-5]\d$/.test(x)).slice(0, 6);
     cur.pings = { enabled: b.pings.enabled !== false, times: t.length ? t : PING_DEFAULT.times, allClear: b.pings.allClear !== false }; }
+  if (b.texts && typeof b.texts === 'object' && b.texts.alerts && typeof b.texts.alerts === 'object') { cur.texts = { alerts: Object.fromEntries(Object.keys(ALERT_DEFAULT).map(k => [k, b.texts.alerts[k] !== false])) }; }
   // message templates Ty edits on the Calendar page ({campaign} becomes the campaign name)
   if (b.templates && typeof b.templates === 'object') { cur.templates = cur.templates || {};
     for (const k of ['clientCheck', 'weekly']) if (typeof b.templates[k] === 'string') cur.templates[k] = b.templates[k].slice(0, 2000); }
