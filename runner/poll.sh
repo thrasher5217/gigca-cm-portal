@@ -41,6 +41,8 @@ explain() {
     print -r -- "Claude Code got no Chrome tools. Fix: check chrome://extensions on the Mac Mini has the Claude extension turned on and signed in."
   elif print -r -- "$out $why" | grep -qiE 'not in the list|other browsers?|different (device|browser)'; then
     print -r -- "A Chrome is connected to Claude, but not the Mac Mini's usual one (its ID may have changed after a reinstall). Fix: run 'poll.sh --test' on the Mac Mini and send Claude the IDs it lists. ${why:0:80}"
+  elif print -r -- "$why" | grep -qiE 'unknown scope'; then
+    print -r -- "The Mac Mini's portal scripts are out of date, so it didn't recognize this scan. Fix: in Terminal on the Mac Mini run: git -C \"$DIR\" pull   (if it reports local changes, run: git -C \"$DIR\" stash first)."
   elif print -r -- "$why" | grep -qiE 'discord logged out'; then
     print -r -- "Discord is logged out in the Mac Mini's Chrome. Fix: open discord.com in Chrome on the Mac Mini and log in."
   elif print -r -- "$why" | grep -qiE 'slack logged out|slack: logged out'; then
