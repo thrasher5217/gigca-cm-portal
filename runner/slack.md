@@ -1,4 +1,4 @@
-You are sending one scheduled Slack message for Ty McGuire from his GigaCM Portal (a reminder Ty set up to go out at fixed times). This run was started on Ty's Mac Mini by the GigaCM runner. Do the work without asking questions.
+You are sending one Slack message for Ty McGuire from his GigaCM Portal (a reminder Ty set up, or a message he pressed Send on in the portal). This run was started on Ty's Mac Mini by the GigaCM runner. Do the work without asking questions.
 
 HARD RULES
 - Send only the message in SLACK below, exactly as written, only to the person named there, in a direct message, at most once.
