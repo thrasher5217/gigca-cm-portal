@@ -209,7 +209,7 @@ if [[ -n "$smid" ]]; then
   [[ -x "$CLAUDE" ]] || { sreport 0 "Claude Code is not installed on the Mac Mini"; exit 1; }
   prompt="$(<"$DIR/runner/slack.md")"$'\n\n'"SLACK=$smsg"
   out=$(cd "$DIR" && perl -e 'alarm shift; exec @ARGV' 600 "$CLAUDE" -p "$prompt" --chrome --no-session-persistence \
-        --allowedTools "ToolSearch,Read,mcp__claude-in-chrome" 2>&1)
+        --allowedTools "ToolSearch,Read,mcp__claude-in-chrome,mcp__claude_ai_Slack,mcp__slack,mcp__Slack" 2>&1)
   print -r -- "$out" | tail -12 | sed 's/^/    /' >> "$LOG"
   line=$(print -r -- "$out" | grep -E '^(SENT|FAILED)' | tail -1)
   if [[ "$line" == "SENT" ]]; then sreport 1 ""; log "slack message sent"
@@ -281,11 +281,18 @@ finish() { # status detail
 log "start scope=$scope ids=$ids"
 git -C "$DIR" pull --ff-only -q >/dev/null 2>&1 || log "git pull failed; using the scripts already here"
 [[ -x "$CLAUDE" ]] || { log "claude not found at $CLAUDE"; finish failed "Claude Code is not installed on the Mac Mini"; exit 1; }
+SLACK_WRITE="mcp__claude_ai_Slack__slack_send_message,mcp__claude_ai_Slack__slack_send_message_draft,mcp__claude_ai_Slack__slack_schedule_message,mcp__claude_ai_Slack__slack_add_reaction,mcp__claude_ai_Slack__slack_create_canvas,mcp__claude_ai_Slack__slack_update_canvas,mcp__claude_ai_Slack__slack_create_conversation,mcp__claude_ai_Slack__slack_create_list,mcp__claude_ai_Slack__slack_update_list,mcp__claude_ai_Slack__slack_add_list_record,mcp__claude_ai_Slack__slack_update_list_record,mcp__claude_ai_Slack__slack_add_list_comment,mcp__claude_ai_Slack__slack_update_list_comment,mcp__claude_ai_Slack__slack_get_file_upload_url,mcp__claude_ai_Slack__slack_complete_file_upload,mcp__slack__slack_send_message,mcp__slack__slack_send_message_draft,mcp__slack__slack_schedule_message,mcp__slack__slack_add_reaction,mcp__slack__slack_create_canvas,mcp__slack__slack_update_canvas,mcp__slack__slack_create_conversation,mcp__slack__slack_create_list,mcp__slack__slack_update_list,mcp__slack__slack_add_list_record,mcp__slack__slack_update_list_record,mcp__slack__slack_add_list_comment,mcp__slack__slack_update_list_comment,mcp__slack__slack_get_file_upload_url,mcp__slack__slack_complete_file_upload,mcp__Slack__slack_send_message,mcp__Slack__slack_send_message_draft,mcp__Slack__slack_schedule_message,mcp__Slack__slack_add_reaction,mcp__Slack__slack_create_canvas,mcp__Slack__slack_update_canvas,mcp__Slack__slack_create_conversation,mcp__Slack__slack_create_list,mcp__Slack__slack_update_list,mcp__Slack__slack_add_list_record,mcp__Slack__slack_update_list_record,mcp__Slack__slack_add_list_comment,mcp__Slack__slack_update_list_comment,mcp__Slack__slack_get_file_upload_url,mcp__Slack__slack_complete_file_upload"
 prompt="$(sed "s/__RUNNER_TOKEN__/$TOKEN/" "$DIR/runner/prompt.md")"$'\n\n'"SCOPE=$scope"
 
 out=$(cd "$DIR" && perl -e 'alarm shift; exec @ARGV' "$MAX_SECONDS" "$CLAUDE" -p "$prompt" --chrome --no-session-persistence \
-      --allowedTools "ToolSearch,Read,Glob,Grep,mcp__claude-in-chrome" 2>&1)
+      --allowedTools "ToolSearch,Read,Glob,Grep,mcp__claude-in-chrome,mcp__claude_ai_Slack,mcp__slack,mcp__Slack" \
+      --disallowedTools "$SLACK_WRITE" 2>&1)
 code=$?
+# Slack read with the Slack connector comes back between markers; upload it (the Chrome way uploads by itself).
+sjson=$(print -r -- "$out" | awk '/^SLACK_JSON_START/{f=1;next}/^SLACK_JSON_END/{f=0}f')
+if [[ -n "${sjson//[[:space:]]/}" ]]; then
+  if print -r -- "{\"items\":$sjson}" | curl -fsS -m 30 -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" --data-binary @- "$PORTAL/api/runner/ingest-slack" >/dev/null 2>&1; then log "slack via connector uploaded"; else log "slack via connector: upload failed"; fi
+fi
 print -r -- "$out" | tail -40 | sed 's/^/    /' >> "$LOG"
 result=$(print -r -- "$out" | grep -E '^RESULT: ' | tail -1)
 if [[ $code -eq 0 && "$result" == "RESULT: ok" ]]; then

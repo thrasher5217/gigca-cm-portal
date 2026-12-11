@@ -416,6 +416,19 @@ function mergeState(inc) {
   cur.generatedAt = inc.generatedAt || new Date().toISOString(); cur.sample = false;
   writeJson(STATE, cur); return cur;
 }
+// Slack scan done with the Slack connector (MCP) on the Mac Mini: Claude Code returns the conversations waiting on Ty,
+// poll.sh posts them here. Same item shape the Chrome scan (scan/slack.js) produces; waiting time is worked out here.
+app.post('/api/runner/ingest-slack', runnerAuth, (req, res) => {
+  const b = req.body || {}, raw = Array.isArray(b.items) ? b.items.slice(0, 80) : null; if (!raw) return res.status(400).json({ error: 'items missing' });
+  const ms = v => { if (v == null || v === '') return NaN; if (/^\d+(\.\d+)?$/.test(String(v))) { const n = parseFloat(v); return n < 1e11 ? Math.round(n * 1000) : n; } return Date.parse(v); };
+  const now = Date.now(), items = [];
+  for (const x of raw) { const name = String(x.name || '').replace(/^#/, '').trim().slice(0, 80); const first = ms(x.firstAt), last = ms(x.lastAt ?? x.firstAt); if (!name || isNaN(first)) continue;
+    const w = Math.max(0, Math.round((now - first) / 6e4)); if (w > 7 * 1440) continue;
+    const url = /^https:\/\/[\w.-]*slack\.com\//.test(String(x.url || '')) ? String(x.url) : null;
+    items.push({ id: 's-' + name + '-' + first, channel: x.dm ? 'Slack DM: ' + name : '#' + name, from: String(x.from || name).slice(0, 80), lastAt: new Date(isNaN(last) ? first : last).toISOString(), text: String(x.text || '').slice(0, 500), waitingMin: w, url }); }
+  mergeState({ slack: items, scanStatus: { slack: 'ok', slackVia: 'Slack connector', at: new Date().toISOString() } });
+  res.json({ ok: true, n: items.length });
+});
 app.post('/api/runner/ingest-form', express.urlencoded({ extended: false, limit: '10mb' }), (req, res) => {
   if (!TOKEN || !same(String(req.body.token || ''), TOKEN)) return res.status(401).send('bad token');
   let inc; try { inc = JSON.parse(req.body.payload); } catch { return res.status(400).send('bad payload'); }

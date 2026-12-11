@@ -47,7 +47,20 @@ Also read `window.__disc.askLines`: one per channel in the Launchpoint Coaches s
 Then ALWAYS run (even when mine is empty, because this is what uploads the results): `window.discSubmit({"<key>": "draft text", ...}, ["<key>", ...], "TOKEN", {"ask #channel": {"status": "done", "note": "..."}, ...})` with real values, or `window.discSubmit({}, [], "TOKEN", {})` when there is nothing to draft. Wait 5 seconds; the tab should now show "ingest ok: ..." on the portal.
 
 STEP 5: SLACK
-Navigate the tab to https://app.slack.com/client/T09CKD8UKCH (Launchpoint workspace). If it shows a login page, record "Slack: logged out" and skip. Otherwise run slack.js. Poll every 20 seconds with `window.__slack ? JSON.stringify({done: window.__slack.done, n: window.__slack.items.length, error: window.__slack.error}) : location.href`. When the script finishes it submits to the portal and the tab navigates away, so window.__slack disappears; if the tab is on the portal's ingest-form page showing "ingest ok", Slack is done.
+FIRST TRY THE SLACK CONNECTOR. Call ToolSearch once with the query "slack" (Slack connector tools have names like mcp__claude_ai_Slack__slack_read_channel or mcp__slack__slack_read_channel). If you have Slack tools, do Slack with them and do NOT open Slack in Chrome:
+- Read only. Never send, post, react, schedule, draft or edit anything with them (those tools are blocked for this run anyway).
+- Find Ty McGuire's own Slack user id (slack_search_users "Ty McGuire", or slack_read_user_profile with no user for yourself).
+- Mentions: search messages from the last 7 days that mention Ty (his user id, "@Ty", "@channel" and "@here") with slack_search_public_and_private. Group them by channel.
+- DMs and group DMs: list Ty's conversations (slack_list_user_channels, including direct messages if it can) and read the last 10 messages of each one active in the last 7 days with slack_read_channel. Look at no more than 40 conversations in total.
+- Skip these conversations: capcut-devin, dev-bugs, launchpoint-liquidtrade, the DM with Devin, Slackbot and any other bot.
+- A conversation is WAITING ON TY when, after Ty's last message in it: in a DM or group DM, someone else wrote anything; in a channel, someone wrote a message that mentions Ty, @channel or @here. A thread reply that mentions Ty counts for its channel. Only use messages from the last 7 days.
+- For each waiting conversation make one item: {"name": channel name without # (for a DM, the other person's name; for a group DM, the names joined with ", "), "dm": true or false, "from": who wrote the latest waiting message, "firstAt": the Slack ts of the FIRST waiting message exactly as the tool gives it (like "1765432100.123456"), "lastAt": the ts of the latest waiting message, "text": the waiting messages joined with newlines (under 500 characters), "url": that first message's permalink if the tool gave one, else null}.
+- Then output exactly these lines (an empty list [] when nothing is waiting), on lines of their own, and continue to STEP 6:
+SLACK_JSON_START
+[ ...items... ]
+SLACK_JSON_END
+The runner uploads that list for you. If the Slack tools error out before you finish (not signed in, no access), record the error, output nothing between markers, and use the Chrome way below instead.
+ONLY IF YOU HAVE NO SLACK TOOLS (or they failed as above): navigate the tab to https://app.slack.com/client/T09CKD8UKCH (Launchpoint workspace). If it shows a login page, record "Slack: logged out" and skip. Otherwise run slack.js. Poll every 20 seconds with `window.__slack ? JSON.stringify({done: window.__slack.done, n: window.__slack.items.length, error: window.__slack.error}) : location.href`. When the script finishes it submits to the portal and the tab navigates away, so window.__slack disappears; if the tab is on the portal's ingest-form page showing "ingest ok", Slack is done.
 
 STEP 6: FINISH
 Close the tab you created. End with a short plain summary (scope, sources scanned, counts waiting on Ty, failures), and make the very last line exactly one of:
