@@ -114,9 +114,10 @@ function capcutWaiting() {
 function pingBody(label) {
   const w = capcutWaiting(), P = getPings(); if (!w) return 'CapCut ' + label + ' check-in: no CapCut data yet.';
   const n = w.reply.length + w.tags.length + w.follow.length, asOf = w.scannedAt ? new Date(w.scannedAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Chicago' }) : null;
-  if (!n) return P.allClear ? `CapCut ${label} check-in: all clear ✅${asOf ? ' (Discord checked ' + asOf + ')' : ''}` : null;
+  const nu = nudgeSummary();
+  if (!n) return P.allClear || nu ? `CapCut ${label} check-in: all clear ✅${asOf ? ' (Discord checked ' + asOf + ')' : ''}` + nu : null;
   const sec = (t, list) => list.length ? `\n${t} (${list.length}):\n` + list.slice(0, 8).map(x => `• ${x.who} · ${x.wait}\n${x.url}`).join('\n') + (list.length > 8 ? `\n+${list.length - 8} more on the portal` : '') : '';
-  return (`CapCut ${label} check-in: ${n} waiting on you` + sec('Replies', w.reply) + sec('@ tags', w.tags) + sec('24h follow-ups', w.follow) + (asOf ? `\n(Discord checked ${asOf})` : '')).slice(0, 3500);
+  return (`CapCut ${label} check-in: ${n} waiting on you` + sec('Replies', w.reply) + sec('@ tags', w.tags) + sec('24h follow-ups', w.follow) + nu + (asOf ? `\n(Discord checked ${asOf})` : '')).slice(0, 3500);
 }
 const PLABEL = i => ['start', 'mid', 'end'][i] || 'check-in';
 app.get('/api/runner/pending', runnerAuth, (req, res) => res.json(getQueue().filter(a => a.status === 'pending')));
@@ -125,6 +126,20 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
   const rn = readJson(RUNNER, {}), q = getQueue(), now = new Date().toISOString();
   rn.lastPollAt = now; rn.host = String((req.body || {}).host || '').slice(0, 60);
   const ch = (req.body || {}).chrome; rn.chrome = typeof ch === 'boolean' ? ch : null; // null = an older runner that doesn't report it
+  // Check-in times (10 AM, 4 PM, 9 PM by default): CapCut's Discord is always scanned just before, even if the Mac Mini is busy.
+  // Runs before the busy check so it's never skipped: a waiting scan is widened to include CapCut, a running one that already
+  // covers CapCut counts, otherwise a CapCut scan is queued (it runs as soon as the Mac Mini is free).
+  { const P = getPings(), nowMs = Date.now(); rn.pingScans = rn.pingScans || {};
+    const covers = a => a.scope === 'mine' || toParts(SCOPE_OK.test(String(a.scope || 'all')) ? String(a.scope || 'all') : 'all').includes('dc.capcut');
+    if (P.enabled) P.times.forEach(t => { const at = chiAt(t, nowMs), key = new Date(at).toISOString();
+      if (nowMs >= at - 25 * 60000 && nowMs < at + 30 * 60000 && !rn.pingScans[key]) { rn.pingScans[key] = now;
+        const run = q.find(a => a.type === 'rescan' && a.status === 'running' && covers(a) && Date.parse(a.startedAt || 0) >= at - 30 * 60000);
+        const wait = q.find(a => a.type === 'rescan' && a.status === 'pending');
+        if (run) {}
+        else if (wait) { if (!covers(wait)) wait.scope = mergeScopes([String(wait.scope || 'all'), 'parts:dc.capcut']); wait.source = wait.source + ' + check-in'; }
+        else q.push({ id: crypto.randomUUID(), type: 'rescan', scope: 'parts:dc.capcut', source: 'check-in text', status: 'pending', createdAt: now });
+        writeJson(QUEUE, q); } });
+    for (const k of Object.keys(rn.pingScans)) if (nowMs - Date.parse(k) > 864e5) delete rn.pingScans[k]; }
   if (q.some(a => (a.type === 'rescan' || a.type === 'audit' || a.type === 'brief' || a.type === 'offboard' || a.type === 'approve_videos' || a.type === 'slack_msg' || a.type === 'tech_support' || a.live) && a.status === 'running')) { writeJson(RUNNER, rn); return res.json({ scope: null, why: 'the Mac Mini is busy' }); }
   // Replies to send go first: they're quick. A waiting scan is picked up on the next poll, 30 seconds later.
   const sends = q.filter(a => a.type === 'discord_send' && a.live && a.status === 'pending').slice(0, 10);
@@ -137,11 +152,6 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
   const ob = q.find(a => a.type === 'offboard' && a.status === 'pending');
   if (ob) { ob.status = 'running'; ob.startedAt = now; writeJson(QUEUE, q); writeJson(RUNNER, rn);
     return res.json({ scope: null, offboard: { id: ob.id, guildId: ob.guildId, channelId: ob.channelId, channel: ob.channel, creator: ob.creator, discordName: ob.discordName, discordHandle: ob.discordHandle, text: ob.text } }); }
-  { const P = getPings(), nowMs = Date.now(); rn.pingScans = rn.pingScans || {};
-    if (P.enabled) P.times.forEach(t => { const at = chiAt(t, nowMs), key = new Date(at).toISOString();
-      if (nowMs >= at - 16 * 60000 && nowMs < at - 4 * 60000 && !rn.pingScans[key]) { rn.pingScans[key] = now;
-        if (!q.some(a => a.type === 'rescan' && ['pending', 'running'].includes(a.status))) q.push({ id: crypto.randomUUID(), type: 'rescan', scope: 'parts:dc.capcut', source: 'check-in text', status: 'pending', createdAt: now }); } });
-    for (const k of Object.keys(rn.pingScans)) if (nowMs - Date.parse(k) > 864e5) delete rn.pingScans[k]; }
   const smj = q.find(a => a.type === 'slack_msg' && a.status === 'pending');
   if (smj) { smj.status = 'running'; smj.startedAt = now; writeJson(QUEUE, q); writeJson(RUNNER, rn); return res.json({ scope: null, slackMsg: { id: smj.id, to: smj.to, text: smj.text } }); }
   const tsj = q.find(a => a.type === 'tech_support' && a.status === 'pending');
@@ -455,6 +465,7 @@ app.post('/api/runner/ingest-form', express.urlencoded({ extended: false, limit:
   let inc; try { inc = JSON.parse(req.body.payload); } catch { return res.status(400).send('bad payload'); }
   const cur = mergeState(inc);
   try { autoWelcome(); } catch (e) { console.error('auto welcome', e); }
+  try { checkinNudges(); } catch (e) { console.error('nudges', e); }
   try { if (inc.coaches) queueSupport(inc.coaches.support); } catch (e) { console.error('tech support', e); }
   res.send('ingest ok: ' + cur.campaigns.map(c => c.name + ' ' + (c.creators || []).length).join(', '));
 });
@@ -496,7 +507,7 @@ const DEFAULT_CAMPAIGNS = [
 { const s0 = readJson(SETTINGS, null); if (s0 && !s0.astrocadeOn) { (s0.campaigns || []).forEach(c => { if (c.id === 'astrocade') c.active = true; }); s0.astrocadeOn = true; writeJson(SETTINGS, s0); } }
 const getSettings = () => { const s = readJson(SETTINGS, {}); const by = new Map((s.campaigns || []).map(c => [c.id, c]));
   return { ...s, campaigns: [...DEFAULT_CAMPAIGNS.map(d => ({ ...d, ...(by.get(d.id) || {}) })), ...(s.campaigns || []).filter(c => !DEFAULT_CAMPAIGNS.some(d => d.id === c.id))] }; };
-app.get('/api/state', (req, res) => res.json({ ...getState(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), autoWelcome: { enabled: (readJson(SETTINGS, {}) || {}).autoWelcome !== false, status: welcomeStatus(), sent: Object.entries(readJson(WELCOMES, {})).slice(-20).map(([id, v]) => ({ channelId: id, ...v })) }, mineCheck: mineCfg(), devinReminder: { cfg: remindCfg(), log: (readJson(SLACKLOG, { items: [] }).items || []).slice(0, 10), job: getQueue().filter(a => a.type === 'slack_msg').slice(-1)[0] || null }, videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg(), job: getQueue().filter(a => a.type === 'approve_videos').slice(-1)[0] || null }, applications: readJson(APPS, null), ops: readJson(OPS, {}), texts: textsInfo(), support: supportInfo(), settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
+app.get('/api/state', (req, res) => res.json({ ...getState(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), autoWelcome: { enabled: (readJson(SETTINGS, {}) || {}).autoWelcome !== false, status: welcomeStatus(), sent: Object.entries(readJson(WELCOMES, {})).slice(-20).map(([id, v]) => ({ channelId: id, ...v })) }, mineCheck: mineCfg(), devinReminder: { cfg: remindCfg(), log: (readJson(SLACKLOG, { items: [] }).items || []).slice(0, 10), job: getQueue().filter(a => a.type === 'slack_msg').slice(-1)[0] || null }, videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg(), job: getQueue().filter(a => a.type === 'approve_videos').slice(-1)[0] || null }, applications: readJson(APPS, null), ops: readJson(OPS, {}), texts: textsInfo(), support: supportInfo(), nudges: { cfg: nudgeCfg(), slots: Object.entries((readJson(NUDGES, {}) || {}).slots || {}).sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, 6).map(([k, v]) => ({ key: k, ...v })) }, settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
 // Ops POC tab: one JSON doc (checklists, clients, strikes, payouts, approvals, EOD). Each save replaces one top-level key.
 const OPS = path.join(DATA_DIR, 'ops.json');
 const OPS_KEYS = ['checks', 'clients', 'cmsgs', 'strikes', 'actions', 'bottle', 'gated', 'devin', 'pay', 'fraud', 'eod', 'facts', 'meet', 'setup', 'dir', 'visits'];
@@ -588,6 +599,7 @@ app.post('/api/settings', (req, res) => {
   if (typeof b.autoApproveWarmups === 'boolean') cur.autoApproveWarmups = b.autoApproveWarmups;
   if (typeof b.autoApproveVideos === 'boolean') cur.autoApproveVideos = b.autoApproveVideos;
   if (typeof b.autoWelcome === 'boolean') cur.autoWelcome = b.autoWelcome;
+  if (b.nudges && typeof b.nudges === 'object') cur.nudges = { enabled: b.nudges.enabled !== false };
   if (b.techSupport && typeof b.techSupport === 'object') cur.techSupport = { enabled: b.techSupport.enabled !== false, to: String(b.techSupport.to || 'Devin').trim().slice(0, 60) || 'Devin' };
   if (b.mineCheck && typeof b.mineCheck === 'object') { const f = +b.mineCheck.from, t = +b.mineCheck.to;
     cur.mineCheck = { enabled: b.mineCheck.enabled !== false, from: Number.isInteger(f) && f >= 0 && f <= 23 ? f : 8, to: Number.isInteger(t) && t >= 1 && t <= 24 ? t : 24 }; }
@@ -708,6 +720,49 @@ function welcomeText(x, v) { const uid = x && x.discordUserId && /^\d{15,22}$/.t
 const slugName = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_]+/g, '-');
 // Find the LaunchPoint creator for a channel: the linked channel first, else the channel name matching their name.
 const creatorFor = (c, id, v) => (c.creators || []).find(x => String(x.channelId) === String(id)) || (c.creators || []).find(x => { const s = slugName(x.name), n = String((v && v.name) || ''); return s && (n === s || n.startsWith(s + '-') || n === s.split('-').reverse().join('-')); }) || null;
+// ---------- Check-in nudges: after the CapCut scan around each check-in time, Ty's CapCut creators get one nudge each ----------
+// No post yesterday (or none in 24h) -> "didn't post yesterday" message. Otherwise, nothing from them in 24h -> "what formats".
+// The "didn't post" one takes priority: while it applies, the formats one isn't sent. Neither goes twice within 24 hours
+// (counting ones Ty typed himself, which the scan picks up). New creators (in the campaign under 2 days) are left alone.
+const NUDGES = path.join(DATA_DIR, 'nudges.json');
+const nudgeCfg = () => ({ enabled: ((readJson(SETTINGS, {}) || {}).nudges || {}).enabled !== false });
+const NUDGE_TEXT = { nopost: "{tag}, It's showing on my end that you didn't post yesterday. Is this true, or is this a glitch?", formats: 'Hey {tag}, what formats are you going to send over to me today?' };
+function checkinNudges(force) {
+  if (!nudgeCfg().enabled) return 0;
+  const st = readJson(STATE, null), c = st && (st.campaigns || []).find(x => x.id === 'capcut'); if (!c) return 0;
+  const now = Date.now(); if (!c.discordScannedAt || now - Date.parse(c.discordScannedAt) > 15 * 60000) return 0; // only right after a fresh CapCut scan
+  const P = getPings(), slot = force ? 'manual ' + new Date(now).toISOString() : (P.times.map(t => chiAt(t, now)).find(at => now >= at - 30 * 60000 && now < at + 45 * 60000));
+  if (!slot) return 0;
+  const key = force ? slot : new Date(slot).toISOString(), N = readJson(NUDGES, {}) || {}; N.slots = N.slots || {}; N.sent = N.sent || {};
+  if (N.slots[key]) return 0;
+  const ch = (c.discord && c.discord.channels) || {}, q = getQueue(), H24 = 864e5, recent = (...ts) => ts.some(t => t && now - Date.parse(t) < H24);
+  const sent = [];
+  for (const x of (c.creators || [])) {
+    if (!/^Ty\b/i.test(x.coach || '') || !x.channelId) continue;
+    const id = String(x.channelId), v = ch[id]; if (!v || v.general) continue;
+    if ((x.joinedAt && now - +new Date(x.joinedAt) < 2 * H24) || now - bornAt(id) < 2 * H24) continue; // brand new: the welcome covers them
+    if (q.some(a => a.channelId === id && ['pending', 'running'].includes(a.status) && (a.type === 'discord_send' || a.type === 'offboard'))) continue;
+    const S = N.sent[id] || {};
+    const noPost = typeof x.postsYesterday === 'number' && (x.postsYesterday === 0 || !x.lastPostAt || now - +new Date(x.lastPostAt) > H24);
+    const quiet = !v.lastCreatorMsgAt || now - Date.parse(v.lastCreatorMsgAt) > H24;
+    let kind = null;
+    if (noPost) { if (!recent(S.nopost, v.tyNoPostAt)) kind = 'nopost'; } // while it applies, it replaces the formats nudge
+    else if (quiet && !recent(S.formats, v.tyFormatsAt)) kind = 'formats';
+    if (!kind) continue;
+    const uid = x.discordUserId && /^\d{15,22}$/.test(String(x.discordUserId)) ? String(x.discordUserId) : null;
+    const tag = uid ? `<@${uid}>` : '@' + String(x.name || v.name).split(' ')[0];
+    q.push({ id: crypto.randomUUID(), type: 'discord_send', campaign: 'capcut', creator: x.name, channel: '#' + v.name, channelId: id, guildId: String(c.guildId || '1569756845319520387'), live: true,
+      text: NUDGE_TEXT[kind].replace('{tag}', tag), source: kind === 'nopost' ? "check-in: didn't post" : 'check-in: formats', status: 'pending', createdAt: new Date().toISOString() });
+    N.sent[id] = { ...S, [kind]: new Date().toISOString() }; sent.push({ creator: x.name, kind, channelId: id });
+  }
+  N.slots[key] = { at: new Date().toISOString(), sent };
+  for (const k of Object.keys(N.slots)) if (now - Date.parse(N.slots[k].at) > 7 * H24) delete N.slots[k];
+  if (sent.length) writeJson(QUEUE, q);
+  writeJson(NUDGES, N); console.log(`check-in nudges: ${sent.length}`); return sent.length;
+}
+function nudgeSummary(within = 2 * 36e5) { const N = readJson(NUDGES, {}) || {}, L = Object.values(N.slots || {}).filter(s => Date.now() - Date.parse(s.at) < within).sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
+  if (!L || !L.sent.length) return ''; const np = L.sent.filter(s => s.kind === 'nopost').map(s => s.creator), fm = L.sent.filter(s => s.kind === 'formats').map(s => s.creator);
+  return `\nNudged ${L.sent.length} creator${L.sent.length > 1 ? 's' : ''} in Discord:` + (np.length ? `\n• Didn't post (${np.length}): ${np.join(', ')}` : '') + (fm.length ? `\n• Formats today (${fm.length}): ${fm.join(', ')}` : '') + '\nReplies will show up on the portal.'; }
 function autoWelcome() {
   const set = readJson(SETTINGS, {}) || {}; if (set.autoWelcome === false) return 0;
   const st = readJson(STATE, null), c = st && (st.campaigns || []).find(x => x.id === 'capcut'), ch = (c && c.discord && c.discord.channels) || {}; if (!c) return 0;

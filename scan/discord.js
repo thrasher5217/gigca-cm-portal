@@ -191,12 +191,15 @@
       const L = runs[runs.length - 1], lastC = [...runs].reverse().find(r => !r.st), lastS = [...runs].reverse().find(r => r.st), firstS = hs.find(m => m.st);
       const warm = [...hs].reverse().find(m => !m.st && WARM.test(m.x)), iso = t => t ? new Date(t).toISOString() : null;
       const rewarm = [...hs].reverse().find(m => !m.st && !m.bot && REWARM.test(m.x) && now - m.t < 7 * 864e5);
+      // Ty's daily nudges (sent by the portal or typed by Ty): when he last asked about formats / about not posting
+      const tyLast = re => { const m = [...hs].reverse().find(m => m.st && isTyName(m.a) && re.test(m.x)); return m ? iso(m.t) : null; };
       // Video decisions: a staff message (or a bot approve/reject post) within 48h after the creator asked for a review or sent a video.
       { let ask = 0; for (const m of hs) { if (m.t < mo) continue;
           if (!m.st && !m.bot && (REVIEW.test(m.x) || m.x === '[attachment]' || /https?:\/\/\S*(tiktok|instagram|youtu|drive\.google|dropbox|frame\.io)/i.test(m.x))) { ask = m.t; continue; }
           if ((m.st || m.ap) && ask && m.t - ask < 48 * 36e5) { const rj = SENDBACK.test(m.x), ok = !rj && (APPROVE.test(m.x) || (m.bot && m.ap));
             if (ok || rj) { const r = reviews[coach] = reviews[coach] || { a: [], r: [] }; (ok ? r.a : r.r).push([Math.round(m.t / 6e4), c.id]); ask = 0; } } } }
       channels[c.id] = { name: c.name, cat: c.cat, coach, msgs: hs.length, responseRate: asked ? Math.round(answered / asked * 100) : null,
+        tyFormatsAt: tyLast(/what formats are you (going to|gonna) send/i), tyNoPostAt: tyLast(/didn'?t post yesterday|you didn'?t post/i),
         lastCreatorMsgAt: iso(lastC && lastC.end), lastStaffMsgAt: iso(lastS && lastS.end), lastStaffText: lastS ? lastS.x.slice(-300) : null, lastStaffBy: lastS ? lastS.a : null, firstStaffAt: iso(firstS && firstS.t), startLoaded: c.startLoaded ?? null,
         firstMsgAt: iso(c.msgs.reduce((m, x) => { const t = +new Date(x.t); return t && (!m || t < m) ? t : m; }, 0) || null), oldestMsgAt: iso(hs[0] && hs[0].t), // firstMsgAt: usually the LaunchPoint welcome (bots included)
         warmAt: iso(warm && warm.t), warmText: warm ? warm.x.slice(0, 160) : null, rewarmAt: iso(rewarm && rewarm.t), rewarmText: rewarm ? rewarm.x.slice(0, 200) : null,
