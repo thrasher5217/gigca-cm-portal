@@ -476,7 +476,7 @@ const DEFAULT_CAMPAIGNS = [
 { const s0 = readJson(SETTINGS, null); if (s0 && !s0.astrocadeOn) { (s0.campaigns || []).forEach(c => { if (c.id === 'astrocade') c.active = true; }); s0.astrocadeOn = true; writeJson(SETTINGS, s0); } }
 const getSettings = () => { const s = readJson(SETTINGS, {}); const by = new Map((s.campaigns || []).map(c => [c.id, c]));
   return { ...s, campaigns: [...DEFAULT_CAMPAIGNS.map(d => ({ ...d, ...(by.get(d.id) || {}) })), ...(s.campaigns || []).filter(c => !DEFAULT_CAMPAIGNS.some(d => d.id === c.id))] }; };
-app.get('/api/state', (req, res) => res.json({ ...getState(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), autoWelcome: { enabled: (readJson(SETTINGS, {}) || {}).autoWelcome !== false, sent: Object.entries(readJson(WELCOMES, {})).slice(-20).map(([id, v]) => ({ channelId: id, ...v })) }, mineCheck: mineCfg(), devinReminder: { cfg: remindCfg(), log: (readJson(SLACKLOG, { items: [] }).items || []).slice(0, 10), job: getQueue().filter(a => a.type === 'slack_msg').slice(-1)[0] || null }, videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg(), job: getQueue().filter(a => a.type === 'approve_videos').slice(-1)[0] || null }, applications: readJson(APPS, null), ops: readJson(OPS, {}), texts: textsInfo(), settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
+app.get('/api/state', (req, res) => res.json({ ...getState(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), autoWelcome: { enabled: (readJson(SETTINGS, {}) || {}).autoWelcome !== false, status: welcomeStatus(), sent: Object.entries(readJson(WELCOMES, {})).slice(-20).map(([id, v]) => ({ channelId: id, ...v })) }, mineCheck: mineCfg(), devinReminder: { cfg: remindCfg(), log: (readJson(SLACKLOG, { items: [] }).items || []).slice(0, 10), job: getQueue().filter(a => a.type === 'slack_msg').slice(-1)[0] || null }, videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg(), job: getQueue().filter(a => a.type === 'approve_videos').slice(-1)[0] || null }, applications: readJson(APPS, null), ops: readJson(OPS, {}), texts: textsInfo(), settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
 // Ops POC tab: one JSON doc (checklists, clients, strikes, payouts, approvals, EOD). Each save replaces one top-level key.
 const OPS = path.join(DATA_DIR, 'ops.json');
 const OPS_KEYS = ['checks', 'clients', 'cmsgs', 'strikes', 'actions', 'bottle', 'gated', 'devin', 'pay', 'fraud', 'eod', 'facts', 'meet', 'setup', 'dir', 'visits'];
@@ -693,16 +693,37 @@ function autoWelcome() {
   const sent = readJson(WELCOMES, {}), q = getQueue(), now = Date.now(), byCh = Object.fromEntries((c.creators || []).filter(x => x.channelId).map(x => [String(x.channelId), x]));
   let n = 0;
   for (const [id, v] of Object.entries(ch)) {
-    if (n >= 10 || v.general || !/^Ty\b/i.test(v.coach || '') || sent[id]) continue;
+    if (n >= 10 || v.general || !/^Ty\b/i.test(v.coach || '')) continue;
     if (now - bornAt(id) > 3 * 864e5 || !v.firstMsgAt || v.lastCreatorMsgAt || v.lastStaffMsgAt) continue; // new, the welcome is there, nobody has spoken
-    if (q.some(a => a.type === 'discord_send' && a.channelId === id && a.status !== 'cancelled')) continue;
+    const prev = q.filter(a => a.type === 'discord_send' && a.channelId === id && a.status !== 'cancelled');
+    // a welcome that failed on the Mac Mini is tried again on the next scan (up to 3 tries) while the channel is still quiet
+    if (prev.some(a => a.status !== 'failed') || prev.length >= 3 || (sent[id] && !prev.length)) continue;
     const x = byCh[id] || creatorFor(c, id, v);
     q.push({ id: crypto.randomUUID(), type: 'discord_send', campaign: 'capcut', creator: x ? x.name : v.name, channel: '#' + v.name, channelId: id, guildId: String(c.guildId || '1569756845319520387'), live: true,
       text: welcomeText(x, v), source: 'auto welcome', status: 'pending', createdAt: new Date().toISOString() });
-    sent[id] = { at: new Date().toISOString(), creator: x ? x.name : v.name, tagged: !!(x && x.discordUserId) }; n++;
+    sent[id] = { at: new Date().toISOString(), creator: x ? x.name : v.name, tagged: !!(x && x.discordUserId), tries: prev.length + 1 }; n++;
   }
   if (n) { writeJson(QUEUE, q); writeJson(WELCOMES, sent); console.log(`auto welcome: queued ${n}`); }
   return n;
+}
+// Why each CapCut channel made in the last 3 days did or didn't get the auto welcome (shown in the portal).
+function welcomeStatus() {
+  const st = readJson(STATE, null), c = st && (st.campaigns || []).find(x => x.id === 'capcut'); if (!c) return [];
+  const ch = (c.discord && c.discord.channels) || {}, q = getQueue(), sent = readJson(WELCOMES, {}), off = (readJson(SETTINGS, {}) || {}).autoWelcome === false, now = Date.now();
+  return Object.entries(ch).filter(([id, v]) => !v.general && /^\d{15,22}$/.test(id) && now - bornAt(id) <= 3 * 864e5).map(([id, v]) => {
+    const s = q.filter(a => a.type === 'discord_send' && a.channelId === id && a.source === 'auto welcome').slice(-1)[0], mine = /^Ty\b/i.test(v.coach || '');
+    let k, why;
+    if (s && s.status === 'done') { k = 'ok'; why = 'Welcome sent ' + new Date(s.finishedAt || s.createdAt).toISOString(); }
+    else if (s && (s.status === 'pending' || s.status === 'running')) { k = 'busy'; why = s.status === 'running' ? 'Sending now on the Mac Mini' : 'Queued: goes out when the Mac Mini is free'; }
+    else if (s && s.status === 'failed') { k = 'bad'; why = 'Send failed on the Mac Mini: ' + String(s.detail || '').slice(0, 140) + (q.filter(a => a.type === 'discord_send' && a.channelId === id).length < 3 ? ' (tries again after the next scan)' : ' (gave up after 3 tries)'); }
+    else if (off) { k = 'skip'; why = 'Auto welcome is turned off in Settings'; }
+    else if (!mine) { k = 'skip'; why = 'Not in your category' + (v.coach ? ' (coach: ' + v.coach + ')' : ''); }
+    else if (v.lastCreatorMsgAt || v.lastStaffMsgAt) { k = 'skip'; why = v.lastStaffMsgAt ? 'Skipped: ' + (v.lastStaffBy || 'staff') + ' already wrote in the channel' : 'Skipped: the creator already wrote in the channel'; }
+    else if (!v.firstMsgAt) { k = 'bad'; why = "Scan didn't read any messages in this channel yet"; }
+    else if (sent[id]) { k = 'bad'; why = 'Queued earlier but the send is no longer in the queue'; }
+    else { k = 'busy'; why = 'Due on the next scan'; }
+    return { channelId: id, name: v.name, coach: v.coach || '', born: new Date(bornAt(id)).toISOString(), k, why };
+  }).sort((a, b) => Date.parse(b.born) - Date.parse(a.born)).slice(0, 40);
 }
 const VAPPR = path.join(DATA_DIR, 'video-approvals.json');
 // Slack reminders (default: DM Devin at 12 PM, 6 PM and midnight Chicago to archive channels of people no longer on the campaign).
