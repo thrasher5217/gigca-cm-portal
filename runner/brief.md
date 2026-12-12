@@ -31,6 +31,7 @@ STEP 6: WRITE THE BRIEF
 - slack: highlights (most important first), sentiment (one word plus one line), openTasks (UGC tasks from the internal channels), tagged (mentions and thread replies to Ty in the last 48h, with replied true/false).
 - bottlenecks: for each active campaign in campaignsIOversee, where it stands in one sentence and its 1 to 3 main bottlenecks right now, from the portal data, the audits, the meetings and Slack. Be specific (names, numbers).
 - summary: 2 or 3 sentences on the day overall.
+- REPORT_DAY (at the end of this prompt) is the Central date the brief is about. The evening run happens at midnight, so its REPORT_DAY is the day that just ended: Granola meetings, Slack highlights, bottlenecks and the eod cover REPORT_DAY, not the new day that just started. In that run calendar.today is already the new day: list it as the day ahead.
 - eod: in the evening run (MODE=evening), Ty's end-of-day report for Discord. Match the format, headings, emoji and tone of his past reports in coachesServer.tyEodReportSamples as closely as you can; if there are no samples, use short bold headers per campaign with bullet points. Cover the day's key campaign highlights (numbers, wins, issues) and what came out of today's calls. Keep it under 1900 characters so it fits one Discord message. In the morning run, set eod to null.
 - dataGaps: anything you couldn't read.
 

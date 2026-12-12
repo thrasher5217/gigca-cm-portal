@@ -164,13 +164,14 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
     if (!au && hr >= 7 && hr < 21 && (!rn.lastAuditAt || Date.now() - Date.parse(rn.lastAuditAt) > 48 * 36e5) && (!rn.lastAuditTry || Date.now() - Date.parse(rn.lastAuditTry) > 3 * 36e5)) {
       au = { id: crypto.randomUUID(), type: 'audit', source: 'schedule', status: 'pending', createdAt: now }; q.push(au); }
     if (au) { au.status = 'running'; au.startedAt = now; rn.lastAuditTry = now; writeJson(QUEUE, q); writeJson(RUNNER, rn); return res.json({ scope: null, audit: { id: au.id } }); }
-    // The daily brief: when asked for, and at 8:31 AM (day ahead) and 8:31 PM (end of day) Chicago.
+    // The daily brief: when asked for, at 8:31 AM (day ahead), and at midnight Chicago for the end-of-day report on the day that just ended.
     let br = q.find(a => a.type === 'brief' && a.status === 'pending');
     const pp = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: SCHEDULE.tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).map(x => [x.type, x.value]));
-    const bslot = [[8, 'morning'], [20, 'evening']].find(([h]) => +pp.hour * 60 + +pp.minute >= h * 60 + 31 && +pp.hour * 60 + +pp.minute < h * 60 + 31 + 90);
+    const pm = +pp.hour * 60 + +pp.minute, bslot = [[8 * 60 + 31, 'morning'], [0, 'evening']].find(([m]) => pm >= m && pm < m + 90);
     const bkey = bslot && `${pp.year}-${pp.month}-${pp.day} ${bslot[1]}`;
     if (!br && bkey && rn.lastBriefSlot !== bkey) { br = { id: crypto.randomUUID(), type: 'brief', source: 'schedule', mode: bslot[1], status: 'pending', createdAt: now }; q.push(br); rn.lastBriefSlot = bkey; }
-    if (br) { br.status = 'running'; br.startedAt = now; writeJson(QUEUE, q); writeJson(RUNNER, rn); return res.json({ scope: null, brief: { id: br.id, mode: br.mode || (+pp.hour >= 15 ? 'evening' : 'morning') } }); }
+    if (br) { br.status = 'running'; br.startedAt = now; writeJson(QUEUE, q); writeJson(RUNNER, rn); const bm = br.mode || 'morning', today = `${pp.year}-${pp.month}-${pp.day}`, bday = bm === 'evening' && +pp.hour < 5 ? new Date(Date.parse(today + 'T12:00:00Z') - 864e5).toISOString().slice(0, 10) : today;
+      return res.json({ scope: null, brief: { id: br.id, mode: bm, day: bday } }); }
     writeJson(RUNNER, rn); return res.json({ scope: null });
   }
   const scope = mergeScopes(picked.map(a => SCOPE_OK.test(String(a.scope || 'all')) ? String(a.scope || 'all') : 'all'));
