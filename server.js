@@ -599,7 +599,7 @@ app.post('/api/settings', (req, res) => {
   if (typeof b.autoApproveWarmups === 'boolean') cur.autoApproveWarmups = b.autoApproveWarmups;
   if (typeof b.autoApproveVideos === 'boolean') cur.autoApproveVideos = b.autoApproveVideos;
   if (typeof b.autoWelcome === 'boolean') cur.autoWelcome = b.autoWelcome;
-  if (b.nudges && typeof b.nudges === 'object') cur.nudges = { enabled: b.nudges.enabled !== false };
+  if (b.nudges && typeof b.nudges === 'object') cur.nudges = { enabled: b.nudges.enabled !== false, exclude: Array.isArray(b.nudges.exclude) ? b.nudges.exclude.map(s => String(s).trim().slice(0, 60)).filter(Boolean).slice(0, 50) : nudgeCfg().exclude };
   if (b.techSupport && typeof b.techSupport === 'object') cur.techSupport = { enabled: b.techSupport.enabled !== false, to: String(b.techSupport.to || 'Devin').trim().slice(0, 60) || 'Devin' };
   if (b.mineCheck && typeof b.mineCheck === 'object') { const f = +b.mineCheck.from, t = +b.mineCheck.to;
     cur.mineCheck = { enabled: b.mineCheck.enabled !== false, from: Number.isInteger(f) && f >= 0 && f <= 23 ? f : 8, to: Number.isInteger(t) && t >= 1 && t <= 24 ? t : 24 }; }
@@ -725,7 +725,11 @@ const creatorFor = (c, id, v) => (c.creators || []).find(x => String(x.channelId
 // The "didn't post" one takes priority: while it applies, the formats one isn't sent. Neither goes twice within 24 hours
 // (counting ones Ty typed himself, which the scan picks up). New creators (in the campaign under 2 days) are left alone.
 const NUDGES = path.join(DATA_DIR, 'nudges.json');
-const nudgeCfg = () => ({ enabled: ((readJson(SETTINGS, {}) || {}).nudges || {}).enabled !== false });
+const nudgeCfg = () => { const n = (readJson(SETTINGS, {}) || {}).nudges || {};
+  return { enabled: n.enabled !== false, exclude: Array.isArray(n.exclude) ? n.exclude : ['Haddie Enderby'] }; }; // Ty: no automated messages to Haddie
+// Creators Ty never wants automated messages for (nudges, auto welcome). Matched on name, ignoring case and spaces.
+const nkey = t => String(t || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const noAuto = (...names) => { const ex = nudgeCfg().exclude.map(nkey).filter(Boolean); return names.some(n => n && ex.some(e => nkey(n) === e || nkey(n).startsWith(e))); };
 const NUDGE_TEXT = { nopost: "{tag}, It's showing on my end that you didn't post yesterday. Is this true, or is this a glitch?", formats: 'Hey {tag}, what formats are you going to send over to me today?' };
 function checkinNudges(force) {
   if (!nudgeCfg().enabled) return 0;
@@ -740,6 +744,7 @@ function checkinNudges(force) {
   for (const x of (c.creators || [])) {
     if (!/^Ty\b/i.test(x.coach || '') || !x.channelId) continue;
     const id = String(x.channelId), v = ch[id]; if (!v || v.general) continue;
+    if (noAuto(x.name, v.name, v.creatorName)) continue;
     if ((x.joinedAt && now - +new Date(x.joinedAt) < 2 * H24) || now - bornAt(id) < 2 * H24) continue; // brand new: the welcome covers them
     if (q.some(a => a.channelId === id && ['pending', 'running'].includes(a.status) && (a.type === 'discord_send' || a.type === 'offboard'))) continue;
     const S = N.sent[id] || {};
@@ -777,6 +782,7 @@ function autoWelcome() {
     const typo = q.some(a => a.type === 'discord_send' && a.channelId === id && a.status === 'failed' && /could not type the message/.test(a.detail || ''));
     if (prev.some(a => a.status !== 'failed') || prev.length >= 3 || (sent[id] && !prev.length && !typo)) continue;
     const x = byCh[id] || creatorFor(c, id, v);
+    if (noAuto(x && x.name, v.name)) continue;
     q.push({ id: crypto.randomUUID(), type: 'discord_send', campaign: 'capcut', creator: x ? x.name : v.name, channel: '#' + v.name, channelId: id, guildId: String(c.guildId || '1569756845319520387'), live: true,
       text: welcomeText(x, v), source: 'auto welcome', status: 'pending', createdAt: new Date().toISOString() });
     sent[id] = { at: new Date().toISOString(), creator: x ? x.name : v.name, tagged: !!(x && x.discordUserId), tries: prev.length + 1 }; n++;
