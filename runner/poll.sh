@@ -218,6 +218,28 @@ if [[ -n "$smid" ]]; then
   exit 0
 fi
 
+# Tech support: platform questions from the Launchpoint Coaches server -> screenshot + DM to Devin on Slack (runner/support.md).
+tsid=$(json_get "$resp" support.id)
+if [[ -n "$tsid" ]]; then
+  TSIN="$CONF/support-in.json"; TSOUT="$CONF/support-out.json"
+  tsfail() { local body; body=$(osascript -l JavaScript -e 'function run(a){return JSON.stringify({ok:false,detail:a[0]})}' "$1")
+    curl -fsS -m 20 -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d "$body" "$PORTAL/api/runner/support/$tsid" >/dev/null 2>&1; log "tech support failed: $1"; }
+  log "tech support start id=$tsid"
+  git -C "$DIR" pull --ff-only -q >/dev/null 2>&1 || log "git pull failed; using the scripts already here"
+  [[ -x "$CLAUDE" ]] || { tsfail "Claude Code is not installed on the Mac Mini"; exit 1; }
+  osascript -l JavaScript -e 'function run(a){return JSON.stringify(JSON.parse(a[0]).support)}' "$resp" > "$TSIN" 2>/dev/null || { tsfail "could not read the job"; exit 0; }
+  prompt="$(<"$DIR/runner/support.md")"$'\n\n'"SUPPORT_FILE=$TSIN"
+  out=$(cd "$DIR" && perl -e 'alarm shift; exec @ARGV' 1320 "$CLAUDE" -p "$prompt" --chrome --no-session-persistence --add-dir "$CONF" \
+        --allowedTools "ToolSearch,Read,mcp__claude-in-chrome,mcp__claude_ai_Slack,mcp__slack,mcp__Slack,Bash(zsh runner/slackfile.sh:*)" 2>&1)
+  print -r -- "$out" | tail -15 | sed 's/^/    /' >> "$LOG"
+  print -r -- "$out" | awk '/^SUPPORT_JSON_START$/{f=1;next}/^SUPPORT_JSON_END$/{f=0}f' > "$TSOUT"
+  if [[ -s "$TSOUT" ]] && osascript -l JavaScript -e 'function run(a){const o=JSON.parse(a[0]);o.ok=true;return JSON.stringify(o)}' "$(<"$TSOUT")" > "$TSOUT.2" 2>/dev/null; then
+    curl -fsS -m 30 -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" --data-binary @"$TSOUT.2" "$PORTAL/api/runner/support/$tsid" >/dev/null 2>&1 || log "could not report tech support $tsid"
+    log "tech support done"
+  else why=$(print -r -- "$out" | grep -E '^FAILED' | tail -1); tsfail "$(explain "$out" "${why#FAILED - }")"; fi
+  exit 0
+fi
+
 # The in-depth campaign audit (every 2 days): fetch last week's digest, have Claude write the audit, upload it.
 aid=$(json_get "$resp" audit.id)
 if [[ -n "$aid" ]]; then

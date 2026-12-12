@@ -134,6 +134,9 @@
   const MENTION = /@Ty\b|@tym0559|@UGC Op/i, ALLPING = /@everyone|@here/i;
   // a message from Ty that asks someone for something
   const ASKRE = /\?|@\w|\b(please|pls|plz|need (you|u)|can (you|u)|could (you|u)|make sure|by (eod|tonight|tomorrow|today|end of day|\d)|send|post|update|fix|let me know|lmk|confirm|get (this|that|it|these)|have .{1,30} ready|follow up|reach out|remove|add)\b/i;
+  // Tech support: a platform word AND a problem/question word (see the tech support section of runner/support.md)
+  const SUP_PLAT = /\b(dashboard|platform|portal|launch ?point|lp|app|site|website|link(s|ed|ing)?|log ?in|login|sign(ed)? ?in|password|access|invite|account|payouts?|payments?|paid|pay|stripe|invoice|views?|analytics|stats|leaderboard|track(ed|ing)?|sync(ed|ing)?|submi(t|ts|tted|ssions?)|upload(ed|ing)?|approv(e|al|als|ed)|relays?|formats?|brief|onboarding|bot|tiktok|instagram|ig|youtube|connect(ed|ing)?|button|tab|page|settings?|export|data|spend|cpm|feature|tool)\b/i;
+  const SUP_PROB = /\?|\b((aren|isn|wasn|weren|don|doesn|didn|hasn|haven)'?t|what if|not work(ing)?|(is|was|does|did)n'?t work(ing)?|won'?t|can'?t|cannot|unable|error|errors|bug|bugged|glitch(ed|ing)?|broken|issues?|problem|stuck|missing|not (showing|loading|updating|tracking|syncing|counting|appearing|letting|going through)|blank|crash(ed|ing)?|wrong|help|how do (i|we|you)|anyone know|is there a way|keeps?)\b/i;
   const EODRE = /\bEOD\b|end of day|daily (update|report|recap)|progress (update|report)|day recap/i;
   // One item per channel, or null when nothing there needs Ty. Ty replying in the channel clears it.
   function coachItem(ch, name, ms, now) {
@@ -284,7 +287,7 @@
       const G = COACHES; D.progress = 'coaches'; go(`/channels/${G.id}`); await sleep(3500);
       const sb = await sidebar(), list = sb.filter(x => !x.isCat && x.catName && G.cats.test(x.catName) && !G.skip.test(x.catName) && !G.skipIds.includes(x.id) && !G.skipCh.test(x.name) && !/voice channel|stage channel/i.test(x.name));
       if (!list.length) throw new Error('no matching categories (is the Launchpoint Coaches server in the server list?)');
-      const now = Date.now(), items = [], asks = [], eods = [], generals = {}, weekly = [];
+      const now = Date.now(), items = [], asks = [], eods = [], generals = {}, weekly = [], support = [];
       // each campaign's general channel in this server (for "ready for the client call?" and the Sunday reminders)
       const CAMPRE = [['capcut', /cap\s?cut/i], ['artlist', /artlist/i], ['creatify', /creatify/i], ['melius', /melius/i], ['stash', /\bstash\b/i], ['atria', /\batria\b/i], ['yri', /\byri\b/i], ['weave', /weave|figma/i], ['astrocade', /astrocade/i]];
       list.forEach(ch => { const nm = ch.name.replace(/ \(.*$/, '').replace(/^unread, /, '').replace(/^\d+ mentions?, /, ''); if (!/general/i.test(nm)) return;
@@ -305,10 +308,15 @@
         // Ty's weekly reminders with links (the audits coaches must do, the weekly call to book): templates for the Sunday button
         ms.filter(m => isTyName(m.a) && /https?:\/\//.test(m.x) && /audit|book|calendly|cal\.com|schedule|weekly call|1:1|one on one/i.test(m.x) && now - m.t < 60 * 864e5)
           .forEach(m => weekly.push({ at: new Date(m.t).toISOString(), channel: '#' + name, kind: /audit/i.test(m.x) ? (/book|calendly|cal\.com|schedule|call/i.test(m.x) ? 'both' : 'audit') : 'call', text: String(m.x).slice(0, 1800) }));
+        // Possible tech support questions about the LaunchPoint platform (last 3 hours, anyone but Ty, no bots). Loose on purpose:
+        // the Mac Mini reads each one and only sends Devin the ones that really are about the platform.
+        ms.filter(m => !isTyName(m.a) && !m.b && now - m.t < 3 * 36e5 && String(m.x || '').length >= 15 && SUP_PLAT.test(m.x) && SUP_PROB.test(m.x))
+          .forEach(m => support.push({ id: m.id || ch.id + '-' + m.t, channelId: ch.id, messageId: m.id || null, channel: '#' + name, category: ch.catName || '', author: m.a, at: new Date(m.t).toISOString(),
+            text: String(m.x).slice(0, 800), url: m.id ? `https://discord.com/channels/${G.id}/${ch.id}/${m.id}` : `https://discord.com/channels/${G.id}/${ch.id}` }));
       }
       D.coaches = { guildId: G.id, scannedAt: new Date().toISOString(), channels: list.length, items: items.sort((a, b) => b.waitingMin - a.waitingMin),
         asks: asks.sort((a, b) => (a.at < b.at ? 1 : -1)), eodSamples: eods.sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 3),
-        generals, weeklySamples: weekly.sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 6) };
+        generals, weeklySamples: weekly.sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 6), support: support.slice(0, 20) };
     } catch (e) { D.errors.push('coaches: ' + e); }
     // Ty's own waiting creators (CapCut + YRI), keyed "#channel" for CapCut and "yri #channel" for YRI.
     const line = (cid, u) => `${dkey(cid, u.channel)} | ${Math.round(u.waitingMin / 60)}h | COACH SAID: ${u.context.replace(/\n/g, ' ').slice(-160)} | CREATOR: ${u.message.replace(/\n/g, ' / ').slice(0, 360)}`;

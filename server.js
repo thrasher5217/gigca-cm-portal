@@ -125,7 +125,7 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
   const rn = readJson(RUNNER, {}), q = getQueue(), now = new Date().toISOString();
   rn.lastPollAt = now; rn.host = String((req.body || {}).host || '').slice(0, 60);
   const ch = (req.body || {}).chrome; rn.chrome = typeof ch === 'boolean' ? ch : null; // null = an older runner that doesn't report it
-  if (q.some(a => (a.type === 'rescan' || a.type === 'audit' || a.type === 'brief' || a.type === 'offboard' || a.type === 'approve_videos' || a.type === 'slack_msg' || a.live) && a.status === 'running')) { writeJson(RUNNER, rn); return res.json({ scope: null, why: 'the Mac Mini is busy' }); }
+  if (q.some(a => (a.type === 'rescan' || a.type === 'audit' || a.type === 'brief' || a.type === 'offboard' || a.type === 'approve_videos' || a.type === 'slack_msg' || a.type === 'tech_support' || a.live) && a.status === 'running')) { writeJson(RUNNER, rn); return res.json({ scope: null, why: 'the Mac Mini is busy' }); }
   // Replies to send go first: they're quick. A waiting scan is picked up on the next poll, 30 seconds later.
   const sends = q.filter(a => a.type === 'discord_send' && a.live && a.status === 'pending').slice(0, 10);
   if (sends.length) {
@@ -144,6 +144,8 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
     for (const k of Object.keys(rn.pingScans)) if (nowMs - Date.parse(k) > 864e5) delete rn.pingScans[k]; }
   const smj = q.find(a => a.type === 'slack_msg' && a.status === 'pending');
   if (smj) { smj.status = 'running'; smj.startedAt = now; writeJson(QUEUE, q); writeJson(RUNNER, rn); return res.json({ scope: null, slackMsg: { id: smj.id, to: smj.to, text: smj.text } }); }
+  const tsj = q.find(a => a.type === 'tech_support' && a.status === 'pending');
+  if (tsj) { tsj.status = 'running'; tsj.startedAt = now; writeJson(QUEUE, q); writeJson(RUNNER, rn); return res.json({ scope: null, support: { id: tsj.id, to: tsj.to, items: tsj.items || [], test: tsj.test || null } }); }
   const apj = q.find(a => a.type === 'approve_videos' && a.status === 'pending');
   if (apj) { apj.status = 'running'; apj.startedAt = now; writeJson(QUEUE, q); writeJson(RUNNER, rn); return res.json({ scope: null, approveVideos: { id: apj.id, guildId: apj.guildId, channels: apj.channels } }); }
   let picked = q.filter(a => a.type === 'rescan' && a.status === 'pending');
@@ -152,11 +154,12 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
     const a = { id: crypto.randomUUID(), type: 'rescan', scope: 'all', source: 'schedule', status: 'pending', createdAt: now };
     q.push(a); picked = [a]; rn.lastSlot = slot;
   }
-  // Every hour at :13 from 8 AM through midnight Chicago: just Ty's own CapCut creator channels (a few minutes).
-  { const M = mineCfg(), p = chiParts(Date.now()), h = +p.hour, m = +p.minute, inHours = M.hours.includes(h);
+  // Every hour at :13 (all day by default): a Discord check of every campaign server, the coaches server and DMs (~15 min).
+  // Skipped in the hours that already have a full check at :43, so each hour gets one Discord scan.
+  { const M = mineCfg(), p = chiParts(Date.now()), h = +p.hour, m = +p.minute, inHours = M.hours.includes(h) && !SCHEDULE.hours.includes(h);
     const key = `${p.year}-${p.month}-${p.day} ${p.hour}`;
     if (M.enabled && !picked.length && inHours && m >= M.minute && m < M.minute + 40 && rn.lastMineSlot !== key && !q.some(a => a.type === 'rescan' && ['pending', 'running'].includes(a.status))) {
-      const a = { id: crypto.randomUUID(), type: 'rescan', scope: 'mine', source: 'hourly', status: 'pending', createdAt: now }; q.push(a); picked = [a]; rn.lastMineSlot = key; } }
+      const a = { id: crypto.randomUUID(), type: 'rescan', scope: 'parts:' + CAMPS.map(c => 'dc.' + c).join(',') + ',dms,coaches', source: 'hourly', status: 'pending', createdAt: now }; q.push(a); picked = [a]; rn.lastMineSlot = key; } }
   if (!picked.length) {
     // The in-depth campaign audit: when asked for, or every 2 days (7 AM to 9 PM Chicago), once nothing else is waiting.
     let au = q.find(a => a.type === 'audit' && a.status === 'pending');
@@ -198,7 +201,7 @@ app.post('/api/runner/finish', runnerAuth, (req, res) => {
 // Scans get 40 minutes, sends 15. A send that times out may still have gone out, so check the channel before retrying.
 setInterval(() => {
   const q = getQueue(), now = Date.now(); let n = 0;
-  q.forEach(a => { const lim = (a.live ? 15 : a.type === 'slack_msg' ? 15 : a.type === 'offboard' ? 20 : a.type === 'approve_videos' ? 30 : a.type === 'audit' ? 25 : a.type === 'brief' ? 30 : 40) * 60000; if (a.status === 'running' && a.startedAt && +new Date(a.startedAt) < now - lim) { a.status = 'failed'; a.finishedAt = new Date().toISOString(); a.detail = a.live ? 'no report from the Mac Mini after 15 minutes. Check the channel before sending again' : a.type === 'audit' ? 'no report from the Mac Mini after 25 minutes (asleep, restarted or offline?)' : 'no report from the Mac Mini after 40 minutes'; n++; } });
+  q.forEach(a => { const lim = (a.live ? 15 : a.type === 'slack_msg' ? 15 : a.type === 'tech_support' ? 25 : a.type === 'offboard' ? 20 : a.type === 'approve_videos' ? 30 : a.type === 'audit' ? 25 : a.type === 'brief' ? 30 : 40) * 60000; if (a.status === 'running' && a.startedAt && +new Date(a.startedAt) < now - lim) { a.status = 'failed'; a.finishedAt = new Date().toISOString(); a.detail = a.live ? 'no report from the Mac Mini after 15 minutes. Check the channel before sending again' : a.type === 'audit' ? 'no report from the Mac Mini after 25 minutes (asleep, restarted or offline?)' : 'no report from the Mac Mini after 40 minutes'; n++; } });
   if (n) writeJson(QUEUE, q);
 }, 60000);
 app.post('/api/runner/actions/:id', runnerAuth, (req, res) => {
@@ -340,6 +343,22 @@ app.post('/api/runner/slackmsg/:id', runnerAuth, (req, res) => {
   const log = readJson(SLACKLOG, { items: [] }); log.items = [{ at: now, to: a.to, source: a.source, ok: !!b.ok, detail: a.detail, via: a.via }].concat(log.items || []).slice(0, 60); writeJson(SLACKLOG, log);
   res.json({ ok: true });
 });
+app.post('/api/runner/support/:id', runnerAuth, (req, res) => {
+  const q = getQueue(), a = q.find(x => x.id === req.params.id && x.type === 'tech_support'); if (!a) return res.status(404).json({ error: 'not found' });
+  const b = req.body || {}, now = new Date().toISOString(), S = readJson(SUPPORT, {}) || {}; S.seen = S.seen || {};
+  const results = (Array.isArray(b.results) ? b.results : []).slice(0, 20).map(r => ({ id: String(r.id || '').slice(0, 80), status: ['sent', 'skipped', 'failed'].includes(r.status) ? r.status : 'failed', why: String(r.why || '').slice(0, 300), via: r.via === 'connector' ? 'Slack connector' : r.via === 'chrome' ? 'Chrome' : '', shot: !!r.shot }));
+  const byId = Object.fromEntries((a.items || []).map(i => [i.id, i]));
+  for (const r of results) { const it = byId[r.id] || (b.found || []).find(f => f.id === r.id) || {};
+    S.log = [{ at: now, ...r, test: !!a.test, author: String(it.author || '').slice(0, 80), channel: String(it.channel || '').slice(0, 80), category: String(it.category || '').slice(0, 80), text: String(it.text || '').slice(0, 300), url: it.url || null }].concat(S.log || []).slice(0, 80);
+    if (S.seen[r.id]) S.seen[r.id].status = r.status;
+    if (r.status === 'failed' && S.seen[r.id] && S.seen[r.id].tries < 2) delete S.seen[r.id]; } // a failed send is tried once more on the next scan
+  if (a.test) S.lastTest = { at: now, channel: a.test.channel, category: a.test.category, found: (Array.isArray(b.found) ? b.found : []).slice(0, 40).map(f => ({ author: String(f.author || '').slice(0, 80), at: String(f.at || ''), text: String(f.text || '').slice(0, 400), url: /^https:\/\/discord\.com\//.test(String(f.url || '')) ? f.url : null, platform: !!f.platform, why: String(f.why || '').slice(0, 200) })) };
+  if (typeof b.connector === 'boolean') S.connector = { at: now, ok: b.connector };
+  writeJson(SUPPORT, S);
+  a.status = b.ok ? 'done' : 'failed'; a.finishedAt = now; const ns = results.filter(r => r.status === 'sent').length;
+  a.detail = b.ok ? `${ns} sent to ${a.to}, ${results.filter(r => r.status === 'skipped').length} not platform questions` : String(b.detail || 'failed').slice(0, 300); writeJson(QUEUE, q);
+  res.json({ ok: true });
+});
 app.post('/api/reminders/send-now', (req, res) => { const r = queueSlackReminder('pressed Send now'); res.status(r.error ? 400 : 200).json(r); });
 // The Mac Mini reports which reviews it approved in Discord.
 app.post('/api/runner/approvals/:id', runnerAuth, (req, res) => {
@@ -436,6 +455,7 @@ app.post('/api/runner/ingest-form', express.urlencoded({ extended: false, limit:
   let inc; try { inc = JSON.parse(req.body.payload); } catch { return res.status(400).send('bad payload'); }
   const cur = mergeState(inc);
   try { autoWelcome(); } catch (e) { console.error('auto welcome', e); }
+  try { if (inc.coaches) queueSupport(inc.coaches.support); } catch (e) { console.error('tech support', e); }
   res.send('ingest ok: ' + cur.campaigns.map(c => c.name + ' ' + (c.creators || []).length).join(', '));
 });
 
@@ -476,7 +496,7 @@ const DEFAULT_CAMPAIGNS = [
 { const s0 = readJson(SETTINGS, null); if (s0 && !s0.astrocadeOn) { (s0.campaigns || []).forEach(c => { if (c.id === 'astrocade') c.active = true; }); s0.astrocadeOn = true; writeJson(SETTINGS, s0); } }
 const getSettings = () => { const s = readJson(SETTINGS, {}); const by = new Map((s.campaigns || []).map(c => [c.id, c]));
   return { ...s, campaigns: [...DEFAULT_CAMPAIGNS.map(d => ({ ...d, ...(by.get(d.id) || {}) })), ...(s.campaigns || []).filter(c => !DEFAULT_CAMPAIGNS.some(d => d.id === c.id))] }; };
-app.get('/api/state', (req, res) => res.json({ ...getState(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), autoWelcome: { enabled: (readJson(SETTINGS, {}) || {}).autoWelcome !== false, status: welcomeStatus(), sent: Object.entries(readJson(WELCOMES, {})).slice(-20).map(([id, v]) => ({ channelId: id, ...v })) }, mineCheck: mineCfg(), devinReminder: { cfg: remindCfg(), log: (readJson(SLACKLOG, { items: [] }).items || []).slice(0, 10), job: getQueue().filter(a => a.type === 'slack_msg').slice(-1)[0] || null }, videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg(), job: getQueue().filter(a => a.type === 'approve_videos').slice(-1)[0] || null }, applications: readJson(APPS, null), ops: readJson(OPS, {}), texts: textsInfo(), settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
+app.get('/api/state', (req, res) => res.json({ ...getState(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), autoWelcome: { enabled: (readJson(SETTINGS, {}) || {}).autoWelcome !== false, status: welcomeStatus(), sent: Object.entries(readJson(WELCOMES, {})).slice(-20).map(([id, v]) => ({ channelId: id, ...v })) }, mineCheck: mineCfg(), devinReminder: { cfg: remindCfg(), log: (readJson(SLACKLOG, { items: [] }).items || []).slice(0, 10), job: getQueue().filter(a => a.type === 'slack_msg').slice(-1)[0] || null }, videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg(), job: getQueue().filter(a => a.type === 'approve_videos').slice(-1)[0] || null }, applications: readJson(APPS, null), ops: readJson(OPS, {}), texts: textsInfo(), support: supportInfo(), settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
 // Ops POC tab: one JSON doc (checklists, clients, strikes, payouts, approvals, EOD). Each save replaces one top-level key.
 const OPS = path.join(DATA_DIR, 'ops.json');
 const OPS_KEYS = ['checks', 'clients', 'cmsgs', 'strikes', 'actions', 'bottle', 'gated', 'devin', 'pay', 'fraud', 'eod', 'facts', 'meet', 'setup', 'dir', 'visits'];
@@ -568,6 +588,7 @@ app.post('/api/settings', (req, res) => {
   if (typeof b.autoApproveWarmups === 'boolean') cur.autoApproveWarmups = b.autoApproveWarmups;
   if (typeof b.autoApproveVideos === 'boolean') cur.autoApproveVideos = b.autoApproveVideos;
   if (typeof b.autoWelcome === 'boolean') cur.autoWelcome = b.autoWelcome;
+  if (b.techSupport && typeof b.techSupport === 'object') cur.techSupport = { enabled: b.techSupport.enabled !== false, to: String(b.techSupport.to || 'Devin').trim().slice(0, 60) || 'Devin' };
   if (b.mineCheck && typeof b.mineCheck === 'object') { const f = +b.mineCheck.from, t = +b.mineCheck.to;
     cur.mineCheck = { enabled: b.mineCheck.enabled !== false, from: Number.isInteger(f) && f >= 0 && f <= 23 ? f : 8, to: Number.isInteger(t) && t >= 1 && t <= 24 ? t : 24 }; }
   if (b.devinReminder && typeof b.devinReminder === 'object') { const d = b.devinReminder; cur.devinReminder = { enabled: d.enabled !== false, to: String(d.to || 'Devin').trim().slice(0, 60) || 'Devin',
@@ -672,7 +693,7 @@ const APPROVALS = path.join(DATA_DIR, 'approvals.json');
 // End of day (default 11:00 PM Chicago): the Mac Mini opens Discord in Chrome and clicks Approve on every video review Ty
 // hasn't decided yet in his own CapCut creator channels (his coach category). Never through the LaunchPoint API.
 // If the Mac Mini is offline at 11, the job waits and runs as soon as it checks in.
-const mineCfg = () => { const s = (readJson(SETTINGS, {}) || {}).mineCheck || {}; const from = Number.isInteger(s.from) ? s.from : 8, to = Number.isInteger(s.to) ? s.to : 24;
+const mineCfg = () => { const s = (readJson(SETTINGS, {}) || {}).mineCheck || {}; const from = Number.isInteger(s.from) ? s.from : 0, to = Number.isInteger(s.to) ? s.to : 23;
   const hours = []; for (let h = from; h <= to; h++) hours.push(h % 24); return { enabled: s.enabled !== false, from, to, minute: 13, hours }; };
 // Auto welcome: after every scan, Ty's new CapCut creators (channel made in the last 3 days, only the LaunchPoint welcome in it,
 // nobody else has said anything) get Ty's welcome, tagged, sent from the Mac Mini. Once per channel.
@@ -735,6 +756,35 @@ const remindCfg = () => { const s = (readJson(SETTINGS, {}) || {}).devinReminder
   if (s.text === "Move anyone who's no longer in the campaign. Move their channels to archive.") s.text = '';
   return { enabled: s.enabled !== false, to: String(s.to || 'Devin').slice(0, 60), text: String(s.text || "Move anyone who's no longer in the CapCut campaign. Move their CapCut channels to archive.").slice(0, 1000),
     times: (Array.isArray(s.times) ? s.times : ['12:00', '18:00', '00:00']).filter(t => /^([01]\d|2[0-3]):[0-5]\d$/.test(t)).slice(0, 6) }; };
+// ---------- Tech support -> Devin: platform questions in the Launchpoint Coaches server get screenshotted and DMed to Devin ----------
+// The hourly scan picks likely questions (scan/discord.js); the Mac Mini opens each one, decides if it's really about the
+// LaunchPoint platform, screenshots it and DMs Devin on Slack (Slack connector first, Chrome if the connector isn't there).
+const SUPPORT = path.join(DATA_DIR, 'support.json');
+const supportCfg = () => { const s = (readJson(SETTINGS, {}) || {}).techSupport || {}; return { enabled: s.enabled !== false, to: String(s.to || 'Devin').slice(0, 60) || 'Devin' }; };
+const supItem = x => ({ id: String(x.id).slice(0, 80), channelId: String(x.channelId || '').slice(0, 25), messageId: x.messageId ? String(x.messageId).slice(0, 25) : null, channel: String(x.channel || '').slice(0, 80),
+  category: String(x.category || '').slice(0, 80), author: String(x.author || '').slice(0, 80), at: String(x.at || ''), text: String(x.text || '').slice(0, 800), url: /^https:\/\/discord\.com\/channels\/[\d/]+$/.test(String(x.url || '')) ? String(x.url) : null });
+function queueSupport(list) {
+  const C = supportCfg(); if (!C.enabled || !Array.isArray(list)) return 0;
+  const S = readJson(SUPPORT, {}) || {}; S.seen = S.seen || {}; const now = Date.now();
+  if (!S.since) S.since = new Date(now - 2 * 36e5).toISOString(); // first run: nothing older than 2 hours (no backlog dump on Devin)
+  const q = getQueue(), open = q.find(a => a.type === 'tech_support' && a.status === 'pending' && !a.test);
+  const fresh = list.filter(x => x && x.id && x.url && !S.seen[x.id] && Date.parse(x.at) >= Date.parse(S.since) && now - Date.parse(x.at) < 24 * 36e5).slice(0, 8).map(supItem);
+  if (fresh.length) {
+    if (open) open.items = (open.items || []).concat(fresh).slice(0, 10);
+    else q.push({ id: crypto.randomUUID(), type: 'tech_support', source: 'scan', to: C.to, items: fresh, status: 'pending', createdAt: new Date().toISOString() });
+    fresh.forEach(x => { S.seen[x.id] = { at: new Date().toISOString(), status: 'queued', tries: ((S.seen[x.id] || {}).tries || 0) + 1 }; });
+    writeJson(QUEUE, q);
+  }
+  for (const [k, v] of Object.entries(S.seen)) if (now - Date.parse(v.at) > 14 * 864e5) delete S.seen[k];
+  writeJson(SUPPORT, S); return fresh.length;
+}
+function supportInfo() { const S = readJson(SUPPORT, {}) || {}, q = getQueue().filter(a => a.type === 'tech_support');
+  return { cfg: supportCfg(), log: (S.log || []).slice(0, 25), lastTest: S.lastTest || null, connector: S.connector || null, job: q.slice(-1)[0] || null }; }
+app.post('/api/support/test', (req, res) => {
+  const q = getQueue(); if (q.some(a => a.type === 'tech_support' && ['pending', 'running'].includes(a.status))) return res.status(409).json({ error: 'a tech support run is already waiting or running' });
+  const b = req.body || {}, test = { category: String(b.category || 'Astrocade').slice(0, 60), channel: String(b.channel || 'general').replace(/^#/, '').slice(0, 60), days: 7 };
+  q.push({ id: crypto.randomUUID(), type: 'tech_support', source: 'test', to: supportCfg().to, items: [], test, status: 'pending', createdAt: new Date().toISOString() }); writeJson(QUEUE, q); res.json({ queued: true });
+});
 function queueSlackReminder(source) { const C = remindCfg(), q = getQueue();
   if (q.some(a => a.type === 'slack_msg' && ['pending', 'running'].includes(a.status))) return { error: 'one is already waiting to go out' };
   q.push({ id: crypto.randomUUID(), type: 'slack_msg', source, to: C.to, text: C.text, status: 'pending', createdAt: new Date().toISOString() }); writeJson(QUEUE, q); return { queued: true }; }
