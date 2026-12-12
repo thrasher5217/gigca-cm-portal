@@ -695,9 +695,11 @@ function autoWelcome() {
   for (const [id, v] of Object.entries(ch)) {
     if (n >= 10 || v.general || !/^Ty\b/i.test(v.coach || '')) continue;
     if (now - bornAt(id) > 3 * 864e5 || !v.firstMsgAt || v.lastCreatorMsgAt || v.lastStaffMsgAt) continue; // new, the welcome is there, nobody has spoken
-    const prev = q.filter(a => a.type === 'discord_send' && a.channelId === id && a.status !== 'cancelled');
+    // "could not type the message" was a bug in the send script (a tagged name broke the check), so those don't count as tries
+    const prev = q.filter(a => a.type === 'discord_send' && a.channelId === id && a.status !== 'cancelled' && !(a.status === 'failed' && /could not type the message/.test(a.detail || '')));
     // a welcome that failed on the Mac Mini is tried again on the next scan (up to 3 tries) while the channel is still quiet
-    if (prev.some(a => a.status !== 'failed') || prev.length >= 3 || (sent[id] && !prev.length)) continue;
+    const typo = q.some(a => a.type === 'discord_send' && a.channelId === id && a.status === 'failed' && /could not type the message/.test(a.detail || ''));
+    if (prev.some(a => a.status !== 'failed') || prev.length >= 3 || (sent[id] && !prev.length && !typo)) continue;
     const x = byCh[id] || creatorFor(c, id, v);
     q.push({ id: crypto.randomUUID(), type: 'discord_send', campaign: 'capcut', creator: x ? x.name : v.name, channel: '#' + v.name, channelId: id, guildId: String(c.guildId || '1569756845319520387'), live: true,
       text: welcomeText(x, v), source: 'auto welcome', status: 'pending', createdAt: new Date().toISOString() });

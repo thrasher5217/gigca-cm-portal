@@ -37,7 +37,11 @@
     const dt = new DataTransfer(); dt.setData('text/plain', s.text);
     el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
     await sleep(500);
-    if (!key(el.innerText).startsWith(k.slice(0, 40))) {
+    // Nothing went in? Type it instead.
+    if (!key(el.innerText)) { el.focus(); document.execCommand('insertText', false, s.text); await sleep(500); }
+    // Check the box holds the message. A pasted <@id> turns into a chip that shows the person's name (e.g. "@Faith"),
+    // so compare the pieces around the mentions in order, not the start of the text.
+    if (!has({ k: key(el.innerText) }, s.text)) {
       el.focus(); document.execCommand('selectAll'); document.execCommand('delete');
       return 'could not type the message into the box';
     }
