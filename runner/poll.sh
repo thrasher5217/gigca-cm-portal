@@ -23,6 +23,10 @@ log() { print -r -- "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG"; }
 # Read a field from JSON without extra tools (JavaScript for Automation ships with macOS).
 json_get() { osascript -l JavaScript -e 'function run(a){const o=JSON.parse(a[0]);const v=a[1].split(".").reduce((x,k)=>x==null?x:x[k],o);return v==null?"":typeof v==="object"?JSON.stringify(v):String(v)}' "$1" "$2" 2>/dev/null; }
 mkdir -p "$CONF" "${LOG:h}"
+# Pick up new runner code every 5 minutes, even with no job: a job type this copy doesn't know would otherwise be claimed and dropped.
+if [[ ! -f "$CONF/last_pull" || -n $(find "$CONF/last_pull" -mmin +5 2>/dev/null) ]]; then
+  touch "$CONF/last_pull"; git -C "$DIR" pull --ff-only -q >/dev/null 2>&1 || log "git pull failed; using the scripts already here"
+fi
 
 # Turn a failure into a plain cause + fix, so the portal says exactly what to do on the Mac Mini.
 #   explain "<Claude's full output>" "<the reason it gave>"
