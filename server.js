@@ -751,7 +751,9 @@ function checkinNudges(force) {
     // Only for creators who have made their first post: someone who hasn't posted yet gets the formats nudge instead.
     const hasPosted = !!(x.everPosted || x.lastPostAt || x.firstPostAt || x.postsAllTime > 0);
     const noPost = hasPosted && x.postsYesterday === 0; // the message says "yesterday", so only when LaunchPoint shows 0 posts yesterday
-    const quiet = !v.lastCreatorMsgAt || now - Date.parse(v.lastCreatorMsgAt) > H24;
+    // "What formats" only if they haven't messaged Ty or submitted a draft yet today (Chicago day)
+    const dayStart = chiAt('00:00', now), active = [v.lastCreatorMsgAt, v.lastSubmitAt].some(t => t && Date.parse(t) >= dayStart);
+    const quiet = !active;
     let kind = null;
     if (noPost) { if (!recent(S.nopost, v.tyNoPostAt)) kind = 'nopost'; } // while it applies, it replaces the formats nudge
     else if (quiet && !recent(S.formats, v.tyFormatsAt)) kind = 'formats';
