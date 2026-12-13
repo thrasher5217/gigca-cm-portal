@@ -748,7 +748,9 @@ function checkinNudges(force) {
     if ((x.joinedAt && now - +new Date(x.joinedAt) < 2 * H24) || now - bornAt(id) < 2 * H24) continue; // brand new: the welcome covers them
     if (q.some(a => a.channelId === id && ['pending', 'running'].includes(a.status) && (a.type === 'discord_send' || a.type === 'offboard'))) continue;
     const S = N.sent[id] || {};
-    const noPost = typeof x.postsYesterday === 'number' && (x.postsYesterday === 0 || !x.lastPostAt || now - +new Date(x.lastPostAt) > H24);
+    // Only for creators who have made their first post: someone who hasn't posted yet gets the formats nudge instead.
+    const hasPosted = !!(x.everPosted || x.lastPostAt || x.firstPostAt || x.postsAllTime > 0);
+    const noPost = hasPosted && x.postsYesterday === 0; // the message says "yesterday", so only when LaunchPoint shows 0 posts yesterday
     const quiet = !v.lastCreatorMsgAt || now - Date.parse(v.lastCreatorMsgAt) > H24;
     let kind = null;
     if (noPost) { if (!recent(S.nopost, v.tyNoPostAt)) kind = 'nopost'; } // while it applies, it replaces the formats nudge
