@@ -296,6 +296,10 @@ nav a .cnt.hot{background:var(--ambbg);color:var(--ambfg)}
 .themebtn{width:36px;height:36px;padding:0;display:grid;place-items:center;border-radius:10px;background:var(--s1);border:1px solid var(--line2);color:var(--t2)}
 .themebtn svg{width:17px;height:17px}.themebtn:hover{color:var(--text)}
 #scanbtn{padding:8px 16px;border-radius:10px;font-weight:600}
+.ccp{padding:8px 12px;border-radius:10px;font-weight:600;white-space:nowrap;border:1px solid var(--line);background:var(--s1);color:var(--text);cursor:pointer}
+.ccp.paused{background:var(--amb);border-color:var(--amb);color:#1a1200}
+.ccs{display:none}@media(max-width:520px){.ccp{padding:8px 10px}.ccp .ccl{display:none}.ccp .ccs{display:inline}}
+.ccbanner{background:var(--ambbg);border:1px solid var(--amb);border-radius:12px;padding:10px 14px;margin:0 0 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 button.pri{background:var(--acc2);color:var(--accfg);box-shadow:0 1px 0 rgba(255,255,255,.12) inset,0 2px 6px rgba(20,83,45,.25)}button.pri:hover{background:var(--acc3)}
 :root[data-theme=dark] button.pri:hover{background:#1b7a40}
 .wrap{padding:26px 36px;max-width:1440px}
@@ -451,6 +455,7 @@ main{padding-bottom:110px}
     <button class="menubtn" id="menubtn" aria-label="Open menu">☰</button>
     <div class="crumb"><span class="ws">Workspace</span> <span>/</span> <b id="title"></b></div>
     <div class="scanline" id="stamp"></div>
+    <button class="ccp" id="ccpause" data-ccpause="1" hidden></button>
     <button class="themebtn" id="themebtn" title="Switch light / dark mode" aria-label="Switch light or dark mode"></button>
     <div class="menuwrap"><button class="pri" id="scanbtn">↻ Rescan <span style="opacity:.7">▾</span></button><div class="menu" id="menu"></div></div>
   </div>
@@ -950,8 +955,11 @@ function statusLines(){
 const stLine=l=>{const inner=`<span class="dot ${l.k}"></span><span>${esc(l.t)}${l.s?`<small>${esc(l.s)}</small>`:''}</span>`;const x=l.clear&&l.clear.length?`<button class="stx" data-dismiss="${esc(l.clear.join(','))}" title="Clear this alert" aria-label="Clear this alert">×</button>`:'';
   return `<span class="stl ${l.k==='bad'?'err':l.k==='off'?'warn':l.k==='busy'?'busy':''}${x?' x':''}">${x}${l.job?`<a href="#" data-jobinfo="${esc(l.job)}" style="display:flex;align-items:flex-start" title="Show progress">${inner}</a>`:l.menu?`<a href="#" data-openmenu="1" style="display:flex;align-items:flex-start">${inner}</a>`:l.href?`<a href="${esc(l.href)}" style="display:flex;align-items:flex-start">${inner}</a>`:inner}</span>`};
 
+function ccPauseUi(){const b=$('#ccpause');if(!b)return;const p=(S.capcutPause||{}).paused;b.hidden=false;b.classList.toggle('paused',!!p);
+  b.innerHTML=p?'▶ <span class="ccl">CapCut paused</span><span class="ccs">Paused</span>':'⏸ <span class="ccl">CapCut</span>';b.title=p?'CapCut automations are paused'+(S.capcutPause.at?' since '+new Date(S.capcutPause.at).toLocaleString():'')+'. Click to resume scans, auto welcomes, nudges and approvals.':'Pause CapCut automations: channel scans, auto welcomes, check-in nudges, video approvals, warm-up approvals'}
+function ccBanner(){const P=S.capcutPause||{};return P.paused?`<div class="ccbanner"><b>⏸ CapCut automations are paused</b><span class="hint">since ${P.at?ago(P.at):'now'}: no automatic CapCut scans, auto welcomes, check-in nudges, video approvals or warm-up approvals. Messages you send yourself still go out.</span><span class="sp"></span><button class="pri sm" data-ccpause="1">▶ Resume</button></div>`:''}
 function render(){
-  const {v,sub}=route(), cc=camp('capcut');
+  const {v,sub}=route(), cc=camp('capcut'); try{ccPauseUi()}catch(e){}
   const badges={slack:S.slack.length+(S.dms||[]).length,coaches:(S.coachItems||[]).length};CAMPS.forEach(k=>badges[k]=waitingOn(camp(k)).length);badges.ops=opsBadge();
   const link=([k,l,i])=>`<a href="#${k}" class="${k===v?'on':''}">${svg(i)}${l}${badges[k]?`<span class="cnt ${(k==='ops'&&opsHot())||MINE.includes(k)||k==='slack'||k==='coaches'||(CAMPS.includes(k)&&tagsOf(camp(k)).length)?'hot':''}" ${CAMPS.includes(k)&&!MINE.includes(k)&&tagsOf(camp(k)).length?`title="${tagsOf(camp(k)).length} tagged you"`:''}>${badges[k]}</span>`:''}</a>`;
   const nC=1+CAMPS.length;
@@ -1065,7 +1073,7 @@ function vCampaign(id,sub){
     ['apps','Applications',(appsOf(id)||{}).pending||null,false],['fmtviews','Views by format',null],['cuts','Cut recommendations',c.creators.filter(x=>{const r=cutRec(c,x);return r&&r.level==='cut'}).length||null,true],['posts',"Didn't post",null],['warm','Warming up',c.creators.filter(x=>cstat(c,x).k==='warming').length,false],
     ...(id==='capcut'?[['approvals','Approvals',null],['scale','Offer 5/day',null],['mass','Mass message',null],['offboard','Ready to offboard',offList(c).length,offList(c).length>0]]:[]),...(cap?[['queue','Queue',null]]:[])];
   const cur=sub&&tabs.some(t=>t[0]===sub)?sub:(cap?'reply':tagsOf(c).length?'tagged':'summary');
-  let h=`<div class="tabs">${tabs.map(([k,l,n,hot])=>`<a href="#${id}/${encodeURIComponent(k)}" class="${k===cur?'on':''}">${esc(l)}${n?`<span class="cnt ${hot?'hot':''}">${n}</span>`:''}</a>`).join('')}</div>`;
+  let h=(id==='capcut'?ccBanner():'')+`<div class="tabs">${tabs.map(([k,l,n,hot])=>`<a href="#${id}/${encodeURIComponent(k)}" class="${k===cur?'on':''}">${esc(l)}${n?`<span class="cnt ${hot?'hot':''}">${n}</span>`:''}</a>`).join('')}</div>`;
   h+=`<div class="bar" style="margin-top:-8px"><span class="hint">Analytics ${ago(c.scannedAt)} · Discord messages ${c.discordScannedAt?ago(c.discordScannedAt):'not scanned yet'}</span><span class="sp"></span>${id==='capcut'?'<button class="sm ghost" data-rescan="mine" title="Just your own creator channels (a few minutes)">↻ My channels</button>':''}<button class="sm ghost" data-rescan="parts:dc.${id}">↻ Messages</button><button class="sm ghost" data-rescan="parts:lp.${id}">↻ Analytics</button></div>${id==='yri'&&!c.scannedAt?'<p class="hint" style="margin-top:-4px">No LaunchPoint analytics for YRI yet, so posting checks are empty. Replies come from Team Ty in the UGC University Discord.</p>':''}`;
   if(cur==='reply')return h+vReply(c);
   if(cur==='new')return h+vNew(c);
@@ -2407,7 +2415,7 @@ async function sendTo(ids,text){
 }
 async function rescan(scope){if(await act([{type:'rescan',scope}]))toast(fireMsg());$('#menu').classList.remove('on');render()}
 document.addEventListener('click',async e=>{
-  const t=e.target.closest('[data-txsave],[data-txtest],[data-rescan],[data-recheck],[data-copyreply],[data-welcome],[data-copyta],[data-bulk],[data-cancel],[data-fc],[data-ff],[data-who],[data-tf],[data-markread],[data-unread],[data-showread],[data-sendreply],[data-sendcoach],[data-cof],[data-sendwelcome],[data-rank],[data-clearq],[data-rcamp],[data-runaudit],[data-openmenu],[data-fullaudit],[data-jobinfo],[data-jobclose],[data-jobstop],[data-det],[data-detclose],[data-dismiss],[data-brief],[data-chat],[data-savesettings],[data-resetsettings],[data-mmsend],[data-mmreset],[data-offboard],[data-calday],[data-ccheck],[data-ccsave],[data-fvw],[data-askchip],[data-asknew],[data-askhide],[data-askshow],[data-askcopy],[data-payopen],[data-saverates],[data-apsave],[data-vasave],[data-vapprnow],[data-dvsave],[data-dvnow],[data-tssave],[data-tstest],[data-nusave],[data-mcsave],[data-awsave],[data-pgsave],[data-pgtest],[data-pgprev],[data-incopen],[data-fmc],[data-fmf],[data-fmopen],[data-fmrefresh],[data-savetpl],[data-weeklysend],#mm_send,#scanbtn,#runparts')||e.target, d=t.dataset||{};
+  const t=e.target.closest('[data-txsave],[data-txtest],[data-rescan],[data-recheck],[data-copyreply],[data-welcome],[data-copyta],[data-bulk],[data-cancel],[data-fc],[data-ff],[data-who],[data-tf],[data-markread],[data-unread],[data-showread],[data-sendreply],[data-sendcoach],[data-cof],[data-sendwelcome],[data-rank],[data-clearq],[data-rcamp],[data-runaudit],[data-openmenu],[data-fullaudit],[data-jobinfo],[data-jobclose],[data-jobstop],[data-det],[data-detclose],[data-dismiss],[data-brief],[data-chat],[data-savesettings],[data-resetsettings],[data-mmsend],[data-mmreset],[data-offboard],[data-calday],[data-ccheck],[data-ccsave],[data-fvw],[data-askchip],[data-asknew],[data-askhide],[data-askshow],[data-askcopy],[data-payopen],[data-saverates],[data-apsave],[data-vasave],[data-vapprnow],[data-dvsave],[data-dvnow],[data-ccpause],[data-tssave],[data-tstest],[data-nusave],[data-mcsave],[data-awsave],[data-pgsave],[data-pgtest],[data-pgprev],[data-incopen],[data-fmc],[data-fmf],[data-fmopen],[data-fmrefresh],[data-savetpl],[data-weeklysend],#mm_send,#scanbtn,#runparts')||e.target, d=t.dataset||{};
   if(d.dismiss){e.preventDefault();const ids=d.dismiss.split(',');(S.queue||[]).forEach(a=>{if(ids.includes(a.id))a.dismissed=true});render();
     if(live)try{const r=await fetch('api/actions/dismiss',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids})});if(!r.ok)throw 0;await load()}catch(err){toast('Could not clear it')}return}
   if(d.chat){if(d.chat==='open')CHATOPEN=true;else if(d.chat==='close')CHATOPEN=false;else if(d.chat==='clear')CHAT=[];renderChat();return}
@@ -2438,6 +2446,9 @@ document.addEventListener('click',async e=>{
   if(d.awsave){saveSettings({autoWelcome:$('#aw_on').checked},'Auto welcome saved');return}
   if(d.mcsave){saveSettings({mineCheck:{enabled:$('#mc_on').checked,from:+$('#mc_from').value,to:+$('#mc_to').value}},'Hourly check saved');return}
   if(d.nusave){saveSettings({nudges:{enabled:$('#nu_on').checked,exclude:$('#nu_ex').value.split(',').map(s=>s.trim()).filter(Boolean)}},'Nudges saved');return}
+  if(d.ccpause){if(!live)return toast('Preview: works on the live portal');const p=!(S.capcutPause||{}).paused;
+    if(p&&!confirm('Pause CapCut automations?\n\nStops automatic CapCut channel scans, auto welcomes, check-in nudges, nightly video approvals and warm-up approvals. Anything automated still waiting to go out is cancelled. Messages you send yourself still go out.'))return;
+    try{const r=await fetch('api/capcut/pause',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({paused:p})}),j=await r.json();if(!r.ok)throw new Error(j.error);toast(p?'CapCut paused'+(j.cancelled?' · cancelled '+j.cancelled+' waiting':''):'CapCut automations resumed');await load()}catch(err){toast('Failed: '+err.message)}return}
   if(d.tssave){saveSettings({techSupport:{enabled:$('#ts_on').checked,to:$('#ts_to').value}},'Tech support saved');return}
   if(d.tstest){if(!live)return toast('Preview: works on the live portal');if(!confirm('Run the test now? The Mac Mini reads #general in Astrocade (Coaches server) and DMs '+(($('#ts_to')||{}).value||'Devin')+' the clearest platform question it finds, with a screenshot.'))return;try{const r=await fetch('api/support/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({category:'Astrocade',channel:'general'})}),j=await r.json();if(!r.ok)throw new Error(j.error);toast('Queued · the Mac Mini runs it shortly');await load()}catch(err){toast('Failed: '+err.message)}return}
   if(d.dvsave){saveSettings({devinReminder:{enabled:$('#dv_on').checked,to:$('#dv_to').value,text:$('#dv_text').value,times:[...document.querySelectorAll('.dv_t')].map(i=>i.value).filter(Boolean)}},'Reminder saved');return}

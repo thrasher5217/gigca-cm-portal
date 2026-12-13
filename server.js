@@ -131,7 +131,7 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
   // covers CapCut counts, otherwise a CapCut scan is queued (it runs as soon as the Mac Mini is free).
   { const P = getPings(), nowMs = Date.now(); rn.pingScans = rn.pingScans || {};
     const covers = a => a.scope === 'mine' || toParts(SCOPE_OK.test(String(a.scope || 'all')) ? String(a.scope || 'all') : 'all').includes('dc.capcut');
-    if (P.enabled) P.times.forEach(t => { const at = chiAt(t, nowMs), key = new Date(at).toISOString();
+    if (P.enabled && !ccPaused()) P.times.forEach(t => { const at = chiAt(t, nowMs), key = new Date(at).toISOString();
       if (nowMs >= at - 25 * 60000 && nowMs < at + 30 * 60000 && !rn.pingScans[key]) { rn.pingScans[key] = now;
         const run = q.find(a => a.type === 'rescan' && a.status === 'running' && covers(a) && Date.parse(a.startedAt || 0) >= at - 30 * 60000);
         const wait = q.find(a => a.type === 'rescan' && a.status === 'pending');
@@ -194,9 +194,12 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
     // Ty's Discord DMs are only read when he asks for them specifically (Recheck DMs, or DMs ticked in a custom scan),
     // never in the regular scans: opening them on the Mac Mini marks them read before he sees them.
     const askedDms = picked.some(a => { const s = String(a.scope || ''); return s === 'dms' || (s.startsWith('parts:') && s.slice(6).split(',').includes('dms') && a.source !== 'hourly'); });
-    const rest = toParts(scope).filter(p => !p.startsWith('lp.') && (p !== 'dms' || askedDms));
+    // CapCut paused: automatic scans skip CapCut's channels (a scan Ty starts himself still includes them)
+    const auto = a => ['schedule', 'hourly', 'check-in text'].includes(a.source) || /check-in/.test(a.source || '');
+    const skipCC = ccPaused() && picked.every(auto);
+    const rest = toParts(scope).filter(p => !p.startsWith('lp.') && (p !== 'dms' || askedDms) && !(skipCC && p === 'dc.capcut'));
     if (toParts(scope).some(p => p.startsWith('lp.'))) syncLp();
-    if (!rest.length) { picked.forEach(a => { a.status = 'done'; a.startedAt = a.finishedAt = now; a.runScope = scope; a.detail = lpApi.enabled() ? 'LaunchPoint pulled by the API' : 'LaunchPoint API key missing on the server'; }); writeJson(QUEUE, q); writeJson(RUNNER, rn); return res.json({ scope: null }); }
+    if (!rest.length) { picked.forEach(a => { a.status = 'done'; a.startedAt = a.finishedAt = now; a.runScope = scope; a.detail = skipCC && toParts(scope).includes('dc.capcut') ? 'skipped: CapCut automations are paused' : lpApi.enabled() ? 'LaunchPoint pulled by the API' : 'LaunchPoint API key missing on the server'; }); writeJson(QUEUE, q); writeJson(RUNNER, rn); return res.json({ scope: null }); }
     send = scope === 'mine' ? 'mine' : rest.length === 1 && rest[0] === 'coaches' ? 'coaches' : 'parts:' + rest.join(',');
   }
   picked.forEach(a => { a.status = 'running'; a.startedAt = now; a.runScope = scope; });
@@ -481,6 +484,10 @@ const READ = path.join(DATA_DIR, 'read.json');
 const AUDITS = path.join(DATA_DIR, 'campaign-audits.json'); // in-depth weekly campaign audits written by the Mac Mini
 const BRIEF = path.join(DATA_DIR, 'brief.json'); // daily brief: calendar, Granola, Slack, bottlenecks, end-of-day report
 const SETTINGS = path.join(DATA_DIR, 'settings.json');
+// CapCut pause (the play/pause button): stops the automatic CapCut channel scans and every automated CapCut action
+// (auto welcome, check-in nudges, nightly video approvals, warm-up auto-approve). Ty's own sends and scans still work.
+const ccPause = () => { const p = (readJson(SETTINGS, {}) || {}).capcutPause || {}; return { paused: !!p.paused, at: p.at || null }; };
+const ccPaused = () => ccPause().paused;
 const CAL = path.join(DATA_DIR, 'calendar.json');
 const FORMATS = path.join(DATA_DIR, 'formats.json');
 // Relay formats from the LaunchPoint API: every hour, and when Ty presses Refresh on the Relay formats page.
@@ -510,7 +517,7 @@ const DEFAULT_CAMPAIGNS = [
 { const s0 = readJson(SETTINGS, null); if (s0 && !s0.astrocadeOn) { (s0.campaigns || []).forEach(c => { if (c.id === 'astrocade') c.active = true; }); s0.astrocadeOn = true; writeJson(SETTINGS, s0); } }
 const getSettings = () => { const s = readJson(SETTINGS, {}); const by = new Map((s.campaigns || []).map(c => [c.id, c]));
   return { ...s, campaigns: [...DEFAULT_CAMPAIGNS.map(d => ({ ...d, ...(by.get(d.id) || {}) })), ...(s.campaigns || []).filter(c => !DEFAULT_CAMPAIGNS.some(d => d.id === c.id))] }; };
-app.get('/api/state', (req, res) => res.json({ ...getState(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), autoWelcome: { enabled: (readJson(SETTINGS, {}) || {}).autoWelcome !== false, status: welcomeStatus(), sent: Object.entries(readJson(WELCOMES, {})).slice(-20).map(([id, v]) => ({ channelId: id, ...v })) }, mineCheck: mineCfg(), devinReminder: { cfg: remindCfg(), log: (readJson(SLACKLOG, { items: [] }).items || []).slice(0, 10), job: getQueue().filter(a => a.type === 'slack_msg').slice(-1)[0] || null }, videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg(), job: getQueue().filter(a => a.type === 'approve_videos').slice(-1)[0] || null }, applications: readJson(APPS, null), ops: readJson(OPS, {}), texts: textsInfo(), support: supportInfo(), nudges: { cfg: nudgeCfg(), slots: Object.entries((readJson(NUDGES, {}) || {}).slots || {}).sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, 6).map(([k, v]) => ({ key: k, ...v })) }, settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
+app.get('/api/state', (req, res) => res.json({ ...getState(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), autoWelcome: { enabled: (readJson(SETTINGS, {}) || {}).autoWelcome !== false, status: welcomeStatus(), sent: Object.entries(readJson(WELCOMES, {})).slice(-20).map(([id, v]) => ({ channelId: id, ...v })) }, mineCheck: mineCfg(), devinReminder: { cfg: remindCfg(), log: (readJson(SLACKLOG, { items: [] }).items || []).slice(0, 10), job: getQueue().filter(a => a.type === 'slack_msg').slice(-1)[0] || null }, videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg(), job: getQueue().filter(a => a.type === 'approve_videos').slice(-1)[0] || null }, applications: readJson(APPS, null), ops: readJson(OPS, {}), texts: textsInfo(), capcutPause: ccPause(), support: supportInfo(), nudges: { cfg: nudgeCfg(), slots: Object.entries((readJson(NUDGES, {}) || {}).slots || {}).sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, 6).map(([k, v]) => ({ key: k, ...v })) }, settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
 // Ops POC tab: one JSON doc (checklists, clients, strikes, payouts, approvals, EOD). Each save replaces one top-level key.
 const OPS = path.join(DATA_DIR, 'ops.json');
 const OPS_KEYS = ['checks', 'clients', 'cmsgs', 'strikes', 'actions', 'bottle', 'gated', 'devin', 'pay', 'fraud', 'eod', 'facts', 'meet', 'setup', 'dir', 'visits'];
@@ -735,7 +742,7 @@ const nkey = t => String(t || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const noAuto = (...names) => { const ex = nudgeCfg().exclude.map(nkey).filter(Boolean); return names.some(n => n && ex.some(e => nkey(n) === e || nkey(n).startsWith(e))); };
 const NUDGE_TEXT = { nopost: "{tag}, It's showing on my end that you didn't post yesterday. Is this true, or is this a glitch?", formats: 'Hey {tag}, what formats are you going to send over to me today?' };
 function checkinNudges(force) {
-  if (!nudgeCfg().enabled) return 0;
+  if (!nudgeCfg().enabled || ccPaused()) return 0;
   const st = readJson(STATE, null), c = st && (st.campaigns || []).find(x => x.id === 'capcut'); if (!c) return 0;
   const now = Date.now(); if (!c.discordScannedAt || now - Date.parse(c.discordScannedAt) > 15 * 60000) return 0; // only right after a fresh CapCut scan
   const P = getPings(), slot = force ? 'manual ' + new Date(now).toISOString() : (P.times.map(t => chiAt(t, now)).find(at => now >= at - 30 * 60000 && now < at + 45 * 60000));
@@ -778,7 +785,7 @@ function nudgeSummary(within = 2 * 36e5) { const N = readJson(NUDGES, {}) || {},
   if (!L || !L.sent.length) return ''; const np = L.sent.filter(s => s.kind === 'nopost').map(s => s.creator), fm = L.sent.filter(s => s.kind === 'formats').map(s => s.creator);
   return `\nNudged ${L.sent.length} creator${L.sent.length > 1 ? 's' : ''} in Discord:` + (np.length ? `\n• Didn't post (${np.length}): ${np.join(', ')}` : '') + (fm.length ? `\n• Formats today (${fm.length}): ${fm.join(', ')}` : '') + '\nReplies will show up on the portal.'; }
 function autoWelcome() {
-  const set = readJson(SETTINGS, {}) || {}; if (set.autoWelcome === false) return 0;
+  const set = readJson(SETTINGS, {}) || {}; if (set.autoWelcome === false || ccPaused()) return 0;
   const st = readJson(STATE, null), c = st && (st.campaigns || []).find(x => x.id === 'capcut'), ch = (c && c.discord && c.discord.channels) || {}; if (!c) return 0;
   const sent = readJson(WELCOMES, {}), q = getQueue(), now = Date.now(), byCh = Object.fromEntries((c.creators || []).filter(x => x.channelId).map(x => [String(x.channelId), x]));
   let n = 0;
@@ -850,6 +857,21 @@ function queueSupport(list) {
 }
 function supportInfo() { const S = readJson(SUPPORT, {}) || {}, q = getQueue().filter(a => a.type === 'tech_support');
   return { cfg: supportCfg(), log: (S.log || []).slice(0, 25), lastTest: S.lastTest || null, connector: S.connector || null, job: q.slice(-1)[0] || null }; }
+app.post('/api/capcut/pause', (req, res) => {
+  const paused = !!(req.body || {}).paused, cur = readJson(SETTINGS, {}) || {}; cur.capcutPause = { paused, at: new Date().toISOString() }; writeJson(SETTINGS, cur);
+  let cancelled = 0;
+  if (paused) { // anything automated that hasn't gone out yet is cancelled (and can go again after you press play)
+    const q = getQueue(), W = readJson(WELCOMES, {}), N = readJson(NUDGES, {}) || {}; N.sent = N.sent || {};
+    for (const a of q) { if (a.status !== 'pending') continue;
+      const welcome = a.type === 'discord_send' && a.source === 'auto welcome', nudge = a.type === 'discord_send' && /^check-in:/.test(a.source || ''), appr = a.type === 'approve_videos' && a.source !== 'pressed Approve now';
+      if (!welcome && !nudge && !appr) continue;
+      a.status = 'cancelled'; a.detail = 'CapCut automations paused'; a.finishedAt = new Date().toISOString(); cancelled++;
+      if (welcome) delete W[a.channelId];
+      if (nudge && N.sent[a.channelId]) delete N.sent[a.channelId][/didn't post/.test(a.source) ? 'nopost' : 'formats']; }
+    writeJson(QUEUE, q); writeJson(WELCOMES, W); writeJson(NUDGES, N); }
+  console.log(`capcut automations ${paused ? 'paused' : 'resumed'}${cancelled ? ', cancelled ' + cancelled : ''}`);
+  res.json({ ok: true, paused, cancelled });
+});
 app.post('/api/support/test', (req, res) => {
   const q = getQueue(); if (q.some(a => a.type === 'tech_support' && ['pending', 'running'].includes(a.status))) return res.status(409).json({ error: 'a tech support run is already waiting or running' });
   const b = req.body || {}, test = { category: String(b.category || 'Astrocade').slice(0, 60), channel: String(b.channel || 'general').replace(/^#/, '').slice(0, 60), days: 7 };
@@ -875,7 +897,7 @@ function queueVideoApprovals(source) {
   q.push({ id: crypto.randomUUID(), type: 'approve_videos', source, guildId: t.guildId, channels: t.channels, status: 'pending', createdAt: new Date().toISOString() });
   writeJson(QUEUE, q); return { queued: true, channels: t.channels.length };
 }
-setInterval(() => { const cfg = vapprCfg(); if (!cfg.enabled) return; const rn = readJson(RUNNER, {}), at = chiAt(cfg.time), now = Date.now();
+setInterval(() => { const cfg = vapprCfg(); if (!cfg.enabled || ccPaused()) return; const rn = readJson(RUNNER, {}), at = chiAt(cfg.time), now = Date.now();
   // the "day" the run belongs to: today's slot, or yesterday's slot while still before 2 AM
   const slot = now >= at ? at : chiAt(cfg.time, now - 864e5), key = new Date(slot).toISOString();
   if (now >= slot && now - slot < Math.max(0, (chiAt('23:59', slot) + 2 * 36e5 + 60000) - slot) && rn.lastVideoApprove !== key) { rn.lastVideoApprove = key; writeJson(RUNNER, rn); queueVideoApprovals('11 PM run'); } }, 60000);
@@ -906,7 +928,7 @@ async function liveAppCounts() {
 setInterval(liveAppCounts, 30000);
 let apBusy = false;
 async function autoApproveWarmups() {
-  const set = readJson(SETTINGS, {}) || {}; if (set.autoApproveWarmups === false || apBusy) return;
+  const set = readJson(SETTINGS, {}) || {}; if (set.autoApproveWarmups === false || apBusy || ccPaused()) return;
   const st = readJson(STATE, null), c = st && (st.campaigns || []).find(x => x.id === 'capcut'); if (!c || !c.lpId) return;
   apBusy = true;
   try {
