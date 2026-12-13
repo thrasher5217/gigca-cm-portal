@@ -169,7 +169,7 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
   { const M = mineCfg(), p = chiParts(Date.now()), h = +p.hour, m = +p.minute, inHours = M.hours.includes(h) && !SCHEDULE.hours.includes(h);
     const key = `${p.year}-${p.month}-${p.day} ${p.hour}`;
     if (M.enabled && !picked.length && inHours && m >= M.minute && m < M.minute + 40 && rn.lastMineSlot !== key && !q.some(a => a.type === 'rescan' && ['pending', 'running'].includes(a.status))) {
-      const a = { id: crypto.randomUUID(), type: 'rescan', scope: 'parts:' + CAMPS.map(c => 'dc.' + c).join(',') + ',dms,coaches', source: 'hourly', status: 'pending', createdAt: now }; q.push(a); picked = [a]; rn.lastMineSlot = key; } }
+      const a = { id: crypto.randomUUID(), type: 'rescan', scope: 'parts:' + CAMPS.map(c => 'dc.' + c).join(',') + ',coaches', source: 'hourly', status: 'pending', createdAt: now }; q.push(a); picked = [a]; rn.lastMineSlot = key; } }
   if (!picked.length) {
     // The in-depth campaign audit: when asked for, or every 2 days (7 AM to 9 PM Chicago), once nothing else is waiting.
     let au = q.find(a => a.type === 'audit' && a.status === 'pending');
@@ -191,7 +191,10 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
   // LaunchPoint always comes from the LaunchPoint API (pulled by this server); the Mac Mini only does Discord and Slack.
   let send = scope;
   {
-    const rest = toParts(scope).filter(p => !p.startsWith('lp.'));
+    // Ty's Discord DMs are only read when he asks for them specifically (Recheck DMs, or DMs ticked in a custom scan),
+    // never in the regular scans: opening them on the Mac Mini marks them read before he sees them.
+    const askedDms = picked.some(a => { const s = String(a.scope || ''); return s === 'dms' || (s.startsWith('parts:') && s.slice(6).split(',').includes('dms') && a.source !== 'hourly'); });
+    const rest = toParts(scope).filter(p => !p.startsWith('lp.') && (p !== 'dms' || askedDms));
     if (toParts(scope).some(p => p.startsWith('lp.'))) syncLp();
     if (!rest.length) { picked.forEach(a => { a.status = 'done'; a.startedAt = a.finishedAt = now; a.runScope = scope; a.detail = lpApi.enabled() ? 'LaunchPoint pulled by the API' : 'LaunchPoint API key missing on the server'; }); writeJson(QUEUE, q); writeJson(RUNNER, rn); return res.json({ scope: null }); }
     send = scope === 'mine' ? 'mine' : rest.length === 1 && rest[0] === 'coaches' ? 'coaches' : 'parts:' + rest.join(',');
