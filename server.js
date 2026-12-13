@@ -745,6 +745,8 @@ function checkinNudges(force) {
     if (!/^Ty\b/i.test(x.coach || '') || !x.channelId) continue;
     const id = String(x.channelId), v = ch[id]; if (!v || v.general) continue;
     if (noAuto(x.name, v.name, v.creatorName)) continue;
+    // Never a third message in a row: if Ty has already sent 2 since they last wrote or submitted, leave them alone.
+    if ((v.staffStreak || 0) >= 2) continue;
     if ((x.joinedAt && now - +new Date(x.joinedAt) < 2 * H24) || now - bornAt(id) < 2 * H24) continue; // brand new: the welcome covers them
     if (q.some(a => a.channelId === id && ['pending', 'running'].includes(a.status) && (a.type === 'discord_send' || a.type === 'offboard'))) continue;
     const S = N.sent[id] || {};

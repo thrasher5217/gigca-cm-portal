@@ -195,6 +195,9 @@
       // The creator's latest LaunchPoint draft submission (a bot post "@name submitted a new draft…"). Once Ty approves it the
       // bot edits it to say "Approved by @Ty M", which the reply logic counts as staff, so it's kept separately here.
       const subm = [...c.msgs].reverse().find(m => isBot(m) && /submitted a (new )?draft/i.test(m.x || '')), lastSubmitAt = subm ? iso(+new Date(subm.t)) : null;
+      // How many messages Ty/staff have sent in a row since the creator last wrote or submitted a draft (bot posts don't count).
+      const lastCr = Math.max(0, ...hs.filter(m => !m.st && !m.bot).map(m => m.t), subm ? +new Date(subm.t) : 0);
+      const staffStreak = hs.filter(m => m.st && !m.bot && m.t > lastCr).length;
       const tyLast = re => { const m = [...hs].reverse().find(m => m.st && isTyName(m.a) && re.test(m.x)); return m ? iso(m.t) : null; };
       // Video decisions: a staff message (or a bot approve/reject post) within 48h after the creator asked for a review or sent a video.
       { let ask = 0; for (const m of hs) { if (m.t < mo) continue;
@@ -202,7 +205,7 @@
           if ((m.st || m.ap) && ask && m.t - ask < 48 * 36e5) { const rj = SENDBACK.test(m.x), ok = !rj && (APPROVE.test(m.x) || (m.bot && m.ap));
             if (ok || rj) { const r = reviews[coach] = reviews[coach] || { a: [], r: [] }; (ok ? r.a : r.r).push([Math.round(m.t / 6e4), c.id]); ask = 0; } } } }
       channels[c.id] = { name: c.name, cat: c.cat, coach, msgs: hs.length, responseRate: asked ? Math.round(answered / asked * 100) : null,
-        lastSubmitAt, tyFormatsAt: tyLast(/what formats are you (going to|gonna) send/i), tyNoPostAt: tyLast(/didn'?t post yesterday|you didn'?t post/i),
+        lastSubmitAt, staffStreak, tyFormatsAt: tyLast(/what formats are you (going to|gonna) send/i), tyNoPostAt: tyLast(/didn'?t post yesterday|you didn'?t post/i),
         lastCreatorMsgAt: iso(lastC && lastC.end), lastStaffMsgAt: iso(lastS && lastS.end), lastStaffText: lastS ? lastS.x.slice(-300) : null, lastStaffBy: lastS ? lastS.a : null, firstStaffAt: iso(firstS && firstS.t), startLoaded: c.startLoaded ?? null,
         firstMsgAt: iso(c.msgs.reduce((m, x) => { const t = +new Date(x.t); return t && (!m || t < m) ? t : m; }, 0) || null), oldestMsgAt: iso(hs[0] && hs[0].t), // firstMsgAt: usually the LaunchPoint welcome (bots included)
         warmAt: iso(warm && warm.t), warmText: warm ? warm.x.slice(0, 160) : null, rewarmAt: iso(rewarm && rewarm.t), rewarmText: rewarm ? rewarm.x.slice(0, 200) : null,
