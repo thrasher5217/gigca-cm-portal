@@ -1355,7 +1355,19 @@ function vCoaches(){
     ${extra?`<div class="actions"><a class="lk" href="${esc(url)}" target="_blank" rel="noopener">Open message ↗</a><span class="sp"></span>${extra}</div>`:`<textarea id="d_${esc(it.id)}" style="margin-top:10px" placeholder="Write a reply…" ${busy?'disabled':''}>${esc(busy?sd.text:it.draft||'')}</textarea>
     <div class="actions"><button class="pri sm" data-sendcoach="${esc(it.id)}" ${busy?'disabled':''}>${busy?'Sending…':sd&&sd.status==='failed'?'Try again':'Send'}</button><button class="sm" data-copyreply="${esc(it.id)}" data-url="${esc(url)}">${copied.has(it.id)?'Copied ✓':'Copy & open'}</button>${sd?sendTag(sd):''}<a class="lk" href="${esc(url)}" target="_blank" rel="noopener">Open message ↗</a><span class="sp"></span>${readBtn(coKey(it),it.from+' '+it.channel)}<span class="hint">${it.draft?'AI draft':''}</span></div>`}</div></div>`};
   h+=list.length?`<p class="lede">${plural(list.length,'thread')} waiting on you${cur==='all'?'':' in '+esc(cur)}. Send posts your reply in that channel from the Mac Mini, as you.</p><div class="list">${list.map(it=>row(it)).join('')}</div>`:'<div class="empty">Nothing in the coaches server needs you right now.</div>';
-  return h+readSection(S.readCoach||[],coKey,(it,btn)=>row(it,btn))+tracker;
+  return h+coachStatus(C,cur)+readSection(S.readCoach||[],coKey,(it,btn)=>row(it,btn))+tracker;
+}
+// Coach / CM status from the Coaches server: last active, EOD reports (weekdays, ET), weekly audit, your asks they haven't answered.
+function coachStatus(C,cur){const P=(C.people||[]).filter(x=>cur==='all'||x.campaigns.some(c=>coGroup({category:c})===cur));
+  if(!C.people)return '<h2>Coach status</h2><div class="empty">Shows after the next Coaches server check.</div>';
+  const et=t=>new Date(t).toLocaleDateString('en-CA',{timeZone:'America/New_York'}),wd=[];for(let i=1;wd.length<5&&i<12;i++){const t=Date.now()-i*864e5,d=new Date(t).toLocaleDateString('en-US',{timeZone:'America/New_York',weekday:'short'});if(!/Sat|Sun/.test(d))wd.push(et(t))}
+  const hrs=t=>t?(Date.now()-Date.parse(t))/36e5:1e9;
+  const st=x=>{const h=hrs(x.lastAt);return h<24?['Active','grn']:h<72?['Quiet','amb']:['Silent','red']};
+  const rows=P.map(x=>{const s=st(x),e=wd.filter(d=>(x.eodDays7||[]).includes(d)).length,lastWd=(x.eodDays7||[]).includes(wd[0]);
+    return `<tr><td><b>${esc(x.name)}</b><div class="faint" style="font-size:12px">${esc((x.campaigns||[]).map(c=>coGroup({category:c})).filter((v,i,a)=>a.indexOf(v)===i).join(', '))}</div></td><td><span class="tag ${s[1]}">${s[0]}</span></td><td class="n">${ago(x.lastAt)}</td><td class="n">${x.msgs7d}</td>
+    <td class="n ${e>=4?'grn':e>=2?'amb':'red'}">${e}/5</td><td class="n ${lastWd?'grn':'red'}">${lastWd?'Yes':'No'}</td><td class="n">${x.lastEodAt?ago(x.lastEodAt):'—'}</td><td class="n ${hrs(x.lastAuditAt)<8*24?'grn':''}">${x.lastAuditAt?ago(x.lastAuditAt):'—'}</td>
+    <td class="wrapc">${x.noReplySince?`<span class="tag red" title="${esc(x.noReplyText||'')}">No reply · ${ago(x.noReplySince)}</span>`:''}</td></tr>`}).join('');
+  return `<h2>Coach status <span class="sub">from the Coaches server · ${P.length} ${P.length===1?'person':'people'} active in the last 30 days</span></h2><div class="tw"><table><thead><tr><th>Coach / CM</th><th>Status</th><th class="n">Last message</th><th class="n">Msgs 7d</th><th class="n" title="EOD reports on the last 5 weekdays (ET)">EODs</th><th class="n" title="EOD on the last weekday">Last EOD day</th><th class="n">Last EOD</th><th class="n" title="Weekly coach audit posted (Notion audit link or 'audit done')">Weekly audit</th><th>Your ask</th></tr></thead><tbody>${rows||'<tr><td colspan="9" class="faint">Nobody in this group.</td></tr>'}</tbody></table></div><div class="hint">Active = messaged in the last 24h, Quiet = 1–3 days, Silent = 3+ days. EODs are messages over 80 characters that mention EOD / end of day / daily update, anywhere in the server.</div>`;
 }
 
 /* ---------- light / dark ---------- */

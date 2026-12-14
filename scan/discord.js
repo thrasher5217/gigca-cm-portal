@@ -297,6 +297,9 @@
       const sb = await sidebar(), list = sb.filter(x => !x.isCat && x.catName && G.cats.test(x.catName) && !G.skip.test(x.catName) && !G.skipIds.includes(x.id) && !G.skipCh.test(x.name) && !/voice channel|stage channel/i.test(x.name));
       if (!list.length) throw new Error('no matching categories (is the Launchpoint Coaches server in the server list?)');
       const now = Date.now(), items = [], asks = [], eods = [], generals = {}, weekly = [], support = [];
+      // Coach / CM status: per person (anyone but Ty, leadership and bots), across every channel read here.
+      const people = {}, etDay = t => new Date(t).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+      const AUDITRE = /notion\.(site|so)\/[^\s]*audit|weekly (coach |ai )?audit|audit (is )?(done|complete|finished|submitted)|here('s| is) my audit/i;
       // each campaign's general channel in this server (for "ready for the client call?" and the Sunday reminders)
       const CAMPRE = [['capcut', /cap\s?cut/i], ['artlist', /artlist/i], ['creatify', /creatify/i], ['melius', /melius/i], ['stash', /\bstash\b/i], ['atria', /\batria\b/i], ['yri', /\byri\b/i], ['weave', /weave|figma/i], ['astrocade', /astrocade/i]];
       list.forEach(ch => { const nm = ch.name.replace(/ \(.*$/, '').replace(/^unread, /, '').replace(/^\d+ mentions?, /, ''); if (!/general/i.test(nm)) return;
@@ -306,6 +309,11 @@
         const name = ch.name.replace(/ \(.*$/, '').replace(/^unread, /, '').replace(/^\d+ mentions?, /, ''), unread = /unread|mention/i.test(ch.name);
         const ms = (await read(`/channels/${G.id}/${ch.id}`, ch.id).catch(() => [])).map(m => ({ ...m, a: clean(m.a), t: +new Date(m.t) })).filter(m => !isBot(m) || G.lead.test(m.a));
         const item = coachItem(ch, name, ms, now); if (item) items.push({ ...item, unread });
+        ms.filter(m => m.a && !isTyName(m.a) && !m.b && !G.lead.test(m.a)).forEach(m => { const k = m.a.replace(/\s*\[[^\]]*\]\s*$/, '').trim(); if (!k) return;
+          const P = people[k] = people[k] || { name: k, tags: m.a, cats: {}, chans: {}, lastAt: 0, msgs7d: 0, lastEodAt: 0, eodDays: {}, lastAuditAt: 0 };
+          if (m.t > P.lastAt) P.lastAt = m.t; if (now - m.t < 7 * 864e5) { P.msgs7d++; if (ch.catName) P.cats[ch.catName] = (P.cats[ch.catName] || 0) + 1; P.chans['#' + name] = (P.chans['#' + name] || 0) + 1; }
+          if (String(m.x || '').length > 80 && EODRE.test(m.x)) { if (m.t > P.lastEodAt) P.lastEodAt = m.t; if (now - m.t < 8 * 864e5) P.eodDays[etDay(m.t)] = 1; }
+          if (AUDITRE.test(m.x || '') && m.t > P.lastAuditAt) P.lastAuditAt = m.t; });
         // Ty's latest request in this channel (last 7 days) and what happened after it
         const ask = [...ms].reverse().find(m => isTyName(m.a) && now - m.t < 7 * 864e5 && String(m.x || '').length >= 12 && !noReply(m.x) && ASKRE.test(m.x));
         if (ask) { const after = ms.filter(m => m.t > ask.t && !isTyName(m.a)), names = [...String(ask.x).matchAll(/@([A-Z][\w.'-]*(?: [A-Z][\w.'-]*)?)/g)].map(x => x[1]).filter(n => !/^(everyone|here|Ty)\b/i.test(n));
@@ -325,6 +333,10 @@
       }
       D.coaches = { guildId: G.id, scannedAt: new Date().toISOString(), channels: list.length, items: items.sort((a, b) => b.waitingMin - a.waitingMin),
         asks: asks.sort((a, b) => (a.at < b.at ? 1 : -1)), eodSamples: eods.sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 3),
+        people: Object.values(people).filter(P => P.lastAt && now - P.lastAt < 30 * 864e5).map(P => { const iso = t => (t ? new Date(t).toISOString() : null), top = o => Object.entries(o).sort((a, b) => b[1] - a[1]).map(x => x[0]);
+          const fn = P.name.split(' ')[0].replace(/[^\w]/g, ''), myAsk = fn.length < 2 ? null : asks.filter(a => a.status === 'no reply' && new RegExp('\\b' + fn + '\\b', 'i').test(a.to)).sort((a, b) => (a.at < b.at ? -1 : 1))[0];
+          return { name: P.name, tags: P.tags, campaigns: top(P.cats).slice(0, 4), channels: top(P.chans).slice(0, 3), lastAt: iso(P.lastAt), msgs7d: P.msgs7d, lastEodAt: iso(P.lastEodAt), eodDays7: Object.keys(P.eodDays).sort(), lastAuditAt: iso(P.lastAuditAt), noReplySince: myAsk ? myAsk.at : null, noReplyText: myAsk ? myAsk.text.slice(0, 160) : null }; })
+          .sort((a, b) => (a.lastAt < b.lastAt ? 1 : -1)).slice(0, 80),
         generals, weeklySamples: weekly.sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 6), support: support.slice(0, 20) };
     } catch (e) { D.errors.push('coaches: ' + e); }
     // Ty's own waiting creators (CapCut + YRI), keyed "#channel" for CapCut and "yri #channel" for YRI.
