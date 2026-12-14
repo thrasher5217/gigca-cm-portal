@@ -140,7 +140,7 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
         else q.push({ id: crypto.randomUUID(), type: 'rescan', scope: 'parts:dc.capcut', source: 'check-in text', status: 'pending', createdAt: now });
         writeJson(QUEUE, q); } });
     for (const k of Object.keys(rn.pingScans)) if (nowMs - Date.parse(k) > 864e5) delete rn.pingScans[k]; }
-  if (q.some(a => (a.type === 'rescan' || a.type === 'audit' || a.type === 'brief' || a.type === 'offboard' || a.type === 'approve_videos' || a.type === 'slack_msg' || a.type === 'tech_support' || a.live) && a.status === 'running')) { writeJson(RUNNER, rn); return res.json({ scope: null, why: 'the Mac Mini is busy' }); }
+  if (q.some(a => (a.type === 'rescan' || a.type === 'audit' || a.type === 'brief' || a.type === 'offboard' || a.type === 'approve_videos' || a.type === 'slack_msg' || a.type === 'tech_support' || a.type === 'lp_stats' || a.live) && a.status === 'running')) { writeJson(RUNNER, rn); return res.json({ scope: null, why: 'the Mac Mini is busy' }); }
   // Replies to send go first: they're quick. A waiting scan is picked up on the next poll, 30 seconds later.
   const sends = q.filter(a => a.type === 'discord_send' && a.live && a.status === 'pending').slice(0, 10);
   if (sends.length) {
@@ -156,6 +156,8 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
   if (smj) { smj.status = 'running'; smj.startedAt = now; writeJson(QUEUE, q); writeJson(RUNNER, rn); return res.json({ scope: null, slackMsg: { id: smj.id, to: smj.to, text: smj.text } }); }
   const tsj = q.find(a => a.type === 'tech_support' && a.status === 'pending');
   if (tsj) { tsj.status = 'running'; tsj.startedAt = now; writeJson(QUEUE, q); writeJson(RUNNER, rn); return res.json({ scope: null, support: { id: tsj.id, to: tsj.to, items: tsj.items || [], test: tsj.test || null } }); }
+  const lsj = q.find(a => a.type === 'lp_stats' && a.status === 'pending');
+  if (lsj) { lsj.status = 'running'; lsj.startedAt = now; writeJson(QUEUE, q); writeJson(RUNNER, rn); return res.json({ scope: null, lpStats: { id: lsj.id, programs: lpApi.programs() } }); }
   const apj = q.find(a => a.type === 'approve_videos' && a.status === 'pending');
   if (apj) { apj.status = 'running'; apj.startedAt = now; writeJson(QUEUE, q); writeJson(RUNNER, rn); return res.json({ scope: null, approveVideos: { id: apj.id, guildId: apj.guildId, channels: apj.channels } }); }
   let picked = q.filter(a => a.type === 'rescan' && a.status === 'pending');
@@ -217,7 +219,7 @@ app.post('/api/runner/finish', runnerAuth, (req, res) => {
 // Scans get 40 minutes, sends 15. A send that times out may still have gone out, so check the channel before retrying.
 setInterval(() => {
   const q = getQueue(), now = Date.now(); let n = 0;
-  q.forEach(a => { const lim = (a.live ? 15 : a.type === 'slack_msg' ? 15 : a.type === 'tech_support' ? 25 : a.type === 'offboard' ? 20 : a.type === 'approve_videos' ? 30 : a.type === 'audit' ? 25 : a.type === 'brief' ? 30 : 40) * 60000; if (a.status === 'running' && a.startedAt && +new Date(a.startedAt) < now - lim) { a.status = 'failed'; a.finishedAt = new Date().toISOString(); a.detail = a.live ? 'no report from the Mac Mini after 15 minutes. Check the channel before sending again' : a.type === 'audit' ? 'no report from the Mac Mini after 25 minutes (asleep, restarted or offline?)' : 'no report from the Mac Mini after 40 minutes'; n++; } });
+  q.forEach(a => { const lim = (a.live ? 15 : a.type === 'slack_msg' ? 15 : a.type === 'tech_support' ? 25 : a.type === 'lp_stats' ? 16 : a.type === 'offboard' ? 20 : a.type === 'approve_videos' ? 30 : a.type === 'audit' ? 25 : a.type === 'brief' ? 30 : 40) * 60000; if (a.status === 'running' && a.startedAt && +new Date(a.startedAt) < now - lim) { a.status = 'failed'; a.finishedAt = new Date().toISOString(); a.detail = a.live ? 'no report from the Mac Mini after 15 minutes. Check the channel before sending again' : a.type === 'audit' ? 'no report from the Mac Mini after 25 minutes (asleep, restarted or offline?)' : 'no report from the Mac Mini after 40 minutes'; n++; } });
   if (n) writeJson(QUEUE, q);
 }, 60000);
 app.post('/api/runner/actions/:id', runnerAuth, (req, res) => {
@@ -359,6 +361,20 @@ app.post('/api/runner/slackmsg/:id', runnerAuth, (req, res) => {
   const log = readJson(SLACKLOG, { items: [] }); log.items = [{ at: now, to: a.to, source: a.source, ok: !!b.ok, detail: a.detail, via: a.via }].concat(log.items || []).slice(0, 60); writeJson(SLACKLOG, log);
   res.json({ ok: true });
 });
+// LaunchPoint dashboard numbers read in Chrome on the Mac Mini (views, posts, total spend, CPM per window).
+const LPDASH = path.join(DATA_DIR, 'lp-dashboard.json');
+app.post('/api/runner/lpstats/:id', runnerAuth, (req, res) => {
+  const q = getQueue(), a = q.find(x => x.id === req.params.id && x.type === 'lp_stats'); if (!a) return res.status(404).json({ error: 'not found' });
+  const b = req.body || {}, now = new Date().toISOString(), n = x => (x == null || x === '' || isNaN(+x) ? null : +x);
+  const items = (Array.isArray(b.items) ? b.items : []).slice(0, 20).map(it => ({ cid: String(it.cid || '').slice(0, 30), name: String(it.name || '').slice(0, 60),
+    windows: Object.fromEntries(Object.entries(it.windows || {}).filter(([k]) => ['lifetime', 'd30', 'd7', 'yesterday'].includes(k)).map(([k, w]) => [k, w.error ? { start: w.start, end: w.end, error: String(w.error).slice(0, 160) } :
+      { start: String(w.start || '').slice(0, 10), end: String(w.end || '').slice(0, 10), views: n(w.views), posts: n(w.posts), spendCents: n(w.spendCents), cpm: n(w.cpm), creators: n(w.creators), prevViews: n(w.prevViews), prevSpendCents: n(w.prevSpendCents), prevCpm: n(w.prevCpm) }])) }));
+  const errors = (Array.isArray(b.errors) ? b.errors : []).slice(0, 20).map(e => String(e).slice(0, 200));
+  const ok = !b.failed && items.length > 0;
+  a.status = ok ? 'done' : 'failed'; a.detail = ok ? (errors.length ? errors.length + ' window(s) failed' : '') : (errors[0] || 'no numbers came back'); a.finishedAt = now; writeJson(QUEUE, q);
+  if (ok) writeJson(LPDASH, { at: now, items, errors });
+  res.json({ ok: true });
+});
 app.post('/api/runner/support/:id', runnerAuth, (req, res) => {
   const q = getQueue(), a = q.find(x => x.id === req.params.id && x.type === 'tech_support'); if (!a) return res.status(404).json({ error: 'not found' });
   const b = req.body || {}, now = new Date().toISOString(), S = readJson(SUPPORT, {}) || {}; S.seen = S.seen || {};
@@ -478,6 +494,11 @@ app.post('/api/runner/ingest-form', express.urlencoded({ extended: false, limit:
 
 // --- user API ---
 app.use(userAuth);
+app.post('/api/lpstats/run', (req, res) => { const q = getQueue();
+  if (q.some(a => a.type === 'lp_stats' && ['pending', 'running'].includes(a.status))) return res.status(409).json({ error: 'already waiting for the Mac Mini' });
+  const id = crypto.randomUUID(); q.push({ id, type: 'lp_stats', source: String((req.body || {}).source || 'Ops POC').slice(0, 40), status: 'pending', createdAt: new Date().toISOString() }); writeJson(QUEUE, q); res.json({ queued: true, id }); });
+app.get('/api/lpstats', (req, res) => res.json({ ...readJson(LPDASH, { items: [] }), job: getQueue().filter(a => a.type === 'lp_stats').slice(-1)[0] || null }));
+
 // Messages you marked as read. The key names the exact message (channel + its latest message time + a hash of the text),
 // so a new message from the same person gets a new key and shows up as unread again.
 const READ = path.join(DATA_DIR, 'read.json');
@@ -517,7 +538,7 @@ const DEFAULT_CAMPAIGNS = [
 { const s0 = readJson(SETTINGS, null); if (s0 && !s0.astrocadeOn) { (s0.campaigns || []).forEach(c => { if (c.id === 'astrocade') c.active = true; }); s0.astrocadeOn = true; writeJson(SETTINGS, s0); } }
 const getSettings = () => { const s = readJson(SETTINGS, {}); const by = new Map((s.campaigns || []).map(c => [c.id, c]));
   return { ...s, campaigns: [...DEFAULT_CAMPAIGNS.map(d => ({ ...d, ...(by.get(d.id) || {}) })), ...(s.campaigns || []).filter(c => !DEFAULT_CAMPAIGNS.some(d => d.id === c.id))] }; };
-app.get('/api/state', (req, res) => res.json({ ...getState(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), autoWelcome: { enabled: (readJson(SETTINGS, {}) || {}).autoWelcome !== false, status: welcomeStatus(), sent: Object.entries(readJson(WELCOMES, {})).slice(-20).map(([id, v]) => ({ channelId: id, ...v })) }, mineCheck: mineCfg(), devinReminder: { cfg: remindCfg(), log: (readJson(SLACKLOG, { items: [] }).items || []).slice(0, 10), job: getQueue().filter(a => a.type === 'slack_msg').slice(-1)[0] || null }, videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg(), job: getQueue().filter(a => a.type === 'approve_videos').slice(-1)[0] || null }, applications: readJson(APPS, null), ops: readJson(OPS, {}), texts: textsInfo(), capcutPause: ccPause(), support: supportInfo(), nudges: { cfg: nudgeCfg(), slots: Object.entries((readJson(NUDGES, {}) || {}).slots || {}).sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, 6).map(([k, v]) => ({ key: k, ...v })) }, settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
+app.get('/api/state', (req, res) => res.json({ ...getState(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), autoWelcome: { enabled: (readJson(SETTINGS, {}) || {}).autoWelcome !== false, status: welcomeStatus(), sent: Object.entries(readJson(WELCOMES, {})).slice(-20).map(([id, v]) => ({ channelId: id, ...v })) }, mineCheck: mineCfg(), devinReminder: { cfg: remindCfg(), log: (readJson(SLACKLOG, { items: [] }).items || []).slice(0, 10), job: getQueue().filter(a => a.type === 'slack_msg').slice(-1)[0] || null }, videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg(), job: getQueue().filter(a => a.type === 'approve_videos').slice(-1)[0] || null }, applications: readJson(APPS, null), ops: readJson(OPS, {}), texts: textsInfo(), capcutPause: ccPause(), lpDash: readJson(LPDASH, null), support: supportInfo(), nudges: { cfg: nudgeCfg(), slots: Object.entries((readJson(NUDGES, {}) || {}).slots || {}).sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, 6).map(([k, v]) => ({ key: k, ...v })) }, settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
 // Ops POC tab: one JSON doc (checklists, clients, strikes, payouts, approvals, EOD). Each save replaces one top-level key.
 const OPS = path.join(DATA_DIR, 'ops.json');
 const OPS_KEYS = ['checks', 'clients', 'cmsgs', 'strikes', 'actions', 'bottle', 'gated', 'devin', 'pay', 'fraud', 'eod', 'facts', 'meet', 'setup', 'dir', 'visits'];

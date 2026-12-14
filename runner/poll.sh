@@ -244,6 +244,28 @@ if [[ -n "$tsid" ]]; then
   exit 0
 fi
 
+# LaunchPoint dashboard numbers (views, posts, total spend, CPM) read in Chrome (runner/lpstats.md). Read-only.
+lsid=$(json_get "$resp" lpStats.id)
+if [[ -n "$lsid" ]]; then
+  LSOUT="$CONF/lpstats-out.json"
+  lsfail() { local f="$CONF/lpstats-body.json"; osascript -l JavaScript -e 'function run(a){return JSON.stringify({items:[],errors:[a[0]],failed:true})}' "$1" > "$f"
+    curl -fsS -m 20 -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" --data-binary @"$f" "$PORTAL/api/runner/lpstats/$lsid" >/dev/null 2>&1; log "lp stats failed: $1"; }
+  log "lp stats start id=$lsid"
+  git -C "$DIR" pull --ff-only -q >/dev/null 2>&1 || log "git pull failed; using the scripts already here"
+  [[ -x "$CLAUDE" ]] || { lsfail "Claude Code is not installed on the Mac Mini"; exit 1; }
+  lids=$(osascript -l JavaScript -e 'function run(a){return JSON.stringify(JSON.parse(a[0]).lpStats.programs)}' "$resp" 2>/dev/null)
+  prompt="$(<"$DIR/runner/lpstats.md")"$'\n\n'"PROGRAMS=$lids"
+  out=$(cd "$DIR" && perl -e 'alarm shift; exec @ARGV' 840 "$CLAUDE" -p "$prompt" --chrome --no-session-persistence \
+        --allowedTools "ToolSearch,Read,mcp__claude-in-chrome" 2>&1)
+  print -r -- "$out" | tail -12 | sed 's/^/    /' >> "$LOG"
+  print -r -- "$out" | awk '/^LPSTATS_JSON_START$/{f=1;next}/^LPSTATS_JSON_END$/{f=0}f' > "$LSOUT"
+  if [[ -s "$LSOUT" ]]; then
+    curl -fsS -m 30 -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" --data-binary @"$LSOUT" "$PORTAL/api/runner/lpstats/$lsid" >/dev/null 2>&1 || log "could not report lp stats $lsid"
+    log "lp stats done"
+  else why=$(print -r -- "$out" | grep -E '^RESULT: failed' | tail -1); lsfail "$(explain "$out" "${why#RESULT: failed - }")"; fi
+  exit 0
+fi
+
 # The in-depth campaign audit (every 2 days): fetch last week's digest, have Claude write the audit, upload it.
 aid=$(json_get "$resp" audit.id)
 if [[ -n "$aid" ]]; then

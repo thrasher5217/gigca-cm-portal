@@ -247,4 +247,4 @@ async function relayFormats(programs) {
 }
 // Just the number of pending applications (one tiny request), for the near-real-time count.
 async function pendingCount(programId) { const j = await get('/applications', { programId, status: 'pending', limit: 1 }); return j.total ?? (j.data || []).length; }
-module.exports = { sync, previewRemoval, removeCreator, relayFormats, approveWarmups, approveMedia, applications, pendingCount, enabled: () => !!KEY() };
+module.exports = { programs: () => CAMPAIGNS.filter(c => c.id).map(c => ({ cid: c.cid, name: c.name, id: c.id })), sync, previewRemoval, removeCreator, relayFormats, approveWarmups, approveMedia, applications, pendingCount, enabled: () => !!KEY() };
