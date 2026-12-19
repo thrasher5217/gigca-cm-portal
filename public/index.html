@@ -940,6 +940,8 @@ function statusLines(){
   if(wq.length)out.push({k:'busy',t:`${plural(wq.length,'job')} waiting`,s:wq.map(a=>a.type==='audit'?'campaign audit':a.live?'reply':describeScope(a.scope)).slice(0,3).join(', ')+(run.length?' · starts when the current one finishes':age!=null&&age<2?' · starts within 30 seconds':' · starts when the Mac Mini checks in'),menu:!wq.every(a=>a.type==='audit'),job:wq.every(a=>a.type==='audit')?wq[0].id:null});
   const ss=S.scanStatus||{};
   if(live&&S.mcpConfigured===false)out.push({k:'off',t:'Launchpoint MCP not configured'});
+  if(S.mcpOAuth==='connected')out.push({k:'on',t:'Launchpoint via Railway · read only'});
+  if(['refresh failed','reauthorize'].includes(S.mcpOAuth))out.push({k:'bad',t:'Launchpoint sign-in needs attention',s:'Reconnect from the Mac Mini if this persists.'});
   if(S.mcpMini&&!S.mcpMini.online)out.push({k:'off',t:'Launchpoint reader on Mac Mini offline'});
   if(S.messageSync){
     const failed=Object.keys(S.messageSync).filter(k=>S.messageSync[k]!=='ok');
@@ -1804,7 +1806,7 @@ function vApps(c){
   if(!a)return `<div class="empty">${live?'Application queues load from the LaunchPoint MCP after the next sync (every 15 minutes).':'Preview: loads on the live portal.'}</div>`;
   if(a.pending==null&&a.error)return `<div class="empty">Couldn't load applications: ${esc(a.error)}</div>`;
   const dec=(x,lbl)=>x?`<div class="hcard" style="min-height:0"><div class="hl" style="font-size:14px;color:var(--t2)">${lbl}</div><div><div style="font-size:24px;font-weight:800;letter-spacing:-.02em">${ago(x.decidedAt)}</div><small>${esc(x.name)}</small></div></div>`:`<div class="hcard" style="min-height:0"><div class="hl" style="font-size:14px;color:var(--t2)">${lbl}</div><div style="font-size:20px;font-weight:700">None yet</div></div>`;
-  let h=`<div class="bar" style="margin-top:-6px"><span class="hint">From the LaunchPoint MCP · count updated ${ago(a.countAt||a.checkedAt)} (${S.mcpMini?'after analytics sync':'every 30 seconds'}) · queue details ${ago(a.checkedAt)}${a.error?` · <span class="red">last check failed: ${esc(a.error)}</span>`:''}</span></div>
+  let h=`<div class="bar" style="margin-top:-6px"><span class="hint">From the LaunchPoint MCP · count updated ${ago(a.countAt||a.checkedAt)} (${(S.mcpMini||S.mcpOAuth)?'after analytics sync':'every 30 seconds'}) · queue details ${ago(a.checkedAt)}${a.error?` · <span class="red">last check failed: ${esc(a.error)}</span>`:''}</span></div>
   <div class="hero" style="grid-template-columns:repeat(4,1fr)"><div class="hcard ${a.pending?'main':''}" style="min-height:0"><div class="hv" style="font-size:44px">${a.pending}</div><div><div class="hl" style="font-size:16px">In the application queue</div><small>${a.pendingAll!=null&&a.pendingAll!==a.pending?`${a.pendingAll} counting All applicants · `:''}${a.oldestPendingAt?'oldest waiting '+ago(a.oldestPendingAt).replace(' ago',''):'nobody waiting'}</small></div></div>
     ${dec(a.lastApproved,'Last accepted')}${dec(a.lastRejected,'Last rejected')}
     <div class="hcard" style="min-height:0"><div class="hl" style="font-size:14px;color:var(--t2)">Last 7 days</div><div><div style="font-size:24px;font-weight:800"><span class="grn">${a.approved7d}</span> / <span class="red">${a.rejected7d}</span></div><small>accepted / rejected</small></div></div></div>`;

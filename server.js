@@ -17,7 +17,7 @@ const lpMcp = require('./lp-mcp');
 const { campaignMessages, INTERVAL } = require('./campaign-messages');
 const gcal = require('./calendar'); // Google Calendar via its private iCal link (GOOGLE_CALENDAR_ICS_URL)
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
-const same = (a, b) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
+const same = (a, b) => Buffer.byteLength(a) === Buffer.byteLength(b) && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const getState = () => readJson(STATE, null) || readJson(SAMPLE, { campaigns: [], slack: [], audits: [] });
 const getQueue = () => readJson(QUEUE, []);
 
@@ -34,7 +34,25 @@ function runnerAuth(req, res, next) {
   if (TOKEN && same(h, TOKEN)) return next();
   res.status(401).json({ error: 'bad runner token' });
 }
-const { mini } = require('./launchpoint-mcp');
+const transport = require('./launchpoint-mcp');
+const { mini } = transport;
+const oauth = transport.setupOAuth(DATA_DIR, TOKEN);
+if (oauth) {
+  // No setup URL or OAuth credential is exposed to the public portal.
+  app.post('/api/runner/mcp/oauth/begin', runnerAuth, async (req,res) => {
+    res.set('Cache-Control','no-store');
+    try { res.json(await oauth.begin(req.body?.port)); }
+    catch { res.status(400).json({error:'Could not start Launchpoint pairing'}); }
+  });
+  app.post('/api/runner/mcp/oauth/finish', runnerAuth, async (req,res) => {
+    res.set('Cache-Control','no-store');
+    try {
+      await transport.pair(req.body, lpMcp.programs().find(c=>c.cid==='capcut').id);
+      res.json({connected:true});
+      messages.poll().catch(()=>console.error('Campaign message sync failed'));
+    } catch { res.status(400).json({error:'Launchpoint verification failed'}); }
+  });
+}
 if (mini) {
   app.post('/api/runner/mcp/claim', runnerAuth, (req,res) => {
     if (!['messages','analytics'].includes(req.body?.lane)) return res.sendStatus(400);
@@ -572,7 +590,7 @@ if (lpMcp.enabled()) {
   setTimeout(tick, 1000);
   setInterval(tick, INTERVAL);
 }
-app.get('/api/state', (req, res) => res.json({ ...messages.view(getState()), mcpConfigured:lpMcp.enabled(), mcpMini:mini ? {online:mini.online()} : null, mcpWrites:lpMcp.writes(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), autoWelcome: { enabled: (readJson(SETTINGS, {}) || {}).autoWelcome !== false, status: welcomeStatus(), sent: Object.entries(readJson(WELCOMES, {})).slice(-20).map(([id, v]) => ({ channelId: id, ...v })) }, mineCheck: mineCfg(), devinReminder: { cfg: remindCfg(), log: (readJson(SLACKLOG, { items: [] }).items || []).slice(0, 10), job: getQueue().filter(a => a.type === 'slack_msg').slice(-1)[0] || null }, videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg(), job: getQueue().filter(a => a.type === 'approve_videos').slice(-1)[0] || null }, applications: readJson(APPS, null), ops: readJson(OPS, {}), texts: textsInfo(), capcutPause: ccPause(), lpDash: readJson(LPDASH, null), support: supportInfo(), nudges: { cfg: nudgeCfg(), slots: Object.entries((readJson(NUDGES, {}) || {}).slots || {}).sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, 6).map(([k, v]) => ({ key: k, ...v })) }, settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
+app.get('/api/state', (req, res) => res.json({ ...messages.view(getState()), mcpConfigured:lpMcp.enabled(), mcpOAuth:oauth?.status(), mcpMini:mini && !transport.direct() && oauth?.status()!=='reauthorize' ? {online:mini.online()} : null, mcpWrites:lpMcp.writes(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), autoWelcome: { enabled: (readJson(SETTINGS, {}) || {}).autoWelcome !== false, status: welcomeStatus(), sent: Object.entries(readJson(WELCOMES, {})).slice(-20).map(([id, v]) => ({ channelId: id, ...v })) }, mineCheck: mineCfg(), devinReminder: { cfg: remindCfg(), log: (readJson(SLACKLOG, { items: [] }).items || []).slice(0, 10), job: getQueue().filter(a => a.type === 'slack_msg').slice(-1)[0] || null }, videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg(), job: getQueue().filter(a => a.type === 'approve_videos').slice(-1)[0] || null }, applications: readJson(APPS, null), ops: readJson(OPS, {}), texts: textsInfo(), capcutPause: ccPause(), lpDash: readJson(LPDASH, null), support: supportInfo(), nudges: { cfg: nudgeCfg(), slots: Object.entries((readJson(NUDGES, {}) || {}).slots || {}).sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, 6).map(([k, v]) => ({ key: k, ...v })) }, settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
 // Ops POC tab: one JSON doc (checklists, clients, strikes, payouts, approvals, EOD). Each save replaces one top-level key.
 const OPS = path.join(DATA_DIR, 'ops.json');
 const OPS_KEYS = ['checks', 'clients', 'cmsgs', 'strikes', 'actions', 'bottle', 'gated', 'devin', 'pay', 'fraud', 'eod', 'facts', 'meet', 'setup', 'dir', 'visits'];

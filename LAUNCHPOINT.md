@@ -1,6 +1,38 @@
 # Launchpoint MCP deployment
 
-## Mac Mini reader
+## Direct Railway OAuth with the existing Mini installation
+
+Keep the existing `LAUNCHPOINT_MCP_MODE=mini`, runner credential and one
+Railway replica. Confirm `DATA_DIR` is on the private persistent volume.
+The Mini continues serving requests until pairing succeeds. No Launchpoint
+key, callback URL, client ID or secret needs to be configured.
+
+After deployment run `node runner/connect-launchpoint.js` from the updated
+checkout on the signed-in Mini. The launcher uses its existing runner
+credential to start pairing. Choose read-only access for the internal
+dashboard and the campaign workspaces in Launchpoint within ten minutes.
+The localhost callback hands the authorization code to Railway over HTTPS.
+Only Railway exchanges it using PKCE. Pairing checks the seven tools, the
+CapCut program and its Discord guild before replacing the active connection.
+
+Railway then reads directly from `/api/internal/mcp` and stores its rotating
+grant in `DATA_DIR/launchpoint-oauth.bin`, encrypted using a key derived
+from the runner credential. Keep the volume and credential private.
+Rotating that credential requires pairing again. A failed refresh does
+not send new jobs to Claude. Re-run pairing to restore access if necessary.
+Keep the setup script off public web routes. The existing portal displays
+synced content to anyone who can access it.
+
+Verify `mcpOAuth` is `connected`, `mcpMini` is null, and `mcpWrites` is false
+in the portal state. Check all seven message timestamps advance on two
+five-minute passes. Verify analytics and application data after 15 minutes
+and Relay formats after an hour. Previously claimed jobs can finish during
+the transition. The separate reader can stay idle. Existing Chrome audits,
+sends and other Mini jobs continue. For rollback, with the Mini reader
+running, stop the portal, move the encrypted grant out of the data
+directory into private storage, then restart the portal in Mini mode.
+
+## Mac Mini reader before pairing
 
 Use a single Railway web process. Set `LAUNCHPOINT_MCP_MODE=mini` on the
 portal and keep its existing runner authentication and portal password.

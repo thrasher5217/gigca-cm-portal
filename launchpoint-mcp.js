@@ -4,23 +4,74 @@ const { StreamableHTTPClientTransport } = require('@modelcontextprotocol/sdk/cli
 const mini = process.env.LAUNCHPOINT_MCP_MODE === 'mini' ? require('./mini-bridge').bridge() : null;
 const enabled = () => mini ? !!process.env.RUNNER_TOKEN : !!(process.env.LAUNCHPOINT_MCP_URL && process.env.LAUNCHPOINT_MCP_TOKEN);
 const writes = () => !mini && enabled() && process.env.LAUNCHPOINT_MCP_WRITES === 'enabled';
-let connection;
+const { oauthStore, endpoint } = require('./launchpoint-oauth');
+const { reads, discord } = require('./mini-bridge');
+let connection, oauth;
+const direct = () => !!oauth?.active();
+function setupOAuth(dir, key) {
+  if (mini && key && key.length >= 16) oauth = oauthStore(dir, key);
+  return oauth;
+}
 function release(session) {
   if (--session.users === 0 && connection !== session)
     session.client.then(c => c.close()).catch(() => {});
 }
 
-async function connect() {
-  const url = new URL(process.env.LAUNCHPOINT_MCP_URL);
+async function connect(provider = direct() ? oauth : null) {
+  const url = new URL(provider ? endpoint : process.env.LAUNCHPOINT_MCP_URL);
   if (url.protocol !== 'https:' || url.username || url.password) throw Error('Invalid MCP endpoint');
   const transport = new StreamableHTTPClientTransport(url, {
-    requestInit: { redirect: 'error', headers: { Authorization: 'Bearer ' + process.env.LAUNCHPOINT_MCP_TOKEN } },
-    fetch: (url, init) => fetch(url, { ...init, redirect: 'error' })
+    fetch: async (target, init) => {
+      if (String(target) !== url.href) throw Error('Unexpected MCP destination');
+      const send = token => {
+        const headers = new Headers(init.headers);
+        headers.set('Authorization', 'Bearer ' + token);
+        return fetch(target, { ...init, headers, redirect:'error' });
+      };
+      if (!provider) return send(process.env.LAUNCHPOINT_MCP_TOKEN);
+      const token = await provider.access();
+      const response = await send(token);
+      if (response.status !== 401) return response;
+      await response.body?.cancel();
+      return send(await provider.access(token));
+    }
   });
   const client = new Client({ name: 'gigacm', version: '1.0.0' });
   try { await client.connect(transport, { timeout: 20000 }); }
   catch { await client.close().catch(() => {}); throw Error('MCP connection failed'); }
   return client;
+}
+
+async function pair(body, campaignId) {
+  await oauth.finish(body, async token => {
+    const client = await connect({access:async rejected => {
+      if (rejected) throw Error('Unauthorized');
+      return token;
+    }});
+    try {
+      const missing = new Set(reads);
+      let cursor;
+      for (let i=0; i<20; i++) {
+        const page = await client.listTools({cursor}, {timeout:15000});
+        for (const tool of page.tools) missing.delete(tool.name);
+        cursor = page.nextCursor;
+        if (!cursor || !missing.size) break;
+      }
+      if (missing.size) throw Error('Missing Launchpoint tools');
+      const invoke = async (name,args) => unpack(name, await client.callTool(
+        {name, arguments:args}, undefined, {timeout:20000}));
+      const programs = await invoke('list_programs_across_brands',{search:'CapCut',limit:20,page:1});
+      if (!programs.data?.some(p => p.programId === campaignId && p.brandId)) throw Error('Missing campaign access');
+      const end = Date.now();
+      const result = await invoke(discord,{campaignId, activity:'messages',limit:1,offset:0,
+        from:new Date(end-300000).toISOString(),to:new Date(end).toISOString()});
+      if (!result.connected || result.campaignId !== campaignId || result.guildId !== '1569756845319520387' ||
+          !Array.isArray(result.rows)) throw Error('Discord check failed');
+    } finally { await client.close().catch(()=>{}); }
+  });
+  const old = connection;
+  connection = null;
+  if (old && !old.users) old.client.then(c => c.close()).catch(()=>{});
 }
 
 async function request(name, args) {
@@ -35,6 +86,9 @@ async function request(name, args) {
     if (connection === session) connection = null;
     throw failure(name, e.code ?? e.status);
   } finally { release(session); }
+  return unpack(name, result);
+}
+function unpack(name, result) {
   let data;
   try { data = result.structuredContent ?? JSON.parse(result.content[0].text); }
   catch { throw failure(name); }
@@ -48,7 +102,11 @@ function failure(name, code) {
 }
 async function call(name, args) {
   if (!enabled()) throw Error('Launchpoint MCP not configured');
-  if (mini) return mini.request(name,args);
+  if (mini) {
+    if (!reads.has(name)) throw Error('Mini and Railway OAuth only permit reads');
+    if (oauth?.status() === 'reauthorize') throw Error('Launchpoint pairing required');
+    if (!direct()) return mini.request(name,args);
+  }
   const readOnly = /^(list_|get_|preview_|internal_dashboard_list_)/.test(name);
   for (let attempt=0; ; attempt++) {
     try { return await request(name,args); }
@@ -103,4 +161,4 @@ function workspace(programs, invoke = call) {
   }
   return { read, write };
 }
-module.exports = { mini, enabled, writes, pages, call, workspace };
+module.exports = { mini, setupOAuth, pair, direct, enabled, writes, pages, call, workspace };
