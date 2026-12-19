@@ -939,8 +939,14 @@ function statusLines(){
   const wq=q.filter(a=>a.status==='pending'&&(a.type==='rescan'||a.type==='audit'||a.live));
   if(wq.length)out.push({k:'busy',t:`${plural(wq.length,'job')} waiting`,s:wq.map(a=>a.type==='audit'?'campaign audit':a.live?'reply':describeScope(a.scope)).slice(0,3).join(', ')+(run.length?' · starts when the current one finishes':age!=null&&age<2?' · starts within 30 seconds':' · starts when the Mac Mini checks in'),menu:!wq.every(a=>a.type==='audit'),job:wq.every(a=>a.type==='audit')?wq[0].id:null});
   const ss=S.scanStatus||{};
-  if(ss.lpSource==='api'){const bad=ss.lpError&&(!ss.lpAt||+new Date(ss.lpError)>+new Date(ss.lpAt)), part=/^partial/.test(ss.lp||'');
-    out.push(bad?{k:'bad',t:/not set/.test(ss.lp||'')?'LaunchPoint API key missing':'LaunchPoint API failed',s:(ss.lp||'')+' · the last good data stays up'}:part?{k:'off',t:'LaunchPoint API: some campaigns failed',s:ss.lp.replace(/^partial: /,'')}:{k:'on',t:`LaunchPoint via API · ${ago(ss.lpAt)}`});}
+  if(live&&S.mcpConfigured===false)out.push({k:'off',t:'Launchpoint MCP not configured'});
+  if(S.mcpMini&&!S.mcpMini.online)out.push({k:'off',t:'Launchpoint reader on Mac Mini offline'});
+  if(S.messageSync){
+    const failed=Object.keys(S.messageSync).filter(k=>S.messageSync[k]!=='ok');
+    if(failed.length)out.push({k:'off',t:'MCP message sync incomplete',s:failed.join(', ')});
+  }
+  if(ss.lpSource==='mcp'){const bad=ss.lpError&&(!ss.lpAt||+new Date(ss.lpError)>+new Date(ss.lpAt)), part=/^partial/.test(ss.lp||'');
+    out.push(bad?{k:'bad',t:/not set/.test(ss.lp||'')?'LaunchPoint MCP connection missing':'LaunchPoint MCP failed',s:(ss.lp||'')+' · the last good data stays up'}:part?{k:'off',t:'LaunchPoint MCP: some campaigns failed',s:ss.lp.replace(/^partial: /,'')}:{k:'on',t:`LaunchPoint via MCP · ${ago(ss.lpAt)}`});}
   if(age!=null&&age<2&&rn.chrome===false)out.push({k:'off',t:'Chrome is closed',s:'Scans and sends will fail until Chrome is open on the Mac Mini'});
   else if(age!=null&&age<2&&rn.chrome===true)out.push({k:'on',t:'Chrome open'});
   // the most recent finished scan failed (any later success clears it)
@@ -1074,7 +1080,7 @@ function vCampaign(id,sub){
     ...(id==='capcut'?[['approvals','Approvals',null],['scale','Offer 5/day',null],['mass','Mass message',null],['offboard','Ready to offboard',offList(c).length,offList(c).length>0]]:[]),...(cap?[['queue','Queue',null]]:[])];
   const cur=sub&&tabs.some(t=>t[0]===sub)?sub:(cap?'reply':tagsOf(c).length?'tagged':'summary');
   let h=(id==='capcut'?ccBanner():'')+`<div class="tabs">${tabs.map(([k,l,n,hot])=>`<a href="#${id}/${encodeURIComponent(k)}" class="${k===cur?'on':''}">${esc(l)}${n?`<span class="cnt ${hot?'hot':''}">${n}</span>`:''}</a>`).join('')}</div>`;
-  h+=`<div class="bar" style="margin-top:-8px"><span class="hint">Analytics ${ago(c.scannedAt)} · Discord messages ${c.discordScannedAt?ago(c.discordScannedAt):'not scanned yet'}</span><span class="sp"></span>${id==='capcut'?'<button class="sm ghost" data-rescan="mine" title="Just your own creator channels (a few minutes)">↻ My channels</button>':''}<button class="sm ghost" data-rescan="parts:dc.${id}">↻ Messages</button><button class="sm ghost" data-rescan="parts:lp.${id}">↻ Analytics</button></div>${id==='yri'&&!c.scannedAt?'<p class="hint" style="margin-top:-4px">No LaunchPoint analytics for YRI yet, so posting checks are empty. Replies come from Team Ty in the UGC University Discord.</p>':''}`;
+  h+=`<div class="bar" style="margin-top:-8px"><span class="hint">Analytics ${ago(c.scannedAt)} · ${c.messageCheckedAt?'MCP messages '+ago(c.messageCheckedAt)+' · ':''}Discord audit ${c.discordScannedAt?ago(c.discordScannedAt):'not scanned yet'}</span><span class="sp"></span>${id==='capcut'?'<button class="sm ghost" data-rescan="mine" title="Just your own creator channels (a few minutes)">↻ My channels</button>':''}<button class="sm ghost" data-rescan="parts:dc.${id}">↻ Messages</button><button class="sm ghost" data-rescan="parts:lp.${id}">↻ Analytics</button></div>${id==='yri'&&!c.scannedAt?'<p class="hint" style="margin-top:-4px">No LaunchPoint analytics for YRI yet, so posting checks are empty. Replies come from Team Ty in the UGC University Discord.</p>':''}`;
   if(cur==='reply')return h+vReply(c);
   if(cur==='new')return h+vNew(c);
   if(cur==='approvals')return h+videoLog(c)+warmupLog(c);
@@ -1133,14 +1139,14 @@ function videoLog(c){
   const V=S.videoApprovals||{runs:[],items:[],cfg:{enabled:true,time:'23:00'}}, cfg=V.cfg||{enabled:true,time:'23:00'}, last=(V.runs||[])[0], items=(V.items||[]).filter(i=>Date.now()-new Date(i.at)<7*DAY), job=V.job, busy=job&&['pending','running'].includes(job.status);
   const t12=t=>{const [h,m]=t.split(':').map(Number);return `${(h%12)||12}:${String(m).padStart(2,'0')} ${h<12?'AM':'PM'}`};
   return `<div class="card" style="margin-bottom:14px"><h3>Video approvals <span class="tag ${cfg.enabled?'grn':''}">${cfg.enabled?'Every night at '+t12(cfg.time):'Off'}</span><span class="sp"></span>${busy?`<span class="tag acc">${job.status==='running'?'Approving in Discord on the Mac Mini…':'Queued · runs when the Mac Mini is free'}</span>`:''}<button class="sm" data-vapprnow="1" ${busy?'disabled':''}>Approve now</button></h3>
-    <div class="hint">Every night the Mac Mini opens Discord in Chrome, goes through your CapCut creators' channels and clicks Approve on any video review you haven't approved yet. It never clicks Send back and never uses the LaunchPoint API.${last?` · Last run ${ago(last.at)} (${esc(last.source||'')}): ${last.error?`<span class="red">failed: ${esc(last.error)}</span>`:last.via==='discord'?`${last.approved} approved${last.failed?`, <span class="red">${last.failed} didn't go through</span>`:''} across ${last.scanned} of ${last.channels} channels${(last.errors||[]).length?` · <span class="amb">${esc(last.errors.join('; ').slice(0,160))}</span>`:''}`:`${last.approved||0} approved (older API run)`}`:' · Hasn\'t run yet.'}</div>
+    <div class="hint">Every night the Mac Mini opens Discord in Chrome, goes through your CapCut creators' channels and clicks Approve on any video review you haven't approved yet. It never clicks Send back and never uses the LaunchPoint MCP.${last?` · Last run ${ago(last.at)} (${esc(last.source||'')}): ${last.error?`<span class="red">failed: ${esc(last.error)}</span>`:last.via==='discord'?`${last.approved} approved${last.failed?`, <span class="red">${last.failed} didn't go through</span>`:''} across ${last.scanned} of ${last.channels} channels${(last.errors||[]).length?` · <span class="amb">${esc(last.errors.join('; ').slice(0,160))}</span>`:''}`:`${last.approved||0} approved (older API run)`}`:' · Hasn\'t run yet.'}</div>
     ${items.length?`<div class="tw" style="box-shadow:none;margin-top:10px"><table><thead><tr><th>Creator channel</th><th>When</th><th></th></tr></thead><tbody>${items.slice(0,40).map(i=>`<tr><td><b>${esc(i.creator)}</b>${i.channelId?` ${openLink(chanUrl(camp('capcut')||{id:'capcut'},i.channelId))}`:''}</td><td class="mute">${ago(i.at)}</td><td>${i.ok?'<span class="tag grn">Approved ✓</span>':`<span class="tag red" title="${esc(i.error||'')}">Not approved: ${esc((i.error||'').slice(0,70))}</span>`}</td></tr>`).join('')}</tbody></table></div>`:'<div class="hint" style="margin-top:6px">No videos approved in the last 7 days.</div>'}</div>`;
 }
 function warmupLog(c){
   if(c.id!=='capcut')return '';
-  const A=S.approvals, on=!(S.settings&&S.settings.autoApproveWarmups===false), items=((A&&A.items)||[]).filter(i=>Date.now()-new Date(i.at)<7*DAY);
+  const A=S.approvals, on=S.mcpWrites!==false&&!(S.settings&&S.settings.autoApproveWarmups===false), items=((A&&A.items)||[]).filter(i=>Date.now()-new Date(i.at)<7*DAY);
   return `<div class="card" style="margin-bottom:14px"><h3>Warm-up approvals <span class="tag ${on?'grn':''}">${on?'Auto-approve on':'Off'}</span><span class="sp"></span><span class="hint" style="font-weight:400">${A&&A.checkedAt?'checked '+ago(A.checkedAt):'not checked yet'}</span></h3>
-    <div class="hint">${on?'Every CapCut sync (every 15 minutes) approves all warm-up videos waiting in LaunchPoint → Tasks → Onboarding. Other onboarding proofs are left for you.':'Turned off in Settings.'}${A&&A.error?` <span class="red">Last check failed: ${esc(A.error)}</span>`:''}</div>
+    <div class="hint">${on?'Every CapCut sync (every 15 minutes) approves all warm-up videos waiting in LaunchPoint → Tasks → Onboarding. Other onboarding proofs are left for you.':S.mcpWrites===false?'Launchpoint MCP writes are disabled on the server.':'Turned off in Settings.'}${A&&A.error?` <span class="red">Last check failed: ${esc(A.error)}</span>`:''}</div>
     ${items.length?`<div class="tw" style="box-shadow:none;margin-top:10px"><table><thead><tr><th>Creator</th><th>Account</th><th>Sent</th><th>Approved</th><th></th></tr></thead><tbody>${items.slice(0,30).map(i=>`<tr><td><b>${esc(i.creator)}</b></td><td class="mute">${esc(i.platform||'')} ${i.username?'@'+esc(i.username):''}</td><td class="mute">${i.submittedAt?ago(i.submittedAt):''}</td><td class="mute">${ago(i.at)}</td><td>${i.ok?'<span class="tag grn">Approved ✓</span>':`<span class="tag red" title="${esc(i.error||'')}">Failed: ${esc((i.error||'').slice(0,60))}</span>`}</td></tr>`).join('')}</tbody></table></div>`:`<div class="hint" style="margin-top:6px">Nothing approved in the last 7 days.</div>`}</div>`;
 }
 function welcomeList(){const L=(S.autoWelcome||{}).status||[];if(!L.length)return '<div class="hint">No CapCut channels made in the last 3 days in the latest scan.</div>';
@@ -1451,12 +1457,12 @@ function vSettings(){
     ${(D.log||[]).length?`<div class="hint">Recent: ${D.log.slice(0,6).map(l=>`${esc(l.source||'')} ${ago(l.at)}: <b class="${l.ok?'grn':'red'}">${l.ok?'sent'+(l.via?' via '+l.via:''):'failed'}</b>${l.ok?'':' ('+esc((l.detail||'').slice(0,90))+')'}`).join(' · ')}</div>`:''}`})()}</div>
   <h2>Tech support questions to Devin</h2><div class="card">${supportCard()}</div>
   <h2>CapCut video approvals</h2><div class="card"><div class="bar"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="va_on" ${(S.videoApprovals&&S.videoApprovals.cfg&&S.videoApprovals.cfg.enabled===false)?'':'checked'}> Every night, click Approve in Discord on every video review you haven't approved in your CapCut creators' channels</label><label>at <input type="time" id="va_time" value="${esc((S.videoApprovals&&S.videoApprovals.cfg&&S.videoApprovals.cfg.time)||'23:00')}" style="width:120px"></label><span class="hint">Central</span></div><div class="hint">Runs on the Mac Mini in Chrome (default 11:00 PM). If the Mac Mini is busy or offline then, it runs as soon as it's free. The log is on CapCut → Approvals.</div><div class="bar"><button class="pri sm" data-vasave="1">Save</button></div></div>
-  <h2>CapCut warm-ups</h2><div class="card"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="ap_on" ${S.settings&&S.settings.autoApproveWarmups===false?'':'checked'}> Auto-approve every CapCut warm-up video waiting in LaunchPoint's Onboarding tasks, every sync (15 minutes)</label><div class="hint" style="margin-top:6px">Only warm-up videos. Other onboarding proofs (like audience screenshots) are left for you. The log is on CapCut → New creators.</div><div class="bar"><button class="pri sm" data-apsave="1">Save</button></div></div>
+  <h2>CapCut warm-ups</h2><div class="card"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="ap_on" ${S.mcpWrites===false?'disabled':''} ${S.mcpWrites===false||S.settings&&S.settings.autoApproveWarmups===false?'':'checked'}> Auto-approve every CapCut warm-up video waiting in LaunchPoint's Onboarding tasks, every sync (15 minutes)</label><div class="hint" style="margin-top:6px">Only warm-up videos. Other onboarding proofs (like audience screenshots) are left for you. The log is on CapCut → New creators.</div><div class="bar"><button class="pri sm" data-apsave="1" ${S.mcpWrites===false?'disabled':''}>Save</button>${S.mcpWrites===false?'Launchpoint writes are disabled.':''}</div></div>
   <h2>Check-in texts</h2><div class="card">${pingCard()}</div>
   <h2>Check-in nudges to your CapCut creators</h2><div class="card">${nudgeCard()}</div>
   <h2>Text alerts (Twilio)</h2><div class="card">${textCard()}</div>
   <h2>Estimated pay</h2><div class="card"><div class="bar"><label>CM $ per ACU <input id="rate_cm" type="number" class="num" value="${RATES().cm}" style="width:90px"></label><label>Coach $ per ACU <input id="rate_coach" type="number" class="num" value="${RATES().coach}" style="width:90px"></label></div>
-    <div class="hint" style="margin:6px 0 10px">LaunchPoint's API lists each creator's coach but has no CM role, so name the CMs on each campaign here (comma separated). Everyone else with creators counts as a coach. You count as CM on campaigns where your role is CM.</div>
+    <div class="hint" style="margin:6px 0 10px">LaunchPoint MCP lists each creator's coach but has no CM role, so name the CMs on each campaign here (comma separated). Everyone else with creators counts as a coach. You count as CM on campaigns where your role is CM.</div>
     ${oversee().filter(o=>o.active).map(o=>`<div class="bar" style="margin:6px 0"><span style="width:130px;font-weight:600">${esc(o.name)}</span><input data-cms="${esc(o.id)}" placeholder="CM names, e.g. Jane Doe" value="${esc(cmsOf(o.id).join(', '))}" style="flex:1"></div>`).join('')}
     <div class="bar"><button class="pri sm" data-saverates="1">Save pay settings</button></div></div>
   <h2>Ask the portal</h2><div class="card"><div class="hint">${S.chat&&S.chat.enabled?'The Ask button (bottom right) is on. It answers from the data the portal holds.':'The Ask button needs an Anthropic API key: add <b>ANTHROPIC_API_KEY</b> in Railway → your service → Variables, then redeploy.'}</div></div>`;
@@ -1578,7 +1584,7 @@ async function weeklySend(){
   if(!confirm(`Send the weekly reminder to ${list.map(a=>a.channel).join(', ')}?`))return;
   if(await act(list)){toast(live?`${plural(list.length,'reminder')} queued · the Mac Mini posts them as you`:'Queued (preview)');render()}
 }
-/* ---------- Relay formats (LaunchPoint API) ---------- */
+/* ---------- Relay formats (LaunchPoint MCP) ---------- */
 const ISSUE={no_clips:'No clips',no_reference_video:'No reference video',no_package_limit:'No package limit',auto_edit_without_recipe:'Auto edit has no recipe',workflow_clip_without_workflow:'Workflow clip has no workflow',workflow_clip_names_removed_workflow:'Clip uses a removed workflow',workflow_clip_names_unfinished_workflow:'Clip uses an unfinished workflow',unlinked:'Not linked to a brief'};
 const CAPTURE={record:'Record in app',upload:'Upload',workflow_demo:'Workflow demo'};
 let FMC='all',FMF='active',FMOPEN={},FMQ='';
@@ -1586,8 +1592,8 @@ const fmStatus=f=>f.status==='archived'?'archived':(f.setupIssues||[]).length||f
 const FMTAG={live:['Live in app','grn'],hidden:['Hidden','amb'],issues:['Needs setup','red'],archived:['Archived','']};
 function vFormats(){
   const F=S.formats, camps=oversee().filter(o=>o.active).map(o=>o.id);
-  let h=`<div class="bar"><span class="hint">${F?'From the LaunchPoint API · updated '+ago(F.fetchedAt)+' · refreshes every hour':'Not loaded yet'}</span><span class="sp"></span><button class="sm" data-fmrefresh="1">↻ Refresh formats</button></div>`;
-  if(!F)return h+`<div class="empty">${live?'Relay formats load from the LaunchPoint API within a minute of the server starting, or press Refresh.':'Preview: formats load on the live portal.'}</div>`;
+  let h=`<div class="bar"><span class="hint">${F?'From the LaunchPoint MCP · updated '+ago(F.fetchedAt)+' · refreshes every hour':'Not loaded yet'}</span><span class="sp"></span><button class="sm" data-fmrefresh="1">↻ Refresh formats</button></div>`;
+  if(!F)return h+`<div class="empty">${live?'Relay formats load from the LaunchPoint MCP within a minute of the server starting, or press Refresh.':'Preview: formats load on the live portal.'}</div>`;
   const all=[];Object.entries(F.campaigns||{}).forEach(([k,v])=>(v.formats||[]).forEach(f=>all.push({...f,cid:k,cname:v.name})));
   const inC=all.filter(f=>FMC==='all'?camps.includes(f.cid)||!oversee().some(o=>o.id===f.cid):f.cid===FMC);
   const cnt=k=>inC.filter(f=>k==='all'||(k==='active'?f.status==='active':fmStatus(f)===k)).length;
@@ -1789,16 +1795,16 @@ async function mmSend(){
   if(await act(list)){list.forEach(a=>{const x=c.creators.find(y=>y.channelId===a.channelId);if(x)delete MMD[x.id]});toast(live?`${plural(list.length,'message')} queued · the Mac Mini sends them as you`:'Queued (preview)');render()}
 }
 
-/* ---------- application queue (LaunchPoint API) ---------- */
+/* ---------- application queue (LaunchPoint MCP) ---------- */
 const appsOf=id=>((S.applications||{})[id])||null;
 function appCell(id){const a=appsOf(id);if(!a||a.pending==null)return '—';const t=`${a.pending} waiting${a.oldestPendingAt?' · oldest '+ago(a.oldestPendingAt):''}${a.lastApproved?'\nLast accepted '+ago(a.lastApproved.decidedAt)+' ('+a.lastApproved.name+')':''}${a.lastRejected?'\nLast rejected '+ago(a.lastRejected.decidedAt)+' ('+a.lastRejected.name+')':''}`;
   return `<a href="#${esc(id)}/apps" title="${esc(t)}" style="text-decoration:none"><span class="wpill ${a.pending?'':'z'}">${a.pending}</span></a>`}
 function vApps(c){
   const a=appsOf(c.id);
-  if(!a)return `<div class="empty">${live?'Application queues load from the LaunchPoint API after the next sync (every 15 minutes).':'Preview: loads on the live portal.'}</div>`;
+  if(!a)return `<div class="empty">${live?'Application queues load from the LaunchPoint MCP after the next sync (every 15 minutes).':'Preview: loads on the live portal.'}</div>`;
   if(a.pending==null&&a.error)return `<div class="empty">Couldn't load applications: ${esc(a.error)}</div>`;
   const dec=(x,lbl)=>x?`<div class="hcard" style="min-height:0"><div class="hl" style="font-size:14px;color:var(--t2)">${lbl}</div><div><div style="font-size:24px;font-weight:800;letter-spacing:-.02em">${ago(x.decidedAt)}</div><small>${esc(x.name)}</small></div></div>`:`<div class="hcard" style="min-height:0"><div class="hl" style="font-size:14px;color:var(--t2)">${lbl}</div><div style="font-size:20px;font-weight:700">None yet</div></div>`;
-  let h=`<div class="bar" style="margin-top:-6px"><span class="hint">From the LaunchPoint API · count updated ${ago(a.countAt||a.checkedAt)} (every 30 seconds) · queue details ${ago(a.checkedAt)}${a.error?` · <span class="red">last check failed: ${esc(a.error)}</span>`:''}</span></div>
+  let h=`<div class="bar" style="margin-top:-6px"><span class="hint">From the LaunchPoint MCP · count updated ${ago(a.countAt||a.checkedAt)} (${S.mcpMini?'after analytics sync':'every 30 seconds'}) · queue details ${ago(a.checkedAt)}${a.error?` · <span class="red">last check failed: ${esc(a.error)}</span>`:''}</span></div>
   <div class="hero" style="grid-template-columns:repeat(4,1fr)"><div class="hcard ${a.pending?'main':''}" style="min-height:0"><div class="hv" style="font-size:44px">${a.pending}</div><div><div class="hl" style="font-size:16px">In the application queue</div><small>${a.pendingAll!=null&&a.pendingAll!==a.pending?`${a.pendingAll} counting All applicants · `:''}${a.oldestPendingAt?'oldest waiting '+ago(a.oldestPendingAt).replace(' ago',''):'nobody waiting'}</small></div></div>
     ${dec(a.lastApproved,'Last accepted')}${dec(a.lastRejected,'Last rejected')}
     <div class="hcard" style="min-height:0"><div class="hl" style="font-size:14px;color:var(--t2)">Last 7 days</div><div><div style="font-size:24px;font-weight:800"><span class="grn">${a.approved7d}</span> / <span class="red">${a.rejected7d}</span></div><small>accepted / rejected</small></div></div></div>`;
@@ -1833,7 +1839,7 @@ const apprCell=p=>p.n?`<b class="${p.rate>=90?'':p.rate>=60?'':'amb'}">${p.rate}
 let FVW='d30';
 function vFormatsViews(c){
   const F=c.formatViews;
-  if(!F)return `<div class="empty">Shows after the next LaunchPoint API sync (every 15 minutes).</div>`;
+  if(!F)return `<div class="empty">Shows after the next LaunchPoint MCP sync (every 15 minutes).</div>`;
   const W=F[FVW]||F.d30, rf=((((S.formats||{}).campaigns||{})[c.id]||{}).formats)||[], relay=new Set(rf.map(f=>String(f.name||'').toLowerCase().trim())), mx=Math.max(1,...W.formats.map(f=>f.share));
   // every format on the campaign (its briefs; Relay formats if the brief list isn't available), including ones with no videos yet
   const nk=s=>String(s||'').toLowerCase().replace(/\s+/g,' ').trim(), cat=(c.formatCatalog&&c.formatCatalog.length?c.formatCatalog:rf.filter(f=>f.status!=='archived').map(f=>({name:f.name,seen:null,relayEdited:f.editedAt}))), catBy=new Map(cat.map(f=>[nk(f.name),f]));
@@ -1871,15 +1877,21 @@ function vOffboard(c){
   return h+`<div class="list">${rows.map(x=>{const j=offJob(x),busy=j&&(j.status==='pending'||j.status==='running'),idle=x.lastPostAt?Math.floor((Date.now()-new Date(x.lastPostAt))/DAY):null;
     return `<div class="item">${av(x.name)}<div><div class="ihead"><b>${esc(x.name)}</b><span class="meta">${esc(x.channel||'no channel')} · ${esc(x.coach||'')} · ${x.postsAllTime||0} posts all-time · last post ${x.lastPostAt?ago(x.lastPostAt):'unknown'}</span><span class="sp"></span>${idle!=null?`<span class="tag red">${plural(idle,'day')} no post</span>`:''}</div>
       <textarea data-offtext="${esc(x.id)}" rows="2" ${busy?'disabled':''} placeholder="Message posted in their channel (leave empty to post none)">${esc(busy&&j.text!=null?j.text:OFFD[x.id]??offNote())}</textarea>
-      <div class="actions"><button class="danger sm" data-offboard="${esc(x.id)}" ${busy||!x.channelId?'disabled':''}>${busy?'Offboarding…':j&&j.status==='failed'?'Try again':'Offboard'}</button>${offTag(j)}${x.channelId?openLink(chanUrl(c,x.channelId)):'<span class="hint">No Discord channel on file: rescan CapCut first</span>'}</div></div></div>`}).join('')}</div>`;
+      <div class="actions"><button class="danger sm" data-offboard="${esc(x.id)}" ${S.mcpWrites===false||busy||!x.channelId?'disabled':''}>${S.mcpWrites===false?'Offboarding disabled':busy?'Offboarding…':j&&j.status==='failed'?'Try again':'Offboard'}</button>${offTag(j)}${x.channelId?openLink(chanUrl(c,x.channelId)):'<span class="hint">No Discord channel on file: rescan CapCut first</span>'}</div></div></div>`}).join('')}</div>`;
 }
 async function offboard(id){
   const c=camp('capcut'),x=c&&c.creators.find(y=>y.id===id);if(!x)return;
   const ta=document.querySelector(`[data-offtext="${CSS.escape(id)}"]`),text=ta?ta.value.trim():offNote();
   if(text.length>2000)return toast('Message is over 2000 characters');
-  let lp='';if(live)try{const p=await(await fetch('api/offboard/preview?campaign=capcut&creatorId='+encodeURIComponent(id))).json();lp=p.ok?`\n\nLaunchPoint: removes ${p.creatorName} from ${p.programName}${p.handles&&p.handles.length?' ('+p.handles.join(', ')+')':''}. Unpaid earnings are kept.${String(p.creatorName).replace(/\s+/g,'').toLowerCase()!==String(x.name).replace(/\s+/g,'').toLowerCase()?`\n⚠ LaunchPoint's name (${p.creatorName}) doesn't match ${x.name}. Cancel if this isn't the right person.`:''}`:`\n\n⚠ ${p.error}`}catch(e){lp='\n\n⚠ Could not preview the LaunchPoint removal.'}
+  let lp='',previewId;
+  if(live)try{
+    const p=await(await fetch('api/offboard/preview?campaign=capcut&creatorId='+encodeURIComponent(id),{cache:'no-store'})).json();
+    if(!p.ok||!p.previewId||p.creatorName!==x.name)return toast(p.error||'Check the creator name in Launchpoint');
+    previewId=p.previewId;
+    lp=`\n\nLaunchPoint removes ${p.creatorName} from ${p.programName}. Unpaid earnings are kept.`;
+  }catch(e){return toast('Could not preview the LaunchPoint removal.')}
   if(!confirm(`Offboard ${x.name}?\n\n${text?`Posts “${text}” in ${x.channel||'their channel'}, then k`:'K'}icks them from the CapCut Discord. Devin archives the channel.${lp}\n\nThis can't be undone.`))return;
-  if(await act([{type:'offboard',campaign:'capcut',creatorId:id,text}])){delete OFFD[id];toast(live?'Queued · the Mac Mini offboards them shortly':'Queued (preview)');render()}
+  if(await act([{type:'offboard',campaign:'capcut',creatorId:id,text,previewId}])){delete OFFD[id];toast(live?'Queued · the Mac Mini offboards them shortly':'Queued (preview)');render()}
 }
 /* ---------- other pages ---------- */
 /* ---------- Ops POC (built from the Ops POC SOP; all SOP times are Eastern) ---------- */
@@ -2355,7 +2367,7 @@ function vAudits(){
 /* ---------- rescan menu ---------- */
 function renderMenu(){
   const hist=history().slice(0,8), keep=new Set([...document.querySelectorAll('[data-part]:checked')].map(i=>i.dataset.part));
-  $('#menu').innerHTML=`<div class="mi" data-rescan="all"><div class="ic">↻</div><div><div class="ttl">Full check without audits</div><div class="d">Every campaign's Discord, the coaches server, your DMs and Slack on the Mac Mini, plus fresh LaunchPoint numbers from the API · about 12 min</div></div></div>
+  $('#menu').innerHTML=`<div class="mi" data-rescan="all"><div class="ic">↻</div><div><div class="ttl">Full check without audits</div><div class="d">Every campaign's Discord, the coaches server, your DMs and Slack on the Mac Mini, plus fresh LaunchPoint numbers from MCP · about 12 min</div></div></div>
   <div class="mi small" data-fullaudit="1"><div class="ic">↻</div><div><div class="ttl">Full check with audits</div><div class="d">The same, then last week's campaign audit from the fresh data · about 20 min</div></div></div>
   <div class="msec"><div class="h">Pick what to check</div><div class="cbgrid"><span></span><span class="hd">Messages</span><span class="hd">Analytics</span>
   ${CAMPS.map(k=>`<label>${NAMES[k]}</label><span class="cc"><input type="checkbox" data-part="dc.${k}" ${keep.has('dc.'+k)?'checked':''}></span><span class="cc"><input type="checkbox" data-part="lp.${k}" ${keep.has('lp.'+k)?'checked':''}></span>`).join('')}
@@ -2364,7 +2376,7 @@ function renderMenu(){
   <label title="The in-depth audit for every campaign. Runs after any scans you tick, so it uses the fresh data."><input type="checkbox" data-part="audit" ${keep.has('audit')?'checked':''}> Campaign audit</label><span></span><span></span>
   ${keep.has('audit')?`<span style="grid-column:1/-1;padding:2px 0 6px 22px">${arangePicker()}</span>`:''}
   <label><input type="checkbox" data-part="slack" ${keep.has('slack')?'checked':''}> Slack</label><span></span><span></span></div>
-  <div class="bar" style="margin:10px 0 2px"><span class="hint">Messages = Discord replies (Mac Mini). Analytics = LaunchPoint posts, views, CPM, refreshed instantly from the LaunchPoint API (also every 15 min). The audit also runs every 2 days.</span><span class="sp"></span><button class="pri sm" id="runparts">Run selected</button></div></div>
+  <div class="bar" style="margin:10px 0 2px"><span class="hint">Messages = Discord audit (Mac Mini) · linked campaign messages refresh via MCP every 5 minutes. Analytics = LaunchPoint posts, views, CPM, refreshed instantly from the LaunchPoint MCP (also every 15 min). The audit also runs every 2 days.</span><span class="sp"></span><button class="pri sm" id="runparts">Run selected</button></div></div>
   ${scans().some(a=>a.status==='pending')?`<div class="msec"><div class="bar" style="margin:0"><span class="hint">${plural(scans().filter(a=>a.status==='pending').length,'scan')} waiting for the Mac Mini</span><span class="sp"></span><button class="sm" data-clearq="scans">Cancel waiting scans</button></div></div>`:''}
   <div class="msec"><div class="h">Recent scans</div><div class="hist">${hist.length?hist.map(a=>`<div><span class="tag ${a.status==='done'?'grn':a.status==='failed'?'red':a.status==='running'?'acc':''}">${a.status==='done'?'Done':a.status==='failed'?'Failed':a.status==='running'?'Running':a.status==='pending'?'Queued':esc(a.status)}</span><span>${a.type==='audit'?'Campaign audit':esc(describeScope(a.runScope||a.scope))}${a.source==='schedule'?' <span class="faint">· scheduled</span>':''}${a.status==='failed'&&a.detail?`<br><span class="red" style="font-size:11.5px">${esc(a.detail)}</span>`:''}</span><span class="w">${ago(a.finishedAt||a.startedAt||a.createdAt)}</span></div>`).join(''):'<span class="faint">No scans yet.</span>'}</div></div>`;
 }

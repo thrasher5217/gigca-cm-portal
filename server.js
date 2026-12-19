@@ -13,7 +13,8 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
 const writeJson = (f, v) => { fs.writeFileSync(f + '.tmp', JSON.stringify(v)); fs.renameSync(f + '.tmp', f); };
-const lpApi = require('./lp-api'); // LaunchPoint Public API (when LAUNCHPOINT_API_KEY is set)
+const lpMcp = require('./lp-mcp');
+const { campaignMessages, INTERVAL } = require('./campaign-messages');
 const gcal = require('./calendar'); // Google Calendar via its private iCal link (GOOGLE_CALENDAR_ICS_URL)
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 const same = (a, b) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
@@ -32,6 +33,15 @@ function runnerAuth(req, res, next) {
   const h = (req.headers.authorization || '').replace(/^Bearer /, '');
   if (TOKEN && same(h, TOKEN)) return next();
   res.status(401).json({ error: 'bad runner token' });
+}
+const { mini } = require('./launchpoint-mcp');
+if (mini) {
+  app.post('/api/runner/mcp/claim', runnerAuth, (req,res) => {
+    if (!['messages','analytics'].includes(req.body?.lane)) return res.sendStatus(400);
+    res.set('Cache-Control','no-store').json({job:mini.claim(req.body.lane)});
+  });
+  app.post('/api/runner/mcp/result', runnerAuth, (req,res) =>
+    res.sendStatus(mini.finish(req.body||{}) ? 200 : 409));
 }
 app.post('/login', (req, res) => {
   if (PASS && same(sha(req.body.p || ''), sha(PASS)))
@@ -150,14 +160,18 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
   }
   // Offboarding (message, kick, archive in Discord), one creator at a time; LaunchPoint removal follows when it reports back.
   const ob = q.find(a => a.type === 'offboard' && a.status === 'pending');
-  if (ob) { ob.status = 'running'; ob.startedAt = now; writeJson(QUEUE, q); writeJson(RUNNER, rn);
+  const target = ob && getState().campaigns.find(c=>c.id==='capcut' && c.lpId===ob.programId);
+  if (ob && (!lpMcp.writes() || !ob.removalPreview || ob.campaign !== 'capcut' ||
+      !target?.creators?.some(x=>x.channelLinked && x.id===ob.creatorId && x.channelId===ob.channelId && x.name===ob.creator))) {
+    ob.status='failed'; ob.detail='MCP removal unavailable or preview missing'; ob.finishedAt=now; writeJson(QUEUE,q);
+  } else if (ob) { ob.status = 'running'; ob.startedAt = now; writeJson(QUEUE, q); writeJson(RUNNER, rn);
     return res.json({ scope: null, offboard: { id: ob.id, guildId: ob.guildId, channelId: ob.channelId, channel: ob.channel, creator: ob.creator, discordName: ob.discordName, discordHandle: ob.discordHandle, text: ob.text } }); }
   const smj = q.find(a => a.type === 'slack_msg' && a.status === 'pending');
   if (smj) { smj.status = 'running'; smj.startedAt = now; writeJson(QUEUE, q); writeJson(RUNNER, rn); return res.json({ scope: null, slackMsg: { id: smj.id, to: smj.to, text: smj.text } }); }
   const tsj = q.find(a => a.type === 'tech_support' && a.status === 'pending');
   if (tsj) { tsj.status = 'running'; tsj.startedAt = now; writeJson(QUEUE, q); writeJson(RUNNER, rn); return res.json({ scope: null, support: { id: tsj.id, to: tsj.to, items: tsj.items || [], test: tsj.test || null } }); }
   const lsj = q.find(a => a.type === 'lp_stats' && a.status === 'pending');
-  if (lsj) { lsj.status = 'running'; lsj.startedAt = now; writeJson(QUEUE, q); writeJson(RUNNER, rn); return res.json({ scope: null, lpStats: { id: lsj.id, programs: lpApi.programs() } }); }
+  if (lsj) { lsj.status = 'running'; lsj.startedAt = now; writeJson(QUEUE, q); writeJson(RUNNER, rn); return res.json({ scope: null, lpStats: { id: lsj.id, programs: lpMcp.programs() } }); }
   const apj = q.find(a => a.type === 'approve_videos' && a.status === 'pending');
   if (apj) { apj.status = 'running'; apj.startedAt = now; writeJson(QUEUE, q); writeJson(RUNNER, rn); return res.json({ scope: null, approveVideos: { id: apj.id, guildId: apj.guildId, channels: apj.channels } }); }
   let picked = q.filter(a => a.type === 'rescan' && a.status === 'pending');
@@ -166,12 +180,13 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
     const a = { id: crypto.randomUUID(), type: 'rescan', scope: 'all', source: 'schedule', status: 'pending', createdAt: now };
     q.push(a); picked = [a]; rn.lastSlot = slot;
   }
-  // Every hour at :13 (all day by default): a Discord check of every campaign server, the coaches server and DMs (~15 min).
+  // The runner still needs fresh audit data for nudges, welcomes, reactions and staff activity.
   // Skipped in the hours that already have a full check at :43, so each hour gets one Discord scan.
   { const M = mineCfg(), p = chiParts(Date.now()), h = +p.hour, m = +p.minute, inHours = M.hours.includes(h) && !SCHEDULE.hours.includes(h);
     const key = `${p.year}-${p.month}-${p.day} ${p.hour}`;
     if (M.enabled && !picked.length && inHours && m >= M.minute && m < M.minute + 40 && rn.lastMineSlot !== key && !q.some(a => a.type === 'rescan' && ['pending', 'running'].includes(a.status))) {
-      const a = { id: crypto.randomUUID(), type: 'rescan', scope: 'parts:' + CAMPS.map(c => 'dc.' + c).join(',') + ',coaches', source: 'hourly', status: 'pending', createdAt: now }; q.push(a); picked = [a]; rn.lastMineSlot = key; } }
+      const parts = [...CAMPS.map(id=>'dc.'+id), 'coaches'];
+      const a = { id: crypto.randomUUID(), type: 'rescan', scope: 'parts:' + parts.join(','), source: 'hourly', status: 'pending', createdAt: now }; q.push(a); picked = [a]; rn.lastMineSlot = key; } }
   if (!picked.length) {
     // The in-depth campaign audit: when asked for, or every 2 days (7 AM to 9 PM Chicago), once nothing else is waiting.
     let au = q.find(a => a.type === 'audit' && a.status === 'pending');
@@ -190,7 +205,7 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
     writeJson(RUNNER, rn); return res.json({ scope: null });
   }
   const scope = mergeScopes(picked.map(a => SCOPE_OK.test(String(a.scope || 'all')) ? String(a.scope || 'all') : 'all'));
-  // LaunchPoint always comes from the LaunchPoint API (pulled by this server); the Mac Mini only does Discord and Slack.
+  // LaunchPoint always comes from the LaunchPoint MCP (pulled by this server); the Mac Mini only does Discord and Slack.
   let send = scope;
   {
     // Ty's Discord DMs are only read when he asks for them specifically (Recheck DMs, or DMs ticked in a custom scan),
@@ -201,7 +216,7 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
     const skipCC = ccPaused() && picked.every(auto);
     const rest = toParts(scope).filter(p => !p.startsWith('lp.') && (p !== 'dms' || askedDms) && !(skipCC && p === 'dc.capcut'));
     if (toParts(scope).some(p => p.startsWith('lp.'))) syncLp();
-    if (!rest.length) { picked.forEach(a => { a.status = 'done'; a.startedAt = a.finishedAt = now; a.runScope = scope; a.detail = skipCC && toParts(scope).includes('dc.capcut') ? 'skipped: CapCut automations are paused' : lpApi.enabled() ? 'LaunchPoint pulled by the API' : 'LaunchPoint API key missing on the server'; }); writeJson(QUEUE, q); writeJson(RUNNER, rn); return res.json({ scope: null }); }
+    if (!rest.length) { picked.forEach(a => { a.status = 'done'; a.startedAt = a.finishedAt = now; a.runScope = scope; a.detail = skipCC && toParts(scope).includes('dc.capcut') ? 'skipped: CapCut automations are paused' : lpMcp.enabled() ? 'LaunchPoint requested via MCP' : 'LaunchPoint MCP connection missing on the server'; }); writeJson(QUEUE, q); writeJson(RUNNER, rn); return res.json({ scope: null }); }
     send = scope === 'mine' ? 'mine' : rest.length === 1 && rest[0] === 'coaches' ? 'coaches' : 'parts:' + rest.join(',');
   }
   picked.forEach(a => { a.status = 'running'; a.startedAt = now; a.runScope = scope; });
@@ -219,7 +234,7 @@ app.post('/api/runner/finish', runnerAuth, (req, res) => {
 // Scans get 40 minutes, sends 15. A send that times out may still have gone out, so check the channel before retrying.
 setInterval(() => {
   const q = getQueue(), now = Date.now(); let n = 0;
-  q.forEach(a => { const lim = (a.live ? 15 : a.type === 'slack_msg' ? 15 : a.type === 'tech_support' ? 25 : a.type === 'lp_stats' ? 16 : a.type === 'offboard' ? 20 : a.type === 'approve_videos' ? 30 : a.type === 'audit' ? 25 : a.type === 'brief' ? 30 : 40) * 60000; if (a.status === 'running' && a.startedAt && +new Date(a.startedAt) < now - lim) { a.status = 'failed'; a.finishedAt = new Date().toISOString(); a.detail = a.live ? 'no report from the Mac Mini after 15 minutes. Check the channel before sending again' : a.type === 'audit' ? 'no report from the Mac Mini after 25 minutes (asleep, restarted or offline?)' : 'no report from the Mac Mini after 40 minutes'; n++; } });
+  q.forEach(a => { const lim = (a.live ? 15 : a.type === 'slack_msg' ? 15 : a.type === 'tech_support' ? 25 : a.type === 'lp_stats' ? 16 : a.type === 'offboard' ? 20 : a.type === 'approve_videos' ? 30 : a.type === 'audit' ? 25 : a.type === 'brief' ? 30 : 40) * 60000; if (a.status === 'running' && a.startedAt && +new Date(a.startedAt) < now - lim) { a.status = 'failed'; a.finishedAt = new Date().toISOString(); a.detail = a.type === 'offboard' ? 'No report after 20 minutes. Check Discord and Launchpoint manually before retrying.' : a.live ? 'no report from the Mac Mini after 15 minutes. Check the channel before sending again' : a.type === 'audit' ? 'no report from the Mac Mini after 25 minutes (asleep, restarted or offline?)' : 'no report from the Mac Mini after 40 minutes'; n++; } });
   if (n) writeJson(QUEUE, q);
 }, 60000);
 app.post('/api/runner/actions/:id', runnerAuth, (req, res) => {
@@ -338,12 +353,13 @@ app.post('/api/runner/brief', runnerAuth, (req, res) => {
 app.post('/api/runner/offboard/:id', runnerAuth, async (req, res) => {
   const q = getQueue(), a = q.find(x => x.id === req.params.id && x.type === 'offboard');
   if (!a) return res.status(404).json({ error: 'not found' });
+  if (a.status !== 'running' || a.steps?.kick || !a.removalPreview) return res.status(409).json({error:'Invalid or repeated offboard report'});
   const inS = (req.body || {}).steps || {}, cl = v => String(v || 'no report').slice(0, 200);
   a.steps = { message: a.text ? cl(inS.message) : 'skipped (no message)', kick: cl(inS.kick) };
   writeJson(QUEUE, q); res.json({ ok: true });
   let lp;
-  try { if (!lpApi.enabled()) throw new Error('LAUNCHPOINT_API_KEY is not set'); if (!a.programId) throw new Error('no LaunchPoint program id for CapCut');
-    const r = await lpApi.removeCreator(a.programId, a.creatorId, 'No posts in 2+ days. Offboarded from the GigaCM Portal'); lp = r.already ? 'done (already removed)' : 'done'; }
+  try { if (!lpMcp.writes() || !/^done(?: - already not in the server)?$/.test(a.steps.kick)) throw new Error('Removal disabled or Discord kick not verified'); if (!a.programId) throw new Error('no LaunchPoint program id for CapCut');
+    await lpMcp.removeCreator(a.programId, a.creatorId, 'No posts in 2+ days. Offboarded from the GigaCM Portal', a.removalPreview); lp = 'done'; }
   catch (e) { lp = 'failed: ' + String(e.message || e).slice(0, 180); }
   const q2 = getQueue(), b = q2.find(x => x.id === a.id); if (!b) return;
   b.steps = { ...a.steps, launchpoint: lp };
@@ -403,12 +419,20 @@ app.post('/api/runner/approvals/:id', runnerAuth, (req, res) => {
   a.status = fail ? 'failed' : 'done'; a.detail = fail || `${log.runs[0].approved} approved in ${log.runs[0].scanned} channels`; a.finishedAt = now; writeJson(QUEUE, q);
   res.json({ ok: true });
 });
-app.post('/api/formats/refresh', async (req, res) => { if (!lpApi.enabled()) return res.status(400).json({ error: 'LAUNCHPOINT_API_KEY is not set on the server' }); const r = await syncFormats(); res.json(r || { error: 'could not load Relay formats' }); });
+app.post('/api/formats/refresh', async (req, res) => { if (!lpMcp.enabled()) return res.status(400).json({ error: 'Launchpoint MCP is not set on the server' }); const r = await syncFormats(); res.json(r || { error: 'could not load Relay formats' }); });
+const removalPreviews = new Map();
 app.get('/api/offboard/preview', async (req, res) => {
   const st = readJson(STATE, null), c = st && (st.campaigns || []).find(x => x.id === req.query.campaign), x = c && (c.creators || []).find(y => y.id === req.query.creatorId);
   if (!x) return res.status(404).json({ error: 'creator not found' });
-  if (!lpApi.enabled() || !c.lpId) return res.json({ ok: false, error: 'LaunchPoint API key not set: LaunchPoint removal will fail' });
-  try { const p = await lpApi.previewRemoval(c.lpId, x.id); res.json({ ok: true, creatorName: p.creatorName, programName: p.programName, handles: (p.handles || []).map(h => h.platform + ' @' + h.handle), sameName: (p.sameNameCreators || []).length }); }
+  if (!lpMcp.writes() || !c.lpId) return res.json({ ok: false, error: 'MCP removals disabled' });
+  try { const p = await lpMcp.previewRemoval(c.lpId, x.id);
+    if (c.id !== 'capcut' || !x.channelLinked || p.creatorName !== x.name)
+      return res.json({ok:false,error:'Verify the creator and linked Discord channel in Launchpoint'});
+    res.set('Cache-Control','no-store');
+    const previewId = crypto.randomUUID();
+    removalPreviews.set(x.id,{previewId,creatorName:p.creatorName,programName:p.programName,
+      channelId:x.channelId,programId:c.lpId,expires:Date.now()+300000});
+    res.json({ ok: true, previewId, creatorName: p.creatorName, programName: p.programName, handles: (p.handles || []).map(h => h.platform + ' @' + h.handle), sameName: (p.sameNameCreators || []).length }); }
   catch (e) { res.json({ ok: false, error: String(e.message || e).slice(0, 200) }); }
 });
 // The Mac Mini asks every 30s (before anything else): is a check-in text due in the next ~75 seconds? Handed out once per slot.
@@ -511,13 +535,13 @@ const ccPause = () => { const p = (readJson(SETTINGS, {}) || {}).capcutPause || 
 const ccPaused = () => ccPause().paused;
 const CAL = path.join(DATA_DIR, 'calendar.json');
 const FORMATS = path.join(DATA_DIR, 'formats.json');
-// Relay formats from the LaunchPoint API: every hour, and when Ty presses Refresh on the Relay formats page.
+// Relay formats from the LaunchPoint MCP: every hour, and when Ty presses Refresh on the Relay formats page.
 let fmtBusy = null;
 function syncFormats() {
-  if (!lpApi.enabled()) return Promise.resolve(null);
+  if (!lpMcp.enabled()) return Promise.resolve(null);
   if (fmtBusy) return fmtBusy;
   const st = readJson(STATE, null) || {}, progs = (st.campaigns || []).map(c => ({ cid: c.id, name: c.name, programId: c.lpId || null }));
-  fmtBusy = lpApi.relayFormats(progs).then(r => { writeJson(FORMATS, r); return r; }).catch(e => { console.error('relay formats', e); return null; }).finally(() => { fmtBusy = null; });
+  fmtBusy = lpMcp.relayFormats(progs).then(r => { writeJson(FORMATS, r); return r; }).catch(e => { console.error('relay formats', e); return null; }).finally(() => { fmtBusy = null; });
   return fmtBusy;
 }
 setTimeout(syncFormats, 60000); setInterval(syncFormats, 60 * 60000);
@@ -538,7 +562,17 @@ const DEFAULT_CAMPAIGNS = [
 { const s0 = readJson(SETTINGS, null); if (s0 && !s0.astrocadeOn) { (s0.campaigns || []).forEach(c => { if (c.id === 'astrocade') c.active = true; }); s0.astrocadeOn = true; writeJson(SETTINGS, s0); } }
 const getSettings = () => { const s = readJson(SETTINGS, {}); const by = new Map((s.campaigns || []).map(c => [c.id, c]));
   return { ...s, campaigns: [...DEFAULT_CAMPAIGNS.map(d => ({ ...d, ...(by.get(d.id) || {}) })), ...(s.campaigns || []).filter(c => !DEFAULT_CAMPAIGNS.some(d => d.id === c.id))] }; };
-app.get('/api/state', (req, res) => res.json({ ...getState(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), autoWelcome: { enabled: (readJson(SETTINGS, {}) || {}).autoWelcome !== false, status: welcomeStatus(), sent: Object.entries(readJson(WELCOMES, {})).slice(-20).map(([id, v]) => ({ channelId: id, ...v })) }, mineCheck: mineCfg(), devinReminder: { cfg: remindCfg(), log: (readJson(SLACKLOG, { items: [] }).items || []).slice(0, 10), job: getQueue().filter(a => a.type === 'slack_msg').slice(-1)[0] || null }, videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg(), job: getQueue().filter(a => a.type === 'approve_videos').slice(-1)[0] || null }, applications: readJson(APPS, null), ops: readJson(OPS, {}), texts: textsInfo(), capcutPause: ccPause(), lpDash: readJson(LPDASH, null), support: supportInfo(), nudges: { cfg: nudgeCfg(), slots: Object.entries((readJson(NUDGES, {}) || {}).slots || {}).sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, 6).map(([k, v]) => ({ key: k, ...v })) }, settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
+const messages = campaignMessages({
+  call: require('./launchpoint-mcp').call, programs: lpMcp.programs(), pageSize:mini ? 40 : 100,
+  auditAt: id => Date.parse(readJson(STATE,null)?.campaigns?.find(c=>c.id===id)?.discordScannedAt) || 0,
+  active: id => !(id === 'capcut' && ccPaused()) && getSettings().campaigns.some(c => c.id === id && c.active)
+});
+if (lpMcp.enabled()) {
+  const tick = () => messages.poll().catch(() => console.error('Campaign message sync failed'));
+  setTimeout(tick, 1000);
+  setInterval(tick, INTERVAL);
+}
+app.get('/api/state', (req, res) => res.json({ ...messages.view(getState()), mcpConfigured:lpMcp.enabled(), mcpMini:mini ? {online:mini.online()} : null, mcpWrites:lpMcp.writes(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), autoWelcome: { enabled: (readJson(SETTINGS, {}) || {}).autoWelcome !== false, status: welcomeStatus(), sent: Object.entries(readJson(WELCOMES, {})).slice(-20).map(([id, v]) => ({ channelId: id, ...v })) }, mineCheck: mineCfg(), devinReminder: { cfg: remindCfg(), log: (readJson(SLACKLOG, { items: [] }).items || []).slice(0, 10), job: getQueue().filter(a => a.type === 'slack_msg').slice(-1)[0] || null }, videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg(), job: getQueue().filter(a => a.type === 'approve_videos').slice(-1)[0] || null }, applications: readJson(APPS, null), ops: readJson(OPS, {}), texts: textsInfo(), capcutPause: ccPause(), lpDash: readJson(LPDASH, null), support: supportInfo(), nudges: { cfg: nudgeCfg(), slots: Object.entries((readJson(NUDGES, {}) || {}).slots || {}).sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, 6).map(([k, v]) => ({ key: k, ...v })) }, settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
 // Ops POC tab: one JSON doc (checklists, clients, strikes, payouts, approvals, EOD). Each save replaces one top-level key.
 const OPS = path.join(DATA_DIR, 'ops.json');
 const OPS_KEYS = ['checks', 'clients', 'cmsgs', 'strikes', 'actions', 'bottle', 'gated', 'devin', 'pay', 'fraud', 'eod', 'facts', 'meet', 'setup', 'dir', 'visits'];
@@ -670,12 +704,17 @@ app.post('/api/actions', async (req, res) => {
     if (!['discord_send', 'rescan', 'audit', 'brief', 'offboard'].includes(a.type)) return res.status(400).json({ error: 'unknown action type' });
     if (a.type === 'offboard') { // "Offboarded <date>" note in their channel, kick from Discord, remove from LaunchPoint (CapCut only; Devin archives channels)
       const st = readJson(STATE, null), c = st && (st.campaigns || []).find(x => x.id === a.campaign), x = c && (c.creators || []).find(y => y.id === a.creatorId);
+      const preview = removalPreviews.get(a.creatorId);
+      if (list.length !== 1 || !lpMcp.writes() || !preview || preview.previewId !== a.previewId ||
+          preview.expires <= Date.now() || preview.programId !== c?.lpId || preview.channelId !== x?.channelId ||
+          !x?.channelLinked || preview.creatorName !== x.name)
+        return res.status(400).json({error:'Refresh the MCP removal preview'});
       if (a.campaign !== 'capcut' || !x) return res.status(400).json({ error: 'offboarding needs a CapCut creator the portal knows' });
       if (!/^\d{15,22}$/.test(String(x.channelId || '')) || !/^\d{15,22}$/.test(String(c.guildId || '1569756845319520387'))) return res.status(400).json({ error: 'no Discord channel on file for this creator; rescan CapCut first' });
       if (a.text && String(a.text).length > 2000) return res.status(400).json({ error: 'the message is over 2000 characters' });
       if (q.some(y => y.type === 'offboard' && y.creatorId === x.id && ['pending', 'running'].includes(y.status))) return res.status(400).json({ error: x.name + ' is already being offboarded' });
       const chn = (c.discord && c.discord.channels && c.discord.channels[x.channelId]) || {};
-      out.push({ id: crypto.randomUUID(), type: 'offboard', campaign: 'capcut', creator: x.name, creatorId: x.id, programId: c.lpId || null, channel: x.channel || ('#' + (chn.name || '')), channelId: String(x.channelId), guildId: String(c.guildId || '1569756845319520387'),
+      out.push({ id: crypto.randomUUID(), type: 'offboard', removalPreview:{creatorName:x.name,programName:preview.programName}, campaign: 'capcut', creator: x.name, creatorId: x.id, programId: c.lpId || null, channel: x.channel || ('#' + (chn.name || '')), channelId: String(x.channelId), guildId: String(c.guildId || '1569756845319520387'),
         discordName: chn.creatorName || null, discordHandle: x.discordHandle || null, text: String(a.text || '').trim() || null, steps: {}, status: 'pending', createdAt: new Date().toISOString() });
       continue;
     }
@@ -698,6 +737,7 @@ app.post('/api/actions', async (req, res) => {
   const keep = out.filter(a => a.type === 'offboard' ? true : a.type === 'audit' || a.type === 'brief' ? !q.some(x => x.type === a.type && (x.status === 'pending' || x.status === 'running')) : a.type !== 'rescan' || (SCOPE_OK.test(a.scope || 'all') && !q.some(x => x.type === 'rescan' && x.status === 'pending' && x.scope === (a.scope || 'all'))));
   keep.forEach(a => { if (a.type === 'rescan') a.scope = a.scope || 'all'; });
   writeJson(QUEUE, q.concat(keep));
+  for (const a of keep) if (a.type === 'offboard') removalPreviews.delete(a.creatorId);
   if (keep.some(a => a.type === 'rescan' && toParts(a.scope || 'all').some(p => p.startsWith('lp.')))) syncLp();
   res.json({ queued: keep, runner: readJson(RUNNER, {}) });
 });
@@ -728,13 +768,23 @@ app.delete('/api/actions/:id', (req, res) => {
   a.status = 'cancelled'; writeJson(QUEUE, q); res.json(a);
 });
 app.use(express.static(path.join(__dirname, 'public')));
-// LaunchPoint API: pull every 15 minutes (and shortly after start) when a key is set.
-function syncLp() { if (!lpApi.enabled()) { mergeState({ scanStatus: { lpSource: 'api', lp: 'LAUNCHPOINT_API_KEY is not set on the server', lpError: new Date().toISOString() } }); return Promise.resolve({ ok: false }); }
-  return lpApi.sync({ readState: () => readJson(STATE, null), mergeState }).catch(e => console.error('lp api', e)).then(r => autoApproveWarmups().then(() => syncApps()).catch(e => console.error('after sync', e)).then(() => r)); }
+// LaunchPoint MCP: pull every 15 minutes (and shortly after start) when a key is set.
+async function syncLp() {
+  if (!lpMcp.enabled()) return {ok:false};
+  try {
+    const result = await lpMcp.sync({ readState: () => readJson(STATE, null), mergeState });
+    if (result.errs && !result.errs.capcut) await autoApproveWarmups();
+    await syncApps();
+    return result;
+  } catch {
+    console.error('Launchpoint MCP sync failed');
+    return {ok:false};
+  }
+}
 // Every CapCut sync: approve all warm-up proofs waiting in LaunchPoint's Onboarding tasks (Ty's standing instruction). Logged for the portal.
 const APPROVALS = path.join(DATA_DIR, 'approvals.json');
 // End of day (default 11:00 PM Chicago): the Mac Mini opens Discord in Chrome and clicks Approve on every video review Ty
-// hasn't decided yet in his own CapCut creator channels (his coach category). Never through the LaunchPoint API.
+// hasn't decided yet in his own CapCut creator channels (his coach category). Never through the LaunchPoint MCP.
 // If the Mac Mini is offline at 11, the job waits and runs as soon as it checks in.
 const mineCfg = () => { const s = (readJson(SETTINGS, {}) || {}).mineCheck || {}; const from = Number.isInteger(s.from) ? s.from : 0, to = Number.isInteger(s.to) ? s.to : 23;
   const hours = []; for (let h = from; h <= to; h++) hours.push(h % 24); return { enabled: s.enabled !== false, from, to, minute: 13, hours }; };
@@ -926,10 +976,10 @@ setInterval(() => { const cfg = vapprCfg(); if (!cfg.enabled || ccPaused()) retu
 const APPS = path.join(DATA_DIR, 'applications.json');
 let appsBusy = false;
 async function syncApps() {
-  if (appsBusy || !lpApi.enabled()) return; appsBusy = true;
+  if (appsBusy || !lpMcp.enabled()) return; appsBusy = true;
   try { const st = readJson(STATE, null) || {}, cur = readJson(APPS, {}) || {};
     for (const c of st.campaigns || []) { if (!c.lpId) continue;
-      try { cur[c.id] = await lpApi.applications(c.lpId); } catch (e) { cur[c.id] = { ...(cur[c.id] || {}), error: String(e.message || e).slice(0, 200), errorAt: new Date().toISOString() }; } }
+      try { cur[c.id] = await lpMcp.applications(c.lpId); } catch (e) { cur[c.id] = { ...(cur[c.id] || {}), error: String(e.message || e).slice(0, 200), errorAt: new Date().toISOString() }; } }
     writeJson(APPS, cur);
   } finally { appsBusy = false; }
 }
@@ -937,23 +987,24 @@ async function syncApps() {
 // The full queue and decisions refresh with each 15-minute sync; when the count changes, that refresh runs right away.
 let liveBusy = false;
 async function liveAppCounts() {
-  if (liveBusy || appsBusy || !lpApi.enabled()) return; liveBusy = true;
+  if (liveBusy || appsBusy || !lpMcp.enabled()) return; liveBusy = true;
   try { const st = readJson(STATE, null) || {}, cur = readJson(APPS, {}) || {}; let changed = false;
     for (const c of st.campaigns || []) { if (!c.lpId || !cur[c.id]) continue;
-      try { const n = await lpApi.pendingCount(c.lpId); if (n !== cur[c.id].pending) changed = true; cur[c.id].pending = n; cur[c.id].countAt = new Date().toISOString(); } catch (e) { /* keep the last count */ } }
+      try { const n = await lpMcp.pendingCount(c.lpId); if (n !== cur[c.id].pending) changed = true; cur[c.id].pending = n; cur[c.id].countAt = new Date().toISOString(); } catch (e) { /* keep the last count */ } }
     const now = readJson(APPS, {}) || {}; for (const k of Object.keys(cur)) if (now[k]) { now[k].pending = cur[k].pending; now[k].countAt = cur[k].countAt; }
     writeJson(APPS, now);
     if (changed) syncApps().catch(() => {});
   } finally { liveBusy = false; }
 }
-setInterval(liveAppCounts, 30000);
+// The Mini already reads all application queues after analytics. Avoid 7 extra CLI calls every 30s.
+if (!mini) setInterval(liveAppCounts, 30000);
 let apBusy = false;
 async function autoApproveWarmups() {
-  const set = readJson(SETTINGS, {}) || {}; if (set.autoApproveWarmups === false || apBusy || ccPaused()) return;
+  const set = readJson(SETTINGS, {}) || {}; if (!lpMcp.writes() || set.autoApproveWarmups === false || apBusy || ccPaused()) return;
   const st = readJson(STATE, null), c = st && (st.campaigns || []).find(x => x.id === 'capcut'); if (!c || !c.lpId) return;
   apBusy = true;
   try {
-    const res = await lpApi.approveWarmups(c.lpId), log = readJson(APPROVALS, { items: [] }), byId = Object.fromEntries((c.creators || []).map(x => [x.id, x.name]));
+    const res = await lpMcp.approveWarmups(c.lpId), log = readJson(APPROVALS, { items: [] }), byId = Object.fromEntries((c.creators || []).map(x => [x.id, x.name]));
     log.checkedAt = new Date().toISOString(); log.error = null;
     if (res.length) { log.items = res.map(r => ({ ...r, creator: byId[r.creatorId] || r.username || 'Unknown', at: log.checkedAt })).concat(log.items || []).slice(0, 200);
       console.log(`warm-ups: approved ${res.filter(r => r.ok).length} of ${res.length} on CapCut`); }
@@ -961,7 +1012,7 @@ async function autoApproveWarmups() {
   } catch (e) { const log = readJson(APPROVALS, { items: [] }); log.checkedAt = new Date().toISOString(); log.error = String(e.message || e).slice(0, 200); writeJson(APPROVALS, log); }
   finally { apBusy = false; }
 }
-setTimeout(syncLp, 5000); setInterval(syncLp, 15 * 60000); console.log(lpApi.enabled() ? 'LaunchPoint API sync on' : 'LaunchPoint API key missing: set LAUNCHPOINT_API_KEY');
+setTimeout(syncLp, 5000); setInterval(syncLp, 15 * 60000); console.log(lpMcp.enabled() ? 'LaunchPoint MCP sync on' : 'Launchpoint MCP not configured');
 // Ask the portal: Claude answers from the data the portal holds (campaigns, coaches, audits, brief, requests).
 let Anthropic = null; try { Anthropic = require('@anthropic-ai/sdk'); Anthropic = Anthropic.default || Anthropic; } catch {}
 const CHAT_SYSTEM = `You answer Ty McGuire's questions about the LaunchPoint campaigns he runs, using only the portal data provided below (JSON).
@@ -988,5 +1039,5 @@ app.post('/api/ask', async (req, res) => {
     res.status(502).json({ error: msg });
   }
 });
-app.post('/api/lp-sync', async (req, res) => { if (!lpApi.enabled()) return res.status(400).json({ error: 'LAUNCHPOINT_API_KEY is not set on the server' }); res.json(await syncLp()); });
+app.post('/api/lp-sync', async (req, res) => { if (!lpMcp.enabled()) return res.status(400).json({ error: 'Launchpoint MCP is not set on the server' }); res.json(await syncLp()); });
 app.listen(process.env.PORT || 3000, () => console.log('gigacm-portal up'));

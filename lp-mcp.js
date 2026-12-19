@@ -1,12 +1,7 @@
-// LaunchPoint Public API sync (https://docs.launchpointhq.com). When LAUNCHPOINT_API_KEY is set on the server, the portal
-// pulls each campaign's creators and posts straight from LaunchPoint every 15 minutes, with no Chrome or Mac Mini involved,
-// and builds the same fields the Chrome scan (scan/lp.js) produced. Discord still comes from the Mac Mini.
-// Only the fields the portal uses are kept (no phone numbers, no pay amounts beyond what CPM needs).
-const BASE = process.env.LAUNCHPOINT_API_BASE || 'https://dashboard.launchpointhq.com/api/v1';
-const KEY = () => process.env.LAUNCHPOINT_API_KEY || '';
-const SCOPE = () => (process.env.LAUNCHPOINT_SCOPE === 'agency' ? 'agency' : 'company');
+const { enabled, writes, workspace, pages, mini } = require('./launchpoint-mcp');
+
 const TZ = 'America/Chicago';
-// Saved program ids (same as the Chrome scan). YRI, or any id that stops working, is looked up by name.
+// Pin exact program identities. YRI stays on Discord pending a verified program match.
 const CAMPAIGNS = [
   { id: 'ad9ce1e9-4ec7-470a-a8f0-5ff9f415cdf6', name: 'CapCut', cid: 'capcut', role: 'cm', re: /\bcap\s?cut\b/i },
   { id: '4caad8fb-2d1d-4207-86c6-0386a84418bc', name: 'Artlist', cid: 'artlist', role: 'oversight', re: /\bartlist\b/i },
@@ -23,58 +18,35 @@ const addDay = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toIS
 const cpm = (cents, views) => (views && cents ? +((cents / 100) / views * 1000).toFixed(2) : null);
 const slug = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_]+/g, '-');
 
-async function get(path, params = {}) {
-  const u = new URL(BASE + path);
-  for (const [k, v] of Object.entries({ scope: SCOPE(), ...params })) (Array.isArray(v) ? v : [v]).forEach(x => x != null && u.searchParams.append(k, String(x)));
-  for (let attempt = 0; attempt < 4; attempt++) {
-    const r = await fetch(u, { headers: { 'x-api-key': KEY(), accept: 'application/json' } });
-    if (r.status === 429) { const reset = +r.headers.get('x-ratelimit-reset') || 0; await sleep(Math.min(60000, Math.max(2000, reset > 1e9 ? reset * (reset < 1e12 ? 1000 : 1) - Date.now() : 15000))); continue; }
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(`${path} ${r.status}${j.error ? ': ' + j.error : ''}`);
-    return j;
-  }
-  throw new Error(`${path}: rate limited`);
+const { read, write } = workspace(CAMPAIGNS);
+const capcut = CAMPAIGNS[0].id;
+async function previewRemoval(programId, creatorId) {
+  if (programId !== capcut || !creatorId) throw Error('Invalid offboarding target');
+  const result = await read('preview_creator_removal', programId, { creator_id: creatorId });
+  const p = result.data || result;
+  if (!p.creatorName || !p.programName || (p.creatorId && p.creatorId !== creatorId) ||
+      (p.programId && p.programId !== programId) || p.sameNameCreators?.length) throw Error('Verify this removal in Launchpoint');
+  return p;
 }
-// Removing a creator (offboarding): always preview first, then remove with the exact names the preview returned.
-async function previewRemoval(programId, creatorId) { return get(`/programs/${encodeURIComponent(programId)}/creators/${encodeURIComponent(creatorId)}/remove`); }
-async function removeCreator(programId, creatorId, reason) {
-  const pv = await previewRemoval(programId, creatorId), body = { reason: String(reason || 'Offboarded').slice(0, 500), paymentAction: 'keep', creatorName: pv.creatorName, programName: pv.programName };
-  if ((pv.sameNameCreators || []).length) { const other = new Set(pv.sameNameCreators.flatMap(c => (c.handles || []).map(h => String(h.handle).toLowerCase()))), mine = (pv.handles || []).find(h => !other.has(String(h.handle).toLowerCase()));
-    if (!mine) throw new Error('another creator on the program has the same name and no unique handle'); body.creatorHandle = mine.handle; }
-  const u = new URL(BASE + `/programs/${encodeURIComponent(programId)}/creators/${encodeURIComponent(creatorId)}/remove`); u.searchParams.set('scope', SCOPE());
-  const r = await fetch(u, { method: 'POST', headers: { 'x-api-key': KEY(), accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify(body) });
-  const j = await r.json().catch(() => ({}));
-  if (r.status === 404) return { removed: true, already: true }; // already removed
-  if (!r.ok) throw new Error(`LaunchPoint ${r.status}${j.error ? ': ' + j.error : ''}`);
-  return j;
-}
-async function all(path, params, limit) {
-  const out = []; let page = 1;
-  for (;;) {
-    const j = await get(path, { ...params, page, limit });
-    out.push(...(j.data || []));
-    const pages = j.totalPages || Math.ceil((j.total || 0) / limit) || 1;
-    if (page >= pages || !(j.data || []).length || page > 200) break; page++;
-  }
-  return out;
+async function removeCreator(programId, creatorId, reason, expected) {
+  const p = await previewRemoval(programId, creatorId);
+  if (p.creatorName !== expected?.creatorName || p.programName !== expected.programName) throw Error('Removal preview changed');
+  const result = await write('remove_creator', programId, {
+    creator_id: creatorId, program_id: programId, creator_name: p.creatorName,
+    program_name: p.programName, reason, payment_action: 'keep'
+  });
+  const r = result.data || result;
+  if (r.creatorName !== p.creatorName || r.programName !== p.programName || r.paymentAction !== 'keep')
+    throw Error('Removal not verified. Check Launchpoint before retrying');
+  return r;
 }
 // A program's formats (its briefs). LaunchPoint has no "added" date for a format, so the portal keeps the date it first
 // saw each one (formats that already existed when tracking began keep that start date, marked as "before").
 async function programFormats(programId) {
-  try { const j = await get(`/programs/${encodeURIComponent(programId)}`); const d = j.data || j, b = d.briefs || d.formats || [];
+  try { const j = await read("get_program",programId); const d = j.data || j, b = d.briefs || d.formats || [];
     return Array.isArray(b) ? b.map(x => ({ id: x.id, name: String(x.title || x.name || '').trim(), createdAt: x.createdAt ? new Date(x.createdAt).toISOString() : null, activeFrom: x.activeFrom ? new Date(x.activeFrom).toISOString() : null, activeUntil: x.activeUntil ? new Date(x.activeUntil).toISOString() : null })).filter(x => x.name) : null; }
   catch (e) { return null; }
 }
-async function findProgram(re) {
-  for (const term of ['YRI', 'Artlist', 'CapCut', 'Creatify', 'Melius', 'Stash', 'Atria', 'Astrocade']) {
-    if (!re.test(term)) continue;
-    const j = await get('/programs', { search: term, limit: 25 }).catch(() => null);
-    const hit = (j && j.data || []).find(p => re.test(p.name) && p.status !== 'archived' && p.status !== 'draft') || (j && j.data || []).find(p => re.test(p.name));
-    if (hit) return hit.id;
-  }
-  return null;
-}
-
 // Build one campaign in the portal's shape from LaunchPoint's creators and posts.
 // Views by format: LaunchPoint titles each video with the format it was made for. One video = one cross-post group
 // (its views summed over every platform). Top formats per window, the rest grouped as "Other formats".
@@ -134,25 +106,25 @@ function build(camp, programId, creators, posts, prev) {
     days7, days30, postsByDay: days7.map(d => ({ date: d, posts: out.reduce((a, x) => a + x.daily[days7.indexOf(d)], 0) })),
     lastWeek: { start: lwStart, end: lwEnd, views: lw.v, prevViews: prw.v, posts: lw.n, prevPosts: prw.n, cpm: cpm(lw.c, lw.v), prevCpm: cpm(prw.c, prw.v),
       creators: new Set(inR(lwStart, lwEnd).map(p => p.creatorId)).size, top: inR(lwStart, lwEnd).sort((a, b) => (b.views || 0) - (a.views || 0)).slice(0, 5).map(p => ({ creator: (out.find(x => x.id === p.creatorId) || {}).name || p.contractorName || '', platform: p.platform, views: p.views || 0, url: p.url || null })) },
-    scannedAt: new Date().toISOString(), source: 'api', creators: out,
+    scannedAt: new Date().toISOString(), source: 'mcp', creators: out,
   };
 }
 
 let running = null;
 // Pull every campaign and merge it into the portal's state. Returns a short summary; never throws.
 async function sync({ readState, mergeState, log = console.log } = {}) {
-  if (!KEY()) return { ok: false, error: 'no LAUNCHPOINT_API_KEY' };
+  if (!enabled()) return { ok: false, error: 'Launchpoint MCP not configured' };
   if (running) return running;
   running = (async () => {
     const t0 = Date.now(), cur = readState() || { campaigns: [] }, done = [], errs = {}, notes = {};
     for (const camp of CAMPAIGNS) {
       try {
-        let pid = camp.id;
-        if (!pid) { pid = await findProgram(camp.re); if (!pid) { notes[camp.cid] = `${camp.name} not found in LaunchPoint`; continue; } }
-        let creators;
-        try { creators = await all('/creators', { programId: pid }, 100); }
-        catch (e) { const alt = await findProgram(camp.re); if (!alt || alt === pid) throw e; pid = alt; notes[camp.cid] = `saved program id failed; found ${camp.name} by name`; creators = await all('/creators', { programId: pid }, 100); }
-        const posts = await all('/posts', { program: pid }, 500);
+        const pid = camp.id;
+        if (!pid) { notes[camp.cid] = 'No verified MCP program'; continue; }
+        const creators = await pages(p => read('list_creators', pid, { ...p, compact: false }), mini ? 40 : 100);
+        const posts = await pages(p => read('list_posts', pid, p), mini ? 100 : 500);
+        if (posts.some(p => p.programId !== pid) || creators.some(x => !Array.isArray(x.campaigns)))
+          throw Error('Unexpected MCP campaign data');
         const prevC = (cur.campaigns || []).find(c => c.id === camp.cid), briefs = await programFormats(pid), built = build(camp, pid, creators, posts, prevC);
         if (briefs) { const seen = { ...((prevC && prevC.formatSeen) || {}) }, start = (prevC && prevC.formatSeenStart) || new Date().toISOString(), first = !(prevC && prevC.formatSeenStart);
           for (const b of briefs) if (!seen[b.id]) seen[b.id] = first ? 'before' : new Date().toISOString();
@@ -162,10 +134,10 @@ async function sync({ readState, mergeState, log = console.log } = {}) {
       } catch (e) { errs[camp.cid] = String(e.message || e).slice(0, 200); }
     }
     const status = Object.keys(errs).length ? 'partial: ' + Object.entries(errs).map(([k, v]) => `${k} ${v}`).join('; ') : 'ok';
-    if (done.length) mergeState({ campaigns: done, scanStatus: { lp: status, lpAt: new Date().toISOString(), lpSource: 'api' } });
-    else mergeState({ scanStatus: { lp: status, lpSource: 'api', lpError: new Date().toISOString() } });
+    if (done.length) mergeState({ campaigns: done, scanStatus: { lp: status, lpAt: new Date().toISOString(), lpSource: 'mcp' } });
+    else mergeState({ scanStatus: { lp: status, lpSource: 'mcp', lpError: new Date().toISOString() } });
     const r = { ok: !Object.keys(errs).length, campaigns: done.map(c => `${c.name} ${c.creators.length}`), errs, notes, ms: Date.now() - t0 };
-    log('launchpoint api sync', JSON.stringify(r));
+    log('launchpoint mcp sync', JSON.stringify(r));
     return r;
   })().finally(() => { running = null; });
   return running;
@@ -173,13 +145,20 @@ async function sync({ readState, mergeState, log = console.log } = {}) {
 // Approve every warm-up proof waiting for review in one program (Ty's standing instruction for CapCut). Only warm_up
 // proofs: custom account requirement proofs are left for a person. Approving the same proof twice is safe.
 async function approveWarmups(programId) {
-  const pending = await all('/onboarding/proofs', { programId, status: 'pending_review', type: 'warm_up' }, 100), out = [];
+  if (programId !== capcut || !writes()) throw Error('MCP warm-up approval disabled');
+  const pending = await pages(p => read('list_onboarding_proofs', programId, { ...p, status:'pending_review', type:'warm_up' }));
+  if (pending.some(p=>!p.id || !p.programId || !p.type || !p.status)) throw Error('Missing MCP proof identity or status');
+  const out = [], seen = new Set();
   for (const p of pending) {
-    const u = new URL(BASE + `/onboarding/proofs/${encodeURIComponent(p.id)}/approve`); u.searchParams.set('scope', SCOPE());
+    if (!p.id || p.programId !== programId || p.type !== 'warm_up' || p.status !== 'pending_review' || seen.has(p.id)) continue;
+    seen.add(p.id);
     let ok = false, error = null;
-    try { const r = await fetch(u, { method: 'POST', headers: { 'x-api-key': KEY(), accept: 'application/json' } }); const j = await r.json().catch(() => ({}));
-      ok = r.ok; if (!r.ok) error = r.status === 409 ? 'already reviewed by someone else' : r.status === 403 ? 'the API key is read-only for this campaign' : `LaunchPoint ${r.status}${j.error ? ': ' + j.error : ''}`; }
-    catch (e) { error = String(e.message || e).slice(0, 160); }
+    try {
+      const result = await write('approve_onboarding_proof', programId, { proof_id:p.id });
+      const proof = result.data || result;
+      ok = (proof.proofId || proof.id) === p.id && (proof.approved === true || proof.status === 'approved');
+      if (!ok) error = 'Check approval in Launchpoint';
+    } catch (e) { error = e.message; }
     out.push({ proofId: p.id, creatorId: p.creatorId, platform: (p.account || {}).platform || null, username: (p.account || {}).username || null, submittedAt: p.submittedAt ? new Date(p.submittedAt).toISOString() : null, ok, error });
     await sleep(250);
   }
@@ -187,15 +166,20 @@ async function approveWarmups(programId) {
 }
 // Application queue for one program: pending applications (Recommended pool, plus All applicants when the workspace may
 // see it), and the latest accept / reject decisions. Brief-based programs approve per brief and return nothing here.
+async function applicationPage(id, params) {
+  const r = await read('list_applications', id, params);
+  if (!Array.isArray(r.data) || !Number.isInteger(r.total) || r.data.some(x=>x.programId !== id)) throw Error('Invalid applications response');
+  return r;
+}
 async function applications(programId) {
   const pageAll = async (params, maxPages) => { const out = []; let page = 1, total = 0;
-    for (;;) { const j = await get('/applications', { programId, ...params, page, limit: 100 }); total = j.total || 0; out.push(...(j.data || []));
-      if (page >= (j.totalPages || Math.ceil(total / 100) || 1) || page >= maxPages || !(j.data || []).length) break; page++; }
+    for (;;) { const j = await applicationPage(programId, { ...params, page, limit: mini ? 50 : 100 }); total = j.total || 0; out.push(...(j.data || []));
+      if (page >= (j.totalPages || Math.ceil(total / 100) || 1) || page >= maxPages*(mini?2:1) || !(j.data || []).length) break; page++; }
     return { list: out, total }; };
   const slim = a => ({ name: a.creatorName || 'Unknown', creatorId: a.creatorId, handles: (a.handles || []).filter(h => h.platform !== 'discord').slice(0, 3).map(h => h.platform + ' @' + h.handle),
     submittedAt: a.submittedAt ? new Date(a.submittedAt).toISOString() : null, decidedAt: a.decidedAt ? new Date(a.decidedAt).toISOString() : null, video: a.applicationVideoUrl || null });
   const pend = await pageAll({ status: 'pending' }, 10);
-  let pendAll = null; try { pendAll = (await get('/applications', { programId, status: 'pending', pool: 'all', limit: 1 })).total ?? null; } catch (e) { pendAll = null; } // 403 when the workspace can't see All applicants
+  let pendAll = null; try { pendAll = (await applicationPage(programId, { status: 'pending', pool: 'all', limit: 1 })).total ?? null; } catch (e) { pendAll = null; } // 403 when the workspace can't see All applicants
   const appr = await pageAll({ status: 'approved' }, 10), rej = await pageAll({ status: 'rejected' }, 10), wk = Date.now() - 7 * 864e5;
   const newest = l => l.filter(a => a.decidedAt).sort((a, b) => b.decidedAt - a.decidedAt);
   const A = newest(appr.list), R = newest(rej.list), P = pend.list.slice().sort((a, b) => (a.submittedAt || 0) - (b.submittedAt || 0));
@@ -205,31 +189,13 @@ async function applications(programId) {
     approved7d: A.filter(a => a.decidedAt >= wk).length, rejected7d: R.filter(a => a.decidedAt >= wk).length,
     queue: P.slice(0, 25).map(slim), recent: [...A.slice(0, 8).map(a => ({ ...slim(a), status: 'approved' })), ...R.slice(0, 8).map(a => ({ ...slim(a), status: 'rejected' }))].sort((a, b) => (a.decidedAt < b.decidedAt ? 1 : -1)).slice(0, 10) };
 }
-// Approve every video waiting in a program's Media review queue from the given creators (Ty's own CapCut creators,
-// once a day). Sends the revision it saw, so a newer upload is never approved blind. Approving twice is safe.
-async function approveMedia(programId, creatorIds) {
-  const pending = await all('/media', { programId, status: 'pending_review' }, 100), out = [];
-  const why = (st, j) => st === 402 ? 'over the program budget' : st === 422 ? "the program's pay setup blocks approval" : st === 403 ? (j.code === 'agency_key_not_supported' ? 'agency API keys cannot approve; a brand key is needed' : 'the API key is read-only for this campaign')
-    : st === 409 ? (j.code === 'media_newer_revision' ? 'the creator sent a newer version; left for the next run' : j.code === 'media_already_reviewed' ? 'already reviewed by someone else' : 'no longer in the review queue') : `LaunchPoint ${st}${j.error ? ': ' + j.error : ''}`;
-  for (const m of pending) {
-    if (!creatorIds.has(m.creatorId)) continue;
-    const u = new URL(BASE + `/media/${encodeURIComponent(m.id)}/approve`); u.searchParams.set('scope', SCOPE());
-    let ok = false, error = null;
-    try { const r = await fetch(u, { method: 'POST', headers: { 'x-api-key': KEY(), accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify(m.revisionId ? { revisionId: m.revisionId } : {}) });
-      const j = await r.json().catch(() => ({})); ok = r.ok; if (!r.ok) error = why(r.status, j); }
-    catch (e) { error = String(e.message || e).slice(0, 160); }
-    out.push({ mediaId: m.id, creatorId: m.creatorId, kind: (m.media || {}).kind || 'video', submittedAt: m.submittedAt ? new Date(m.submittedAt).toISOString() : null, ok, error });
-    await sleep(250);
-  }
-  return { checked: pending.length, results: out };
-}
-// Relay formats for each campaign (GET /programs/{id}/relay-formats): status, setup issues, delivery counts and each clip's brief.
+// Relay formats for each campaign: status, setup issues, delivery counts and each clip's brief.
 async function relayFormats(programs) {
   const out = { fetchedAt: new Date().toISOString(), campaigns: {} };
   for (const { cid, name, programId } of programs) {
     if (!programId) { out.campaigns[cid] = { name, error: 'no LaunchPoint program id yet' }; continue; }
     try {
-      const list = await all(`/programs/${encodeURIComponent(programId)}/relay-formats`, {}, 100);
+      const list = await pages(p => read('list_relay_formats', programId, p), mini ? 10 : 100);
       out.campaigns[cid] = { name, formats: list.map(f => {
         const ae = f.layout && f.layout.autoEdit, inc = f.included || {};
         return { id: f.id, name: f.name || '(untitled format)', status: f.status, shownInApp: !!f.shownInApp, setupComplete: f.setupComplete, setupIssues: f.setupIssues || [],
@@ -241,10 +207,10 @@ async function relayFormats(programs) {
             script: String(c.script || '').slice(0, 1500), directions: String(c.directions || '').slice(0, 1500), introScript: String(c.introScript || '').slice(0, 800), introDirections: String(c.introDirections || '').slice(0, 800),
             minAssets: c.minAssetCount || 1, workflows: c.workflowCount || 0, demoSteps: c.demoStepCount || 0 })),
           examples: (inc.exampleVideoUrls || []).slice(0, 6) }; }) };
-    } catch (e) { out.campaigns[cid] = { name, error: /404/.test(String(e.message)) ? 'LaunchPoint has not turned on Relay formats in the API for this campaign yet' : String(e.message || e).slice(0, 200) }; }
+    } catch (e) { out.campaigns[cid] = { name, error: /404/.test(String(e.message)) ? 'LaunchPoint has not turned on Relay formats in MCP for this campaign yet' : String(e.message || e).slice(0, 200) }; }
   }
   return out;
 }
 // Just the number of pending applications (one tiny request), for the near-real-time count.
-async function pendingCount(programId) { const j = await get('/applications', { programId, status: 'pending', limit: 1 }); return j.total ?? (j.data || []).length; }
-module.exports = { programs: () => CAMPAIGNS.filter(c => c.id).map(c => ({ cid: c.cid, name: c.name, id: c.id })), sync, previewRemoval, removeCreator, relayFormats, approveWarmups, approveMedia, applications, pendingCount, enabled: () => !!KEY() };
+async function pendingCount(programId) { const j = await applicationPage(programId, { status: 'pending', limit: 1 }); return j.total ?? (j.data || []).length; }
+module.exports = { programs: () => CAMPAIGNS.filter(c => c.id).map(c => ({ cid: c.cid, name: c.name, id: c.id })), sync, previewRemoval, removeCreator, relayFormats, approveWarmups, applications, pendingCount, enabled, writes };
