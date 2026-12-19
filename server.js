@@ -47,7 +47,10 @@ if (oauth) {
   app.post('/api/runner/mcp/oauth/finish', runnerAuth, async (req,res) => {
     res.set('Cache-Control','no-store');
     try {
-      await transport.pair(req.body, lpMcp.programs().find(c=>c.cid==='capcut').id);
+      const campaigns = getState().campaigns || [];
+      await transport.pair(req.body, lpMcp.programs().map(p => ({
+        ...p, guildId:campaigns.find(c=>c.id===p.cid)?.guildId
+      })));
       res.json({connected:true});
       messages.poll().catch(()=>console.error('Campaign message sync failed'));
     } catch { res.status(400).json({error:'Launchpoint verification failed'}); }

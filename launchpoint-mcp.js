@@ -42,7 +42,7 @@ async function connect(provider = direct() ? oauth : null) {
   return client;
 }
 
-async function pair(body, campaignId) {
+async function pair(body, programs) {
   await oauth.finish(body, async token => {
     const client = await connect({access:async rejected => {
       if (rejected) throw Error('Unauthorized');
@@ -60,13 +60,25 @@ async function pair(body, campaignId) {
       if (missing.size) throw Error('Missing Launchpoint tools');
       const invoke = async (name,args) => unpack(name, await client.callTool(
         {name, arguments:args}, undefined, {timeout:20000}));
-      const programs = await invoke('list_programs_across_brands',{search:'CapCut',limit:20,page:1});
-      if (!programs.data?.some(p => p.programId === campaignId && p.brandId)) throw Error('Missing campaign access');
+      if (!programs.length) throw Error('No campaigns to verify');
+      const {read} = workspace(programs, invoke);
       const end = Date.now();
-      const result = await invoke(discord,{campaignId, activity:'messages',limit:1,offset:0,
-        from:new Date(end-300000).toISOString(),to:new Date(end).toISOString()});
-      if (!result.connected || result.campaignId !== campaignId || result.guildId !== '1569756845319520387' ||
-          !Array.isArray(result.rows)) throw Error('Discord check failed');
+      for (const {id, cid, guildId} of programs) {
+        const result = await invoke(discord,{campaignId:id, activity:'messages',limit:1,offset:0,
+          from:new Date(end-300000).toISOString(),to:new Date(end).toISOString()});
+        const expected = cid === 'capcut' ? '1569756845319520387' : guildId;
+        if (!result.connected || result.campaignId !== id || !/^\d{15,22}$/.test(result.guildId) ||
+            (expected && result.guildId !== expected) || !Array.isArray(result.rows))
+          throw Error('Discord check failed');
+        // Exercise the same scoped calls as a sync. Discard the responses after validation.
+        await read('get_program',id);
+        for (const name of ['list_creators','list_posts','list_applications','list_relay_formats']) {
+          const args = {limit:1,page:1};
+          if (name === 'list_applications') args.status = 'pending';
+          const page = await read(name,id,args);
+          if (!Array.isArray(page.data)) throw Error('Missing campaign access');
+        }
+      }
     } finally { await client.close().catch(()=>{}); }
   });
   const old = connection;

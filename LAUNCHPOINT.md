@@ -12,8 +12,8 @@ checkout on the signed-in Mini. The launcher uses its existing runner
 credential to start pairing. Choose read-only access for the internal
 dashboard and the campaign workspaces in Launchpoint within ten minutes.
 The localhost callback hands the authorization code to Railway over HTTPS.
-Only Railway exchanges it using PKCE. Pairing checks the seven tools, the
-CapCut program and its Discord guild before replacing the active connection.
+Only Railway exchanges it using PKCE. Pairing checks all seven read tools for each mapped campaign, including
+Discord access, before replacing the active connection.
 
 Railway then reads directly from `/api/internal/mcp` and stores its rotating
 grant in `DATA_DIR/launchpoint-oauth.bin`, encrypted using a key derived

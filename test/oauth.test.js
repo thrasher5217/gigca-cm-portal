@@ -43,8 +43,11 @@ function fixture(t) {
     else {
       assert.equal(method,'tools/call');
       stats.calls++;
-      const data=params.name===discord ? {campaignId:'test',connected:true,guildId:stats.wrongGuild?'wrong':'1569756845319520387',rows:[]} :
-        {data:[{programId:'test',brandId:'fixture'}]};
+      const args=params.arguments;
+      if (stats.deny && params.name==='list_posts' && args.program_ids[0]==='second')
+        return Response.json({jsonrpc:'2.0',id,result:{isError:true,content:[]}});
+      const data=params.name===discord ? {campaignId:args.campaignId,connected:true,guildId:stats.wrongGuild?'wrong':'1569756845319520387',rows:[]} :
+        {data:[{programId:args.search,brandId:'fixture'}],page:1,totalPages:1,total:1};
       result={content:[{type:'text',text:JSON.stringify(data)}]};
     }
     return Response.json({jsonrpc:'2.0',id,result});
@@ -92,18 +95,24 @@ test('only verified pairing replaces Mini, 401 renews once and writes stay block
   process.env.LAUNCHPOINT_MCP_WRITES='enabled';
   const mcp=require('../launchpoint-mcp');
   const s=mcp.setupOAuth(dir,key);
+  const programs=['test','second'].map(id=>({id,name:id,cid:id}));
   stats.wrongGuild=true;
-  await assert.rejects(mcp.pair(await begin(s),'test'),/Discord check failed/);
+  await assert.rejects(mcp.pair(await begin(s),programs),/Discord check failed/);
   assert(!mcp.direct());
   stats.wrongGuild=false;
-  await mcp.pair(await begin(s),'test');
+  stats.deny=true;
+  await assert.rejects(mcp.pair(await begin(s),programs),/list_posts/);
+  assert(!mcp.direct());
+  stats.deny=false;
+  stats.calls=0;
+  await mcp.pair(await begin(s),programs);
   assert(mcp.direct());
   assert(!mcp.writes());
   await assert.rejects(mcp.call('remove_creator',{}));
   stats.expired=true;
   await mcp.call('list_creators',{});
   assert.equal(stats.refresh,1);
-  assert.equal(stats.calls,5);
+  assert.equal(stats.calls,2*reads.size+1);
   assert.equal(mcp.mini.claim('messages'),null);
   assert.equal(mcp.mini.claim('analytics'),null);
 });
