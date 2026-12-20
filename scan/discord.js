@@ -1,12 +1,12 @@
 // Discord scan. Run in a discord.com tab (Claude in Chrome, Mac Mini). Read-only: opens channels and reads the DOM.
-// Optional scope, set before running: window.__discScope = {mode:'all'} (default) | {mode:'campaign', key:'capcut'} |
-//   {mode:'channel', key:'capcut', channelId:'123'} | {mode:'dms'} | {mode:'coaches'} | {mode:'parts', keys:['capcut','melius'], dms:true, coaches:true}.
+// Optional scope, set before running: window.__discScope = {mode:'all'} (default) | {mode:'campaign', key:'artlist'} |
+//   {mode:'channel', key:'artlist', channelId:'123'} | {mode:'dms'} | {mode:'coaches'} | {mode:'parts', keys:['artlist','melius'], dms:true, coaches:true}.
 // Starts in the background; poll window.__disc.progress until window.__disc.done is true.
-// Then read window.__disc.mine (Ty's CapCut creators waiting), and call window.discSubmit(drafts, acks, TOKEN):
+// Then read window.__disc.mine (Ty's YRI creators waiting), and call window.discSubmit(drafts, acks, TOKEN):
 //   drafts = {"#channel-name": "reply text"}, acks = ["#channel-name", ...] (messages that need no reply).
 (() => {
   const GUILDS = [
-    ['capcut', '1569756845319520387', /Creators/i], ['artlist', '1570552478817067038', /^Team |Creators|Van Gogh|Da Vinci|Aristotle/i, { server: /artlist/i, fallbackOnly: true }],
+    ['artlist', '1570552478817067038', /^Team |Creators|Van Gogh|Da Vinci|Aristotle/i, { server: /artlist/i, fallbackOnly: true }],
     ['creatify', '1562201369811877949', /Creators/i], ['melius', '1559661121588306052', /Creators/i],
     // Stash: no saved server id yet, found by name in the server list; every coach category ("X's Creators" / "Team X")
     ['stash', null, /Creators|^Team /i, { server: /\bstash\b/i, fallbackOnly: true }],
@@ -14,7 +14,7 @@
     ['astrocade', null, /Creators|^Team /i, { server: /\bastrocade\b/i, fallbackOnly: true }],
     // YRI lives in the shared UGC University server: no fixed id, found by server name; only the Team Ty category (Ty's creators).
     ['yri', null, /Team Ty\b/i, { server: /UGC\s*Univ/i, section: /\bYRI\b/i, coach: 'Ty McGuire', name: 'YRI', role: 'cm' }]];
-  const MINE = ['capcut', 'yri']; // Ty is the coach: drafts are written for these
+  const MINE = ['yri']; // Ty is the coach: drafts are written for these
   // Find a server id from the server list on the left by its name.
   async function guildOf(G) {
     if (G[1]) return G[1];
@@ -32,8 +32,10 @@
   const COACH = { 'Ty': 'Ty McGuire', 'Amrin': 'Amrin Jahan', 'Dakota': 'Dakota Crane', 'Team Aristotle': 'Joseph Ferrall', 'Team Da Vinci': 'Razeen Khan',
     'Team Van Gogh': 'Ryan Soto', 'Van Goghs': 'Ryan Soto', 'Van Gogh': 'Ryan Soto', 'Team Van Goghs': 'Ryan Soto', 'Razeen': 'Razeen Khan', 'Joseph': 'Joseph Ferrall', 'Mat': 'Mathew Wu', 'Eric': 'Eric Liang', 'Grace': 'Grace Goldstein', 'Anna': 'Anna Florek', 'Baraa': 'Baraa Alrash' };
   const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const dkey = (cid, ch) => (cid === 'capcut' ? '' : cid + ' ') + ch; // draft/ack key
-  const go = p => { history.pushState({}, '', p); dispatchEvent(new PopStateEvent('popstate')); };
+  const dkey = (cid, ch) => cid + ' ' + ch; // draft/ack key
+  const go = p => {
+    if (/^\/channels\/1569756845319520387(?:\/|$)/.test(p)) throw Error('CapCut is MCP only');
+    history.pushState({}, '', p); dispatchEvent(new PopStateEvent('popstate')); };
   const SC = window.__discScope || { mode: 'all' };
   const STAFF = /^(Ty M|Amrin|Dakota|Reece|yan\b|Razeen|Joseph|matwu|Eric|Grace|baroobi|Anna)/i; // used when only one channel is read
   const D = window.__disc = { done: false, progress: 'starting', errors: [], campaigns: [], dms: null, mine: [], channelUpdates: null, scope: SC };
@@ -242,19 +244,6 @@
         D.channelUpdates = [{ campaign: SC.key, guildId: gid, channelId: SC.channelId, item: r.unanswered[0] || null, tagged: r.tagged[0] || null, info: r.channels[SC.channelId] || null }];
       } catch (e) { D.errors.push('channel: ' + e); }
     }
-    if (SC.mode === 'mine') { // just Ty's own CapCut creator channels; each channel's result replaces only that channel
-      try {
-        const G = GUILDS.find(x => x[0] === 'capcut'), gid = await guildOf(G);
-        go(`/channels/${gid}`); await sleep(3500);
-        const sb = await sidebar(), mine = c => { const k = String(c || '').replace(/['’]s Creators.*$/i, '').trim(); return /^Ty\b/i.test(COACH[k] || k); };
-        const cats = [...new Set(sb.filter(x => !x.isCat && x.catName && G[2].test(x.catName) && mine(x.catName)).map(x => x.catName))];
-        if (!cats.length) throw new Error("no category for Ty's creators found on the CapCut server");
-        const list = sb.filter(x => !x.isCat && cats.includes(x.catName) && !/voice channel|stage channel/i.test(x.name)), chans = [];
-        for (const ch of list) { D.progress = `my channels ${chans.length}/${list.length}`; const msgs = await read(`/channels/${gid}/${ch.id}`, ch.id, needStart(ch.id)).catch(() => []); chans.push({ id: ch.id, name: ch.name.replace(/ \(.*$/, '').replace(/^unread, /, ''), cat: ch.catName, msgs, startLoaded: read.top }); }
-        const r = analyze(chans);
-        D.channelUpdates = chans.map(ch => ({ campaign: 'capcut', guildId: gid, channelId: ch.id, item: r.unanswered.find(u => u.channelId === ch.id) || null, tagged: r.tagged.find(u => u.channelId === ch.id) || null, info: r.channels[ch.id] || null }));
-      } catch (e) { D.errors.push('my channels: ' + e); }
-    }
     for (const G0 of GUILDS.filter(x => SC.mode === 'all' || (SC.mode === 'campaign' && x[0] === SC.key) || (SC.mode === 'parts' && (SC.keys || []).includes(x[0])))) {
       let G = G0; const [key, , re] = G0, opt = G0[3] && !G0[3].fallbackOnly ? G0[3] : null;
       try {
@@ -339,7 +328,7 @@
           .sort((a, b) => (a.lastAt < b.lastAt ? 1 : -1)).slice(0, 80),
         generals, weeklySamples: weekly.sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 6), support: support.slice(0, 20) };
     } catch (e) { D.errors.push('coaches: ' + e); }
-    // Ty's own waiting creators (CapCut + YRI), keyed "#channel" for CapCut and "yri #channel" for YRI.
+    // Ty's own YRI creators, keyed "yri #channel".
     const line = (cid, u) => `${dkey(cid, u.channel)} | ${Math.round(u.waitingMin / 60)}h | COACH SAID: ${u.context.replace(/\n/g, ' ').slice(-160)} | CREATOR: ${u.message.replace(/\n/g, ' / ').slice(0, 360)}`;
     const one = D.channelUpdates && MINE.includes(SC.key) && D.channelUpdates[0] && D.channelUpdates[0].item;
     D.mine = one ? [one].filter(u => !u.ack).map(u => line(SC.key, u))

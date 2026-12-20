@@ -102,6 +102,7 @@ function mergeScopes(list) {
 const partsScope = set => ALL_PARTS.every(p => set.has(p)) ? 'all' : set.size === 1 && set.has('coaches') ? 'coaches' : 'parts:' + ALL_PARTS.filter(p => set.has(p)).join(',');
 const normScope = s => s.startsWith('parts:') ? partsScope(new Set(toParts(s))) : s;
 // Full scans at :43 past these hours, Chicago time. The Mac Mini asks every 30s; the portal decides when a scheduled scan is due.
+const {browserParts, slackSlot, needsSlack, cancelDisabled, finishPart} = require('./scan-plan');
 const SCHEDULE = { tz: 'America/Chicago', hours: [8, 11, 14, 17, 20, 23], minute: 43 };
 function dueSlot(now = new Date()) {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: SCHEDULE.tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(now).map(x => [x.type, x.value]));
@@ -125,7 +126,7 @@ function chiAt(hhmm, now = Date.now()) {
 const hh36 = t => { let h = 2166136261; for (const ch of String(t || '')) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0; return h.toString(36); };
 // Same list as the portal's CapCut "Needs reply": replies waiting on Ty, @tags of Ty, and 24h follow-ups; minus marked-read and already-sent.
 function capcutWaiting() {
-  const st = readJson(STATE, null), c = st && (st.campaigns || []).find(x => x.id === 'capcut'); if (!c) return null;
+  const st = messages.view(getState()), c = st && (st.campaigns || []).find(x => x.id === 'capcut'); if (!c) return null;
   const read = readJson(READ, {}), q = getQueue(), now = Date.now(), g = c.guildId || '1569756845319520387';
   const isRead = u => !!read['u:' + (u.channelId || u.id) + ':' + (u.lastAt || '') + ':' + hh36(u.message)];
   const sent = u => q.some(a => a.type === 'discord_send' && a.live && a.channelId === u.channelId && a.status !== 'failed' && a.status !== 'cancelled' && +new Date(a.createdAt) >= +new Date(u.lastAt || 0) - 1000);
@@ -137,7 +138,7 @@ function capcutWaiting() {
     .filter(u => u.st > u.cr && now - u.st >= 864e5 && now - u.st <= 14 * 864e5 && !(u.message && ACK.test(u.message.trim().split('\n').pop())) && !isRead(u) && !sent(u));
   const name = u => (byCh[u.channelId] || {}).name || u.creator || u.channel, link = u => `https://discord.com/channels/${g}/${u.channelId}${u.messageId ? '/' + u.messageId : ''}`;
   const wait = m => m < 60 ? Math.round(m) + 'm' : m < 1440 ? Math.floor(m / 60) + 'h ' + Math.round(m % 60) + 'm' : Math.floor(m / 1440) + 'd ' + Math.floor(m % 1440 / 60) + 'h';
-  return { scannedAt: c.discordScannedAt || null,
+  return { scannedAt: c.messageCheckedAt || c.discordScannedAt || null,
     reply: reply.sort((a, b) => b.waitingMin - a.waitingMin).map(u => ({ who: name(u), wait: wait(u.waitingMin || 0), url: link(u) })),
     tags: tags.sort((a, b) => b.waitingMin - a.waitingMin).map(u => ({ who: name(u), wait: wait(u.waitingMin || 0), url: link(u) })),
     follow: follow.sort((a, b) => a.st - b.st).map(u => ({ who: u.creator, wait: wait((now - u.st) / 6e4), url: link(u) })) };
@@ -155,22 +156,9 @@ app.get('/api/runner/pending', runnerAuth, (req, res) => res.json(getQueue().fil
 // The Mac Mini calls this every 30s. Returns the work to do now (or scope:null), marking those rescans as running.
 app.post('/api/runner/claim', runnerAuth, (req, res) => {
   const rn = readJson(RUNNER, {}), q = getQueue(), now = new Date().toISOString();
+  if (cancelDisabled(q, readJson(SETTINGS,{}) || {}, now)) writeJson(QUEUE,q);
   rn.lastPollAt = now; rn.host = String((req.body || {}).host || '').slice(0, 60);
   const ch = (req.body || {}).chrome; rn.chrome = typeof ch === 'boolean' ? ch : null; // null = an older runner that doesn't report it
-  // Check-in times (10 AM, 4 PM, 9 PM by default): CapCut's Discord is always scanned just before, even if the Mac Mini is busy.
-  // Runs before the busy check so it's never skipped: a waiting scan is widened to include CapCut, a running one that already
-  // covers CapCut counts, otherwise a CapCut scan is queued (it runs as soon as the Mac Mini is free).
-  { const P = getPings(), nowMs = Date.now(); rn.pingScans = rn.pingScans || {};
-    const covers = a => a.scope === 'mine' || toParts(SCOPE_OK.test(String(a.scope || 'all')) ? String(a.scope || 'all') : 'all').includes('dc.capcut');
-    if (P.enabled && !ccPaused()) P.times.forEach(t => { const at = chiAt(t, nowMs), key = new Date(at).toISOString();
-      if (nowMs >= at - 25 * 60000 && nowMs < at + 30 * 60000 && !rn.pingScans[key]) { rn.pingScans[key] = now;
-        const run = q.find(a => a.type === 'rescan' && a.status === 'running' && covers(a) && Date.parse(a.startedAt || 0) >= at - 30 * 60000);
-        const wait = q.find(a => a.type === 'rescan' && a.status === 'pending');
-        if (run) {}
-        else if (wait) { if (!covers(wait)) wait.scope = mergeScopes([String(wait.scope || 'all'), 'parts:dc.capcut']); wait.source = wait.source + ' + check-in'; }
-        else q.push({ id: crypto.randomUUID(), type: 'rescan', scope: 'parts:dc.capcut', source: 'check-in text', status: 'pending', createdAt: now });
-        writeJson(QUEUE, q); } });
-    for (const k of Object.keys(rn.pingScans)) if (nowMs - Date.parse(k) > 864e5) delete rn.pingScans[k]; }
   if (q.some(a => (a.type === 'rescan' || a.type === 'audit' || a.type === 'brief' || a.type === 'offboard' || a.type === 'approve_videos' || a.type === 'slack_msg' || a.type === 'tech_support' || a.type === 'lp_stats' || a.live) && a.status === 'running')) { writeJson(RUNNER, rn); return res.json({ scope: null, why: 'the Mac Mini is busy' }); }
   // Replies to send go first: they're quick. A waiting scan is picked up on the next poll, 30 seconds later.
   const sends = q.filter(a => a.type === 'discord_send' && a.live && a.status === 'pending').slice(0, 10);
@@ -206,8 +194,15 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
   { const M = mineCfg(), p = chiParts(Date.now()), h = +p.hour, m = +p.minute, inHours = M.hours.includes(h) && !SCHEDULE.hours.includes(h);
     const key = `${p.year}-${p.month}-${p.day} ${p.hour}`;
     if (M.enabled && !picked.length && inHours && m >= M.minute && m < M.minute + 40 && rn.lastMineSlot !== key && !q.some(a => a.type === 'rescan' && ['pending', 'running'].includes(a.status))) {
-      const parts = [...CAMPS.map(id=>'dc.'+id), 'coaches'];
+      const parts = [...CAMPS.filter(id=>id!=='capcut').map(id=>'dc.'+id), 'coaches'];
       const a = { id: crypto.randomUUID(), type: 'rescan', scope: 'parts:' + parts.join(','), source: 'hourly', status: 'pending', createdAt: now }; q.push(a); picked = [a]; rn.lastMineSlot = key; } }
+  // Slack runs independently of the optional hourly Discord window.
+  const claimTime = Date.parse(now);
+  const requested = picked.flatMap(a=>toParts(SCOPE_OK.test(String(a.scope||'all')) ? String(a.scope||'all') : 'all'));
+  if (needsSlack(claimTime, rn.lastSlackSlot, requested, SCHEDULE.minute, rn.slackRetryAt)) {
+    const a = {id:crypto.randomUUID(),type:'rescan',scope:'slack',source:'hourly',status:'pending',createdAt:now};
+    q.push(a); picked.push(a);
+  }
   if (!picked.length) {
     // The in-depth campaign audit: when asked for, or every 2 days (7 AM to 9 PM Chicago), once nothing else is waiting.
     let au = q.find(a => a.type === 'audit' && a.status === 'pending');
@@ -232,15 +227,45 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
     // Ty's Discord DMs are only read when he asks for them specifically (Recheck DMs, or DMs ticked in a custom scan),
     // never in the regular scans: opening them on the Mac Mini marks them read before he sees them.
     const askedDms = picked.some(a => { const s = String(a.scope || ''); return s === 'dms' || (s.startsWith('parts:') && s.slice(6).split(',').includes('dms') && a.source !== 'hourly'); });
-    // CapCut paused: automatic scans skip CapCut's channels (a scan Ty starts himself still includes them)
-    const auto = a => ['schedule', 'hourly', 'check-in text'].includes(a.source) || /check-in/.test(a.source || '');
-    const skipCC = ccPaused() && picked.every(auto);
-    const rest = toParts(scope).filter(p => !p.startsWith('lp.') && (p !== 'dms' || askedDms) && !(skipCC && p === 'dc.capcut'));
-    if (toParts(scope).some(p => p.startsWith('lp.'))) syncLp();
-    if (!rest.length) { picked.forEach(a => { a.status = 'done'; a.startedAt = a.finishedAt = now; a.runScope = scope; a.detail = skipCC && toParts(scope).includes('dc.capcut') ? 'skipped: CapCut automations are paused' : lpMcp.enabled() ? 'LaunchPoint requested via MCP' : 'LaunchPoint MCP connection missing on the server'; }); writeJson(QUEUE, q); writeJson(RUNNER, rn); return res.json({ scope: null }); }
-    send = scope === 'mine' ? 'mine' : rest.length === 1 && rest[0] === 'coaches' ? 'coaches' : 'parts:' + rest.join(',');
+    const parts = toParts(scope);
+    const rest = browserParts(parts, askedDms);
+    if (rest.includes('slack')) {
+      const key = slackSlot(claimTime, SCHEDULE.minute);
+      rn.slackAttempts = rn.lastSlackSlot === key ? (rn.slackAttempts||1)+1 : 1;
+      rn.lastSlackSlot = key;
+      rn.slackRetryAt = 0;
+      picked.filter(a=>toParts(a.scope||'all').includes('slack')).forEach(a=>{a.slackSlot=key;});
+    }
+    if (parts.some(p => p.startsWith('lp.'))) syncLp();
+    const direct = new Set();
+    for (const a of picked) {
+      const requested = toParts(SCOPE_OK.test(a.scope) ? a.scope : 'all');
+      a.status = 'running'; a.startedAt = now; a.runScope = scope;
+      a.waitingFor = [];
+      if (browserParts(requested,askedDms).length) a.waitingFor.push('browser');
+      if (requested.includes('dc.capcut')) {
+        a.waitingFor.push('capcut');
+        direct.add(a.id);
+      }
+      if (!a.waitingFor.length) {
+        a.status = lpMcp.enabled() ? 'done' : 'failed';
+        a.finishedAt = now;
+        a.detail = lpMcp.enabled() ? 'Refresh requested via Launchpoint MCP' : 'Launchpoint MCP unavailable';
+      }
+    }
+    if (direct.size) {
+      const finish = ok => {
+        const jobs = getQueue(), at = new Date().toISOString();
+        for (const a of jobs) if (direct.has(a.id))
+          finishPart(a,'capcut',ok,ok?'Checked via Launchpoint MCP':'CapCut MCP check failed or paused',at);
+        writeJson(QUEUE,jobs);
+      };
+      const check = lpMcp.enabled() ? messages.poll('capcut') : Promise.resolve(false);
+      check.then(finish,()=>finish(false));
+    }
+    picked = picked.filter(a=>a.waitingFor.includes('browser'));
+    send = !rest.length ? null : rest.length === 1 && ['slack','coaches'].includes(rest[0]) ? rest[0] : 'parts:' + rest.join(',');
   }
-  picked.forEach(a => { a.status = 'running'; a.startedAt = now; a.runScope = scope; });
   if (scope === 'all' && slot) rn.lastSlot = slot; // a manual full scan in the slot window counts as the scheduled one
   writeJson(QUEUE, q); writeJson(RUNNER, rn);
   res.json({ scope: send, ids: picked.map(a => a.id) });
@@ -248,14 +273,25 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
 app.post('/api/runner/finish', runnerAuth, (req, res) => {
   const b = req.body || {}, ids = new Set(Array.isArray(b.ids) ? b.ids : []), q = getQueue(), now = new Date().toISOString();
   const status = b.status === 'failed' ? 'failed' : 'done'; let n = 0;
-  q.forEach(a => { if (ids.has(a.id) && a.status === 'running') { a.status = status; a.finishedAt = now; a.detail = String(b.detail || '').slice(0, 300); n++; } });
+  const slack = q.find(a=>ids.has(a.id) && a.status==='running' && a.slackSlot);
+  if (slack) retryMissingSlack(slack);
+  q.forEach(a => { if (ids.has(a.id) && a.status === 'running') { finishPart(a,'browser',status==='done',String(b.detail || '').slice(0,300),now); n++; } });
   writeJson(QUEUE, q); res.json({ ok: true, updated: n });
 });
+function retryMissingSlack(slack) {
+    const rn = readJson(RUNNER, {});
+    const scan = getState().scanStatus;
+    const readAt = scan?.slack === 'ok' ? Date.parse(scan.slackAt) || 0 : 0;
+    if (rn.lastSlackSlot===slack.slackSlot && rn.slackAttempts===1 && !rn.slackRetryAt && readAt<Date.parse(slack.startedAt)) {
+      rn.slackRetryAt = Date.now()+5*60000;
+      writeJson(RUNNER,rn);
+    }
+  }
 // A run that died without reporting back (Mac Mini asleep, crash): free it so the next request can run.
 // Scans get 40 minutes, sends 15. A send that times out may still have gone out, so check the channel before retrying.
 setInterval(() => {
   const q = getQueue(), now = Date.now(); let n = 0;
-  q.forEach(a => { const lim = (a.live ? 15 : a.type === 'slack_msg' ? 15 : a.type === 'tech_support' ? 25 : a.type === 'lp_stats' ? 16 : a.type === 'offboard' ? 20 : a.type === 'approve_videos' ? 30 : a.type === 'audit' ? 25 : a.type === 'brief' ? 30 : 40) * 60000; if (a.status === 'running' && a.startedAt && +new Date(a.startedAt) < now - lim) { a.status = 'failed'; a.finishedAt = new Date().toISOString(); a.detail = a.type === 'offboard' ? 'No report after 20 minutes. Check Discord and Launchpoint manually before retrying.' : a.live ? 'no report from the Mac Mini after 15 minutes. Check the channel before sending again' : a.type === 'audit' ? 'no report from the Mac Mini after 25 minutes (asleep, restarted or offline?)' : 'no report from the Mac Mini after 40 minutes'; n++; } });
+  q.forEach(a => { const lim = (a.live ? 15 : a.type === 'slack_msg' ? 15 : a.type === 'tech_support' ? 25 : a.type === 'lp_stats' ? 16 : a.type === 'offboard' ? 20 : a.type === 'approve_videos' ? 30 : a.type === 'audit' ? 25 : a.type === 'brief' ? 30 : 40) * 60000; if (a.status === 'running' && a.startedAt && +new Date(a.startedAt) < now - lim) { if (a.slackSlot) retryMissingSlack(a); a.status = 'failed'; a.finishedAt = new Date().toISOString(); a.detail = a.type === 'offboard' ? 'No report after 20 minutes. Check Discord and Launchpoint manually before retrying.' : a.live ? 'no report from the Mac Mini after 15 minutes. Check the channel before sending again' : a.type === 'audit' ? 'no report from the Mac Mini after 25 minutes (asleep, restarted or offline?)' : 'no report from the Mac Mini after 40 minutes'; n++; } });
   if (n) writeJson(QUEUE, q);
 }, 60000);
 app.post('/api/runner/actions/:id', runnerAuth, (req, res) => {

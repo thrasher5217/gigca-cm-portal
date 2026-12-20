@@ -32,28 +32,32 @@ async function activity(call, campaignId, from, to, limit) {
 
 function campaignMessages({ call, programs, active, pageSize=100, auditAt = () => 0, now = Date.now }) {
   const cache = new Map(), failures = new Set();
-  let busy = false;
-  async function poll() {
-    if (busy) return;
-    busy = true;
+  const running = new Map();
+  async function poll(only) {
+    let ok = false;
+    for (const {cid,id} of programs) {
+      if (only && cid !== only) continue;
+      if (!active(cid)) { cache.delete(cid); failures.delete(cid); continue; }
+      if (!running.has(cid)) running.set(cid, refresh(cid,id).finally(()=>running.delete(cid)));
+      ok = await running.get(cid);
+    }
+    return only ? ok : undefined;
+  }
+  async function refresh(cid,id) {
+    const to = now(), old = cache.get(cid);
+    const audit = Math.max(0,auditAt(cid)-AUDIT_OVERLAP);
+    const from = Math.max(audit || to-24*3600000, old ? old.to-INTERVAL : 0, to-30*86400000);
     try {
-      for (const {cid, id} of programs) {
-        if (!active(cid)) { cache.delete(cid); failures.delete(cid); continue; }
-        const to = now(), old = cache.get(cid);
-        const audit = Math.max(0,auditAt(cid)-AUDIT_OVERLAP);
-        const from = Math.max(audit || to-24*3600000, old ? old.to-INTERVAL : 0, to-30*86400000);
-        try {
-          const next = await activity(call, id, from, to, pageSize);
-          if (old && old.guild !== next.guild) throw Error('Server changed');
-          // Replace the overlap, including edits and deletions. Retain unanswered threads and staff replies until the next audit.
-          for (const [k,m] of old?.messages || []) {
-            if (m.t < from && m.t > audit) next.messages.set(k,m);
-          }
-          cache.set(cid, {...next, id, to});
-          failures.delete(cid);
-        } catch { failures.add(cid); }
+      const next = await activity(call, id, from, to, pageSize);
+      if (old && old.guild !== next.guild) throw Error('Server changed');
+      // Replace the overlap, including edits and deletions. Retain unanswered threads and staff replies until the next audit.
+      for (const [k,m] of old?.messages || []) {
+        if (m.t < from && m.t > Math.max(audit,to-30*86400000)) next.messages.set(k,m);
       }
-    } finally { busy = false; }
+      cache.set(cid, {...next, id, to});
+      failures.delete(cid);
+    } catch { failures.add(cid); }
+    return !failures.has(cid);
   }
 
   function view(state) {

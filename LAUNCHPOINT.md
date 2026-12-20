@@ -98,7 +98,13 @@ mentions or AI drafts. Messages without a verified identity or text still
 depend on Discord audits. New sessions replay from the last audit, bounded
 to 30 days, or 24 hours without an audit. Failed reads retain the last
 successful in-memory snapshot. Full and explicit Discord scans remain.
-Existing hourly Chrome checks still supply the automation and audit data. Personal DMs stay manual.
+CapCut campaign messages use MCP exclusively. Browser scans skip CapCut
+even for custom and channel refreshes. This means old browser audit scores,
+mentions, reactions and drafts for CapCut no longer refresh. Other campaigns
+and the Coaches server retain their Chrome scans. Discord DMs stay manual.
+Slack runs hourly at :43 Chicago time, sharing the scheduled full check when
+one is due. It still depends on Claude on the Mini. Explicit sends and video
+approval jobs are separate from message scans and still use Discord in Chrome.
 
 ## Write verification
 
