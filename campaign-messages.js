@@ -4,6 +4,12 @@ const INTERVAL = 300000;
 const AUDIT_OVERLAP = 40*60000;
 const acknowledgment = /^(?:ok(?:ay)?|okk+|k+|bet|thanks?(?: you)?|thank u|tysm|ty|got it|gotcha|sounds good|will do|no worries|noted|understood|appreciate it|perfect|awesome|cool|great|yep|yup|on it|👍|🙏|❤️|🔥|💪)[\s!.,👍🙏❤️🔥💪]*$/iu;
 const validId = id => typeof id === 'string' && /^\d{15,22}$/.test(id);
+// LaunchPoint bot posts in a creator channel: a new draft submission, and the decision on it.
+const DRAFT = /submitted a (?:new )?draft/i;
+const DECIDED = /approved this submission|submission (?:was )?approved|has been approved|rejected (?:this|the|your) (?:submission|draft)|sent (?:it |this |the draft )?back|changes requested/i;
+// The bot tags the creator (<@discordId>) or names them; either ties the post to this channel's creator.
+const mentions = (text, x) => (x.discordUserId && text.includes('<@' + x.discordUserId + '>')) ||
+  (x.name && text.toLowerCase().includes(String(x.name).toLowerCase())) || !/<@!?\d+>\s*submitted/.test(text);
 
 async function activity(call, campaignId, from, to, limit) {
   const messages = new Map();
@@ -99,6 +105,20 @@ function campaignMessages({ call, programs, active, pageSize=100, auditAt = () =
             message:[prior?.message,m.text].filter(Boolean).join('\n').slice(-2000),
             context:ch.lastStaffText||prior?.context||'', source:'mcp' });
           channels[m.channel] = {...ch,coach:ch.coach||x.coach,lastCreatorMsgAt:new Date(m.t).toISOString()};
+        } else if (DRAFT.test(m.text) && mentions(m.text, x)) {
+          // LaunchPoint bot: "@creator submitted a new draft for …". Waiting on Ty until staff reply or the draft is decided.
+          const at = new Date(m.t).toISOString(), title = (m.text.match(/new draft for\s+["“]([^"”]+)["”]/i) || [])[1];
+          const line = 'Submitted a new draft' + (title ? ' for "' + title + '"' : '') + ' (review in Discord)';
+          pending.set(m.channel, { id:m.channel+'-'+m.t, channelId:m.channel, messageId:m.id,
+            creator:x.name, creatorId:x.id, coach:x.lpCoach||x.coach, channel:x.channel||'#'+(ch.name||m.channel),
+            startAt:prior?.startAt || at, lastAt:at, waitingMin:Math.round((now()-Date.parse(prior?.startAt || at))/60000),
+            message:[prior?.message,line].filter(Boolean).join('\n').slice(-2000),
+            context:ch.lastStaffText||prior?.context||'', source:'mcp', draft:true, draftOnly:prior ? !!prior.draftOnly : true });
+          channels[m.channel] = {...ch,coach:ch.coach||x.coach,lastSubmitAt:at};
+        } else if (DECIDED.test(m.text) && !(m.author && staff.has(m.author))) {
+          // LaunchPoint bot: the draft was approved or sent back. Clears a wait that was only the draft.
+          if (prior?.draftOnly) pending.delete(m.channel);
+          else if (prior?.draft) pending.set(m.channel, {...prior, draft:false});
         } else if (m.author && staff.has(m.author)) {
           pending.delete(m.channel);
           channels[m.channel] = {...ch,coach:ch.coach||x.coach,lastStaffMsgAt:new Date(m.t).toISOString(),lastStaffText:m.text};
