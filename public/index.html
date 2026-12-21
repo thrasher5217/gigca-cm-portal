@@ -1072,10 +1072,24 @@ function vToday(){
 }
 
 /* ---------- campaign pages ---------- */
+// Coach mentions: coaches tagging Ty, from the 5-minute MCP message sync. Read-only: open the message and reply in Discord.
+const openMentions=c=>(c.coachMentions||[]).filter(m=>!m.answered);
+function vMentions(c){
+  const all=c.coachMentions, open=openMentions(c), done=(all||[]).filter(m=>m.answered);
+  if(!all)return `<div class="empty">${c.messageCheckedAt?'No coach mention data for this campaign yet.':'Waiting for the first MCP message sync.'}</div>`;
+  const item=m=>`<div class="item">${av(m.coach)}<div><div class="ihead"><b>${esc(m.coach)}</b><span class="meta">${esc(m.channel)} · ${ago(m.at)}</span><span class="sp"></span>${m.answered?`<span class="tag grn">You replied ${ago(m.answeredAt)}</span>`:`<span class="tag ${m.waitingMin>=900?'red':'amb'}">Waiting ${wait(m.waitingMin)}</span>`}</div><div class="quote">${mentions(m.text)}</div><div class="actions">${openLink(msgUrl(c,m),true)}</div></div></div>`;
+  const sync=c.coachMentionsSync, from=c.coachMentionsFrom, short=from&&Date.now()-new Date(from)<7*DAY-H;
+  let h=sync&&sync!=='ok'?`<div class="card" style="margin-bottom:12px"><b class="red">Message sync ${esc(sync)}.</b> <span class="hint">This list may be out of date. Check Discord directly.</span></div>`:'';
+  h+=`<p class="lede">${plural(open.length,'coach message')} tagging you in ${esc(c.name)} with no reply from you in that channel since. Covers ${from?'the last '+wait(Math.round((Date.now()-new Date(from))/60000)):'recent messages'}${short?' (synced history is shorter than 7 days, so older tags are not shown)':''}, checked every 5 minutes. Nothing is sent from here.</p>`;
+  h+=open.length?`<div class="list">${open.map(item).join('')}</div>`:`<div class="empty">No open coach tags in the synced window${sync&&sync!=='ok'?' (sync not current)':''}.</div>`;
+  if(done.length)h+=`<h2>Answered <span class="sub">${done.length}</span></h2><div class="list">${done.map(item).join('')}</div>`;
+  return h;
+}
 function vCampaign(id,sub){
   const c=camp(id); if(!c)return `<div class="empty">No ${NAMES[id]} data yet.</div>`;
   const cap=MINE.includes(id), audits=c.coachNames.map(n=>fullAudit(c,n));
   const tabs=[...(cap?[['reply','Needs reply',pendingUn(c).length+tagsOf(c).length+noResp(c).length,true],...(c.creators.length||newJoiners(c).length?[['new','New creators',newJoiners(c).filter(r=>r.needs&&(!WHO[id]||r.x.coach===WHO[id])).length,false]]:[])]:[...(tagsOf(c).length?[['tagged','Tagged you',tagsOf(c).length,true]]:[]),['inbox','Waiting on reply',c.unanswered.length,c.unanswered.some(u=>u.waitingMin>=900)]]),
+    ...(S.coachMentionsOn?[['mentions','Coach mentions',openMentions(c).length,openMentions(c).length>0]]:[]),
     ['summary','Coach audit',audits.filter(a=>a.bad).length,audits.some(a=>a.bad)],['caudit','Campaign audit',null],
     ...audits.map(a=>['coach:'+a.name,first(a.name),a.bad,a.bad>0]),
     ['apps','Applications',(appsOf(id)||{}).pending||null,false],['fmtviews','Views by format',null],['cuts','Cut recommendations',c.creators.filter(x=>{const r=cutRec(c,x);return r&&r.level==='cut'}).length||null,true],['posts',"Didn't post",null],['warm','Warming up',c.creators.filter(x=>cstat(c,x).k==='warming').length,false],
@@ -1088,6 +1102,7 @@ function vCampaign(id,sub){
   if(cur==='approvals')return h+videoLog(c)+warmupLog(c);
   if(cur==='inbox')return h+vInbox(c);
   if(cur==='tagged'){const t=tagsOf(c).sort((a,b)=>b.waitingMin-a.waitingMin);return h+`<p class="lede">${plural(t.length,'message')} where someone tagged you in a ${esc(c.name)} creator channel and you haven't replied or reacted yet. These don't count against the coach.</p>`+(t.length?`<div class="list">${t.map(u=>replyItem(c,u)).join('')}</div>`:'<div class="empty">Nobody is waiting on you here.</div>')}
+  if(cur==='mentions')return h+vMentions(c);
   if(cur==='summary')return h+vSummary(c,audits);
   if(cur==='caudit')return h+vCampAudit(c);
   if(cur.startsWith('coach:'))return h+vCoach(c,audits.find(a=>a.name===cur.slice(6)));

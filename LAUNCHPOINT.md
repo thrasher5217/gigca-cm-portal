@@ -115,3 +115,16 @@ in a non-production workspace. Verify `list_onboarding_proofs` and
 warm-up approvals on the next successful CapCut sync if enabled in Settings.
 Never use a production approval or removal as a connectivity test.
 If a write result is ambiguous, verify it in Launchpoint before retrying.
+
+## Coach mentions
+
+Each campaign page gets a read-only **Coach mentions** tab that lists coach messages tagging Ty
+from the last 7 days. The data comes from the same 5-minute MCP message sync, so no new tool
+or pairing is needed. A mention counts as answered once Ty posts in that channel after it.
+Nothing is sent from the tab.
+
+Set these as Railway variables, never in the repo:
+
+- `OWNER_DISCORD_ID`: Ty's Discord user id. The tab stays hidden until this is set.
+- `COACH_DISCORD_IDS` (optional): `id:Name,id:Name`. Without it, any author with a Launchpoint
+  account who is not one of the campaign's creators counts as staff.

@@ -4,6 +4,36 @@ const INTERVAL = 300000;
 const AUDIT_OVERLAP = 40*60000;
 const acknowledgment = /^(?:ok(?:ay)?|okk+|k+|bet|thanks?(?: you)?|thank u|tysm|ty|got it|gotcha|sounds good|will do|no worries|noted|understood|appreciate it|perfect|awesome|cool|great|yep|yup|on it|👍|🙏|❤️|🔥|💪)[\s!.,👍🙏❤️🔥💪]*$/iu;
 const validId = id => typeof id === 'string' && /^\d{15,22}$/.test(id);
+// Coach mentions: a coach tags the owner with <@id> or <@!id>. Quoted lines and code are examples, not tags.
+const MENTION_DAYS = 7;
+function tagsOwner(text, owner) {
+  if (!validId(owner)) return false;
+  const plain = String(text || '').replace(/```[\s\S]*?```/g, ' ').replace(/`[^`\n]*`/g, ' ')
+    .split('\n').filter(line => !/^\s*>/.test(line)).join('\n');
+  return plain.includes('<@'+owner+'>') || plain.includes('<@!'+owner+'>');
+}
+// coaches: Map of Discord id -> name. Without a list, any non-creator with a Launchpoint account counts as staff.
+function coachMentions({ messages, owner, coaches, creatorDiscord, channelName, campaignId, now }) {
+  if (!validId(owner)) return null;
+  const since = now - MENTION_DAYS*86400000, open = new Map(), out = [];
+  const isCoach = m => validId(m.discord) && m.discord !== owner &&
+    (coaches.size ? coaches.has(m.discord) : !!m.author && !creatorDiscord.has(m.discord));
+  for (const m of [...messages].sort((a,b)=>a.t-b.t)) {
+    if (m.discord === owner) {
+      for (const x of open.get(m.channel) || []) { x.answered = true; x.answeredAt = new Date(m.t).toISOString(); }
+      open.delete(m.channel);
+      continue;
+    }
+    if (m.t < since || !isCoach(m) || !tagsOwner(m.text, owner)) continue;
+    const x = { id:campaignId+'-cm-'+m.id, messageId:m.id, channelId:m.channel, channel:'#'+(channelName(m.channel)||m.channel),
+      coach:coaches.get(m.discord) || 'Staff', coachDiscordId:m.discord, at:new Date(m.t).toISOString(),
+      text:m.text.split('<@!'+owner+'>').join('@you').split('<@'+owner+'>').join('@you').slice(0, 600), answered:false, answeredAt:null };
+    out.push(x);
+    open.set(m.channel, [...(open.get(m.channel) || []), x]);
+  }
+  for (const x of out) x.waitingMin = x.answered ? 0 : Math.round((now-Date.parse(x.at))/60000);
+  return out.reverse();
+}
 
 async function activity(call, campaignId, from, to, limit) {
   const messages = new Map();
@@ -30,7 +60,7 @@ async function activity(call, campaignId, from, to, limit) {
   throw Error('Incomplete Discord window');
 }
 
-function campaignMessages({ call, programs, active, pageSize=100, auditAt = () => 0, now = Date.now }) {
+function campaignMessages({ call, programs, active, pageSize=100, auditAt = () => 0, now = Date.now, owner = null, coaches = new Map() }) {
   const cache = new Map(), failures = new Set();
   const running = new Map();
   async function poll(only) {
@@ -54,7 +84,9 @@ function campaignMessages({ call, programs, active, pageSize=100, auditAt = () =
       for (const [k,m] of old?.messages || []) {
         if (m.t < from && m.t > Math.max(audit,to-30*86400000)) next.messages.set(k,m);
       }
-      cache.set(cid, {...next, id, to});
+      // Oldest time this cache fully covers: the new window, extended by retained messages down to the retention floor.
+      const covered = old?.covered !== undefined ? Math.max(Math.min(from, old.covered), audit, to-30*86400000) : from;
+      cache.set(cid, {...next, id, to, covered});
       failures.delete(cid);
     } catch { failures.add(cid); }
     return !failures.has(cid);
@@ -108,8 +140,12 @@ function campaignMessages({ call, programs, active, pageSize=100, auditAt = () =
           channels[m.channel] = {...ch,coach:ch.coach||x.coach,lastStaffMsgAt:new Date(m.t).toISOString(),lastStaffText:m.text};
         }
       }
+      const mentions = coachMentions({ messages:data.messages.values(), owner, coaches, creatorDiscord,
+        channelName:id => channels[id]?.name || byChannel.get(id)?.channel?.replace(/^#/, ''), campaignId:c.id, now:now() });
+      const mentionMeta = mentions ? {coachMentionsFrom:new Date(Math.max(data.covered ?? data.to, now()-MENTION_DAYS*86400000)).toISOString(),
+        coachMentionsSync:status[c.id]} : {};
       return {...c, guildId:data.guild, messageCheckedAt:new Date(data.to).toISOString(),
-        unanswered:[...pending.values()], discord:{...c.discord,channels}};
+        unanswered:[...pending.values()], discord:{...c.discord,channels}, ...(mentions ? {coachMentions:mentions, ...mentionMeta} : {})};
     });
     return {...state,campaigns,messageSync:status};
   }
@@ -121,4 +157,4 @@ function campaignMessages({ call, programs, active, pageSize=100, auditAt = () =
   }
   return { poll, view, current };
 }
-module.exports = { campaignMessages, INTERVAL };
+module.exports = { campaignMessages, tagsOwner, INTERVAL };
