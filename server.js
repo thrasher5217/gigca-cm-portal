@@ -14,6 +14,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
 const writeJson = (f, v) => { fs.writeFileSync(f + '.tmp', JSON.stringify(v)); fs.renameSync(f + '.tmp', f); };
 const lpMcp = require('./lp-mcp');
+const devin = require('./devin');
 const supportRouting = require('./support-routing');
 const { campaignMessages, INTERVAL } = require('./campaign-messages');
 const gcal = require('./calendar'); // Google Calendar via its private iCal link (GOOGLE_CALENDAR_ICS_URL)
@@ -178,8 +179,16 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
     return res.json({ scope: null, offboard: { id: ob.id, guildId: ob.guildId, channelId: ob.channelId, channel: ob.channel, creator: ob.creator, discordName: ob.discordName, discordHandle: ob.discordHandle, text: ob.text } }); }
   const smj = q.find(a => a.type === 'slack_msg' && a.status === 'pending');
   if (smj) { smj.status = 'running'; smj.startedAt = now; writeJson(QUEUE, q); writeJson(RUNNER, rn); return res.json({ scope: null, slackMsg: { id: smj.id, to: smj.to, text: smj.text } }); }
-  const support = supportRouting.claim(q, req.body?.supportChannel, now);
+  const support = supportRouting.claim(q, req.body?.supportChannel, now, req.body?.devinThreads);
   if (support) { writeJson(QUEUE, q); writeJson(RUNNER, rn); return res.json({ scope: null, support }); }
+  if(req.body?.devinThreads===true){
+    const state=readJson(SUPPORT,{});
+    const devinWatch=devin.claim(state,q,now);
+    if(devinWatch){
+      writeJson(SUPPORT,state); writeJson(RUNNER,rn);
+      return res.json({scope:null,devinWatch});
+    }
+  }
   const lsj = q.find(a => a.type === 'lp_stats' && a.status === 'pending');
   if (lsj) { lsj.status = 'running'; lsj.startedAt = now; writeJson(QUEUE, q); writeJson(RUNNER, rn); return res.json({ scope: null, lpStats: { id: lsj.id, programs: lpMcp.programs() } }); }
   const apj = q.find(a => a.type === 'approve_videos' && a.status === 'pending');
@@ -455,6 +464,12 @@ app.post('/api/runner/lpstats/:id', runnerAuth, (req, res) => {
   if (ok) writeJson(LPDASH, { at: now, items, errors });
   res.json({ ok: true });
 });
+app.post('/api/runner/devin/:id',runnerAuth,(req,res)=>{
+  const state=readJson(SUPPORT,{});
+  if(!devin.report(state,req.params.id,req.body?.results,new Date().toISOString())) return res.sendStatus(409);
+  writeJson(SUPPORT,state);
+  res.json({ok:true});
+});
 app.post('/api/runner/support/:id', runnerAuth, (req, res) => {
   const q = getQueue(), a = q.find(x => x.id === req.params.id && x.type === 'tech_support'); if (!a) return res.status(404).json({ error: 'not found' });
   const b = req.body || {}, now = new Date().toISOString(), S = readJson(SUPPORT, {}) || {}; S.seen = S.seen || {};
@@ -464,6 +479,7 @@ app.post('/api/runner/support/:id', runnerAuth, (req, res) => {
     S.log = [{ at: now, ...r, test: !!a.test, author: String(it.author || '').slice(0, 80), channel: String(it.channel || '').slice(0, 80), category: String(it.category || '').slice(0, 80), text: String(it.text || '').slice(0, 300), url: it.url || null }].concat(S.log || []).slice(0, 80);
     if (S.seen[r.id]) S.seen[r.id].status = r.status;
   } // Never retry an ambiguous public post automatically.
+  devin.finish(S,a,Array.isArray(b.results)?b.results.filter(r=>r&&byId[r.id]):[],now,q,b.preflight===true);
   if (a.test) S.lastTest = { at: now, channel: a.test.channel, category: a.test.category, found: (Array.isArray(b.found) ? b.found : []).slice(0, 40).map(f => ({ author: String(f.author || '').slice(0, 80), at: String(f.at || ''), text: String(f.text || '').slice(0, 400), url: /^https:\/\/discord\.com\//.test(String(f.url || '')) ? f.url : null, platform: !!f.platform, why: String(f.why || '').slice(0, 200) })) };
   if (typeof b.connector === 'boolean') S.connector = { at: now, ok: b.connector };
   writeJson(SUPPORT, S);
@@ -1081,7 +1097,7 @@ function queueSupport(list) {
   const C = supportCfg(); if (!C.enabled || !Array.isArray(list)) return 0;
   const S = readJson(SUPPORT, {}) || {}; S.seen = S.seen || {}; const now = Date.now();
   if (!S.since) S.since = new Date(now - 2 * 36e5).toISOString(); // first run: nothing older than 2 hours (no backlog dump on Devin)
-  const q = getQueue(), open = q.find(a => a.type === 'tech_support' && a.status === 'pending' && !a.test && (a.items || []).length < 10);
+  const q = getQueue(), open = q.find(a => a.type === 'tech_support' && a.status === 'pending' && !a.test && a.source!=='manual' && (a.items || []).length < 10);
   const fresh = list.filter(x => x && x.id && x.url && !S.seen[x.id] && Date.parse(x.at) >= Date.parse(S.since) && now - Date.parse(x.at) < 24 * 36e5).slice(0, Math.min(8, 10 - (open?.items?.length || 0))).map(supItem);
   if (fresh.length) {
     if (open) { open.to = C.to; open.items = (open.items || []).concat(fresh).slice(0, 10); }
@@ -1093,7 +1109,7 @@ function queueSupport(list) {
   writeJson(SUPPORT, S); return fresh.length;
 }
 function supportInfo() { const S = readJson(SUPPORT, {}) || {}, q = getQueue().filter(a => a.type === 'tech_support');
-  return { cfg: supportCfg(), log: (S.log || []).slice(0, 25), lastTest: S.lastTest || null, connector: S.connector || null, job: q.slice(-1)[0] || null }; }
+  return { devin:S.devin||{}, cfg: supportCfg(), log: (S.log || []).slice(0, 25), lastTest: S.lastTest || null, connector: S.connector || null, job: q.slice(-1)[0] || null }; }
 app.post('/api/capcut/pause', (req, res) => {
   const paused = !!(req.body || {}).paused, cur = readJson(SETTINGS, {}) || {}; cur.capcutPause = { paused, at: new Date().toISOString() }; writeJson(SETTINGS, cur);
   let cancelled = 0;
@@ -1108,6 +1124,15 @@ app.post('/api/capcut/pause', (req, res) => {
     writeJson(QUEUE, q); writeJson(WELCOMES, W); writeJson(NUDGES, N); }
   console.log(`capcut automations ${paused ? 'paused' : 'resumed'}${cancelled ? ', cancelled ' + cancelled : ''}`);
   res.json({ ok: true, paused, cancelled });
+});
+app.post('/api/coaches/devin',(req,res)=>{
+  if(!req.is('application/json')||req.body?.confirm!==true) return res.sendStatus(400);
+  const state=readJson(SUPPORT,{}),queue=getQueue();
+  const status=devin.request(readJson(STATE,null)?.coaches,req.body.messageId,queue,state,new Date().toISOString());
+  if(!status)return res.status(404).json({error:'Coaches message no longer available'});
+  writeJson(QUEUE,queue);
+  writeJson(SUPPORT,state);
+  res.json({status});
 });
 app.post('/api/support/test', (req, res) => {
   const q = getQueue(); if (q.some(a => a.type === 'tech_support' && ['pending', 'running'].includes(a.status))) return res.status(409).json({ error: 'a tech support run is already waiting or running' });

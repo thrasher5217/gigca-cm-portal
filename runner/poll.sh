@@ -133,7 +133,7 @@ fi
 # Tell the portal whether Chrome is open (scans need it), so it can warn on the sidebar.
 pgrep -x "Google Chrome" >/dev/null 2>&1 && chrome=true || chrome=false
 resp=$(curl -fsS -m 20 -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d "{\"host\":\"$(hostname -s | tr -cd 'A-Za-z0-9._-')\",\"chrome\":$chrome,\"supportChannel\":\"#devin-questions\"}" "$PORTAL/api/runner/claim" 2>&1) || { log "claim failed: ${resp:0:200}"; exit 0; }
+  -d "{\"host\":\"$(hostname -s | tr -cd 'A-Za-z0-9._-')\",\"chrome\":$chrome,\"devinThreads\":true,\"supportChannel\":\"#devin-questions\"}" "$PORTAL/api/runner/claim" 2>&1) || { log "claim failed: ${resp:0:200}"; exit 0; }
 scope=$(json_get "$resp" scope)
 sends=$(json_get "$resp" sends)
 
@@ -222,17 +222,35 @@ if [[ -n "$smid" ]]; then
   exit 0
 fi
 
+# Read-only batched thread checks. No Chrome, posting, or file tools.
+watchid=$(json_get "$resp" devinWatch.id)
+if [[ -n "$watchid" ]]; then
+  threads=$(osascript -l JavaScript -e 'function run(a){return JSON.stringify(JSON.parse(a[0]).devinWatch.threads)}' "$resp") || exit 1
+  prompt="$(<"$DIR/runner/devin-watch.md")"$'\n'"THREADS=$threads"
+  reads="ToolSearch"
+  for provider in claude_ai_Slack slack Slack; do
+    for tool in slack_read_thread slack_read_channel slack_search_channels slack_search_public slack_search_public_and_private slack_read_user_profile slack_get_channel_info; do
+      reads="$reads,mcp__${provider}__${tool}"
+    done
+  done
+  out=$(cd "$DIR" && perl -e 'alarm shift; exec @ARGV' 230 "$CLAUDE" -p "$prompt" --no-session-persistence --permission-mode dontAsk --allowedTools "$reads" 2>/dev/null)
+  result=$(print -r -- "$out" | awk '/^DEVIN_JSON_START$/{f=1;next}/^DEVIN_JSON_END$/{f=0}f')
+  [[ -n "$result" ]] || result='{"results":[]}'
+  print -r -- "$result" | curl -fsS -m 20 -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" --data-binary @- "$PORTAL/api/runner/devin/$watchid" >/dev/null 2>&1 || log "Devin thread check could not report"
+  exit 0
+fi
+
 # Tech support: platform questions from the Launchpoint Coaches server -> post in public #devin-questions (runner/support.md).
 tsid=$(json_get "$resp" support.id)
 if [[ -n "$tsid" ]]; then
   TSIN="$CONF/support-in.json"; TSOUT="$CONF/support-out.json"
-  tsfail() { local body; body=$(osascript -l JavaScript -e 'function run(a){return JSON.stringify({ok:false,detail:a[0]})}' "$1")
+  tsfail() { local body; body=$(osascript -l JavaScript -e 'function run(a){return JSON.stringify({ok:false,detail:a[0],preflight:a[1]==="preflight"})}' "$1" "${2:-}")
     curl -fsS -m 20 -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d "$body" "$PORTAL/api/runner/support/$tsid" >/dev/null 2>&1; log "tech support failed: $1"; }
   log "tech support start id=$tsid"
   git -C "$DIR" pull --ff-only -q >/dev/null 2>&1 || log "git pull failed; using the scripts already here"
-  [[ -x "$CLAUDE" ]] || { tsfail "Claude Code is not installed on the Mac Mini"; exit 1; }
-  osascript -l JavaScript -e 'function run(a){return JSON.stringify(JSON.parse(a[0]).support)}' "$resp" > "$TSIN" 2>/dev/null || { tsfail "could not read the job"; exit 0; }
-  [[ "$(json_get "$resp" support.to)" == '#devin-questions' ]] || { tsfail "Unexpected support destination"; exit 0; }
+  [[ -x "$CLAUDE" ]] || { tsfail "Claude Code is not installed on the Mac Mini" preflight; exit 1; }
+  osascript -l JavaScript -e 'function run(a){return JSON.stringify(JSON.parse(a[0]).support)}' "$resp" > "$TSIN" 2>/dev/null || { tsfail "could not read the job" preflight; exit 0; }
+  [[ "$(json_get "$resp" support.to)" == '#devin-questions' ]] || { tsfail "Unexpected support destination" preflight; exit 0; }
   export GIGACM_SUPPORT_JOB="$tsid"
   prompt="$(<"$DIR/runner/support.md")"$'\n\n'"SUPPORT_FILE=$TSIN"
   out=$(cd "$DIR" && perl -e 'alarm shift; exec @ARGV' 1320 "$CLAUDE" -p "$prompt" --chrome --no-session-persistence --add-dir "$CONF" \
