@@ -42,7 +42,12 @@ function videoInbox({call,active,now=Date.now}){
     },
     view(){
       if(!active()) return null;
-      return {...current,failed:failed||!!(current&&now()-Date.parse(current.at)>600000)};
+      if(!current) return {failed};
+      // Partition at read time, including while the next MCP check is delayed.
+      // The current revision's submission time starts a new 72-hour window.
+      const time=now(),cutoff=time-72*3600000,items=[],archive=[];
+      for(const v of current.items) (Date.parse(v.submittedAt)<=cutoff?archive:items).push(v);
+      return {at:current.at,items,archive,failed:failed||time-Date.parse(current.at)>600000};
     }
   };
 }

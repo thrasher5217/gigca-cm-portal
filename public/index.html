@@ -1138,16 +1138,19 @@ function replyItem(c,u){const done=sentIds.has(u.id)||copied.has(u.id), url=msgU
     <textarea id="d_${esc(u.id)}" style="margin-top:10px" placeholder="${u.nr?'Write a follow-up…':'Write a reply…'}" ${busy?'disabled':''}>${esc(busy?sd.text:u.draft||'')}</textarea>
     <div class="actions">${canSend?`<button class="pri sm" data-sendreply="${esc(u.id)}" data-camp="${c.id}" ${busy?'disabled':''}>${busy?'Sending…':sd&&sd.status==='failed'?'Try again':'Send'}</button><button class="sm" data-copyreply="${esc(u.id)}" data-url="${esc(url||'')}">${done?'Copied ✓':'Copy & open'}</button>`:`<button class="pri sm" data-copyreply="${esc(u.id)}" data-url="${esc(url||'')}">${done?'Copied ✓ · copy again':'Copy reply & open in Discord'}</button>`}${sd?sendTag(sd):''}${openLink(url,!!u.messageId)}<span class="sp"></span>${readBtn(unKey(u),u.creator+' '+u.channel,c,u)}${u.channelId?`<button class="sm ghost" data-recheck="${esc(u.channelId)}" data-camp="${c.id}">↻ Recheck</button>`:''}<span class="hint">${u.draft?'AI draft':'No draft'}</span></div></div></div>`
 }
-let videoScope='mine';
+let videoScope='mine', videoFolder='queue';
 function vPendingVideos(c){
   const feed=S.capcutVideos;
   if(!feed)return '<div class="empty">Video checks are paused or Launchpoint MCP is unavailable.</div>';
-  const all=feed.items||[], mine=myVideos(), list=videoScope==='all'?all:mine;
+  const archive=videoFolder==='archive', all=(archive?feed.archive:feed.items)||[];
+  const mine=all.filter(v=>v.mine), list=videoScope==='all'?all:mine;
+  const count=rows=>(rows||[]).filter(v=>videoScope==='all'||v.mine).length;
   let h=`<div class="bar"><div class="seg"><span data-videoscope="mine" class="${videoScope==='mine'?'on':''}">My creators<i>${mine.length}</i></span><span data-videoscope="all" class="${videoScope==='all'?'on':''}">Everyone<i>${all.length}</i></span></div><span class="sp"></span><span class="hint">Launchpoint · ${feed.at?'checked '+ago(feed.at):'waiting for first sync'}</span></div>`;
+  h+=`<div class="bar"><div class="seg"><span data-videofolder="queue" class="${archive?'':'on'}">Queue<i>${count(feed.items)}</i></span><span data-videofolder="archive" class="${archive?'on':''}">Archive<i>${count(feed.archive)}</i></span></div></div>`;
   if(feed.failed)h+='<p class="lede amb">Video check delayed. '+(feed.at?'Showing the last successful check.':'No results available yet.')+'</p>';
   if(!feed.at)return h;
-  h+='<p class="lede">Pending CapCut submissions, including Discord bot notifications. Only your creators count toward your badge. Reviewed videos leave this list on the next sync.</p>';
-  if(!list.length)return h+'<div class="empty">No videos awaiting review in this view.</div>';
+  h+=archive?'<p class="lede">Pending for at least 72 hours. These videos stay in Launchpoint and are excluded from your badge.</p>':'<p class="lede">Only your creators count toward your badge. Pending videos move to Archive after 72 hours. A new submission restarts the clock.</p>';
+  if(!list.length)return h+`<div class="empty">${archive?'No archived videos in this view.':'No videos awaiting review in this view.'}</div>`;
   return h+'<div class="list">'+list.map(v=>{
     const url=msgUrl(c,v);
     return `<div class="item">${av(v.creator)}<div><div class="ihead"><b>${esc(v.creator)}</b><span class="meta">${esc(v.coach)}</span><span class="sp"></span><span class="tag amb">${ago(v.submittedAt)}</span></div>
@@ -2516,7 +2519,7 @@ async function sendTo(ids,text){
 }
 async function rescan(scope){if(await act([{type:'rescan',scope}]))toast(fireMsg());$('#menu').classList.remove('on');render()}
 document.addEventListener('click',async e=>{
-  const t=e.target.closest('[data-txsave],[data-txtest],[data-videoscope],[data-coachmcp],[data-coachread],[data-rescan],[data-recheck],[data-copyreply],[data-welcome],[data-copyta],[data-bulk],[data-cancel],[data-fc],[data-ff],[data-who],[data-tf],[data-markread],[data-unread],[data-showread],[data-sendreply],[data-sendcoach],[data-cof],[data-sendwelcome],[data-rank],[data-clearq],[data-rcamp],[data-runaudit],[data-openmenu],[data-fullaudit],[data-jobinfo],[data-jobclose],[data-jobstop],[data-det],[data-detclose],[data-dismiss],[data-brief],[data-chat],[data-savesettings],[data-resetsettings],[data-mmsend],[data-mmreset],[data-offboard],[data-calday],[data-ccheck],[data-ccsave],[data-fvw],[data-askchip],[data-asknew],[data-askhide],[data-askshow],[data-askcopy],[data-payopen],[data-saverates],[data-apsave],[data-vasave],[data-vapprnow],[data-dvsave],[data-dvnow],[data-ccpause],[data-lpdash],[data-tssave],[data-tstest],[data-nusave],[data-mcsave],[data-awsave],[data-pgsave],[data-pgtest],[data-pgprev],[data-incopen],[data-fmc],[data-fmf],[data-fmopen],[data-fmrefresh],[data-savetpl],[data-weeklysend],#mm_send,#scanbtn,#runparts')||e.target, d=t.dataset||{};
+  const t=e.target.closest('[data-txsave],[data-txtest],[data-videofolder],[data-videoscope],[data-coachmcp],[data-coachread],[data-rescan],[data-recheck],[data-copyreply],[data-welcome],[data-copyta],[data-bulk],[data-cancel],[data-fc],[data-ff],[data-who],[data-tf],[data-markread],[data-unread],[data-showread],[data-sendreply],[data-sendcoach],[data-cof],[data-sendwelcome],[data-rank],[data-clearq],[data-rcamp],[data-runaudit],[data-openmenu],[data-fullaudit],[data-jobinfo],[data-jobclose],[data-jobstop],[data-det],[data-detclose],[data-dismiss],[data-brief],[data-chat],[data-savesettings],[data-resetsettings],[data-mmsend],[data-mmreset],[data-offboard],[data-calday],[data-ccheck],[data-ccsave],[data-fvw],[data-askchip],[data-asknew],[data-askhide],[data-askshow],[data-askcopy],[data-payopen],[data-saverates],[data-apsave],[data-vasave],[data-vapprnow],[data-dvsave],[data-dvnow],[data-ccpause],[data-lpdash],[data-tssave],[data-tstest],[data-nusave],[data-mcsave],[data-awsave],[data-pgsave],[data-pgtest],[data-pgprev],[data-incopen],[data-fmc],[data-fmf],[data-fmopen],[data-fmrefresh],[data-savetpl],[data-weeklysend],#mm_send,#scanbtn,#runparts')||e.target, d=t.dataset||{};
   if(d.dismiss){e.preventDefault();const ids=d.dismiss.split(',');(S.queue||[]).forEach(a=>{if(ids.includes(a.id))a.dismissed=true});render();
     if(live)try{const r=await fetch('api/actions/dismiss',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids})});if(!r.ok)throw 0;await load()}catch(err){toast('Could not clear it')}return}
   if(d.chat){if(d.chat==='open')CHATOPEN=true;else if(d.chat==='close')CHATOPEN=false;else if(d.chat==='clear')CHAT=[];renderChat();return}
@@ -2639,6 +2642,7 @@ document.addEventListener('click',async e=>{
   else if(d.cancel){if(live){await fetch('api/actions/'+d.cancel,{method:'DELETE'});await load()}}
   else if(d.fc){F.camp=d.fc;render()}
   else if(d.ff){F.flag=d.ff;render()}
+  else if(d.videofolder){videoFolder=d.videofolder;render()}
   else if(d.videoscope){videoScope=d.videoscope;render()}
   else if(d.who){WHO[d.wc]=d.who;render()}
   else if(d.tf){TF=d.tf;render()}
@@ -2667,7 +2671,7 @@ document.addEventListener('change',e=>{
 document.addEventListener('submit',e=>{if(e.target.id==='askform'){e.preventDefault();const v=ASKQ.trim();if(v&&!CHATBUSY&&S.chat&&S.chat.enabled){ASKQ='';askChat(v.slice(0,2000),ASKC)}return}if(e.target.id==='chatform'){e.preventDefault();const q=$('#chatq'),v=q&&q.value.trim();if(v&&!CHATBUSY)askChat(v.slice(0,2000))}});
 document.addEventListener('input',e=>{const d=e.target.dataset||{};if(e.target.id==='askq'){ASKQ=e.target.value;e.target.style.height='auto';e.target.style.height=Math.min(220,e.target.scrollHeight)+'px';const b=$('#asksend');if(b)b.disabled=!(ASKQ.trim()&&S.chat&&S.chat.enabled&&!CHATBUSY)}if(d.mmtext!=null)MMD[d.mmtext]=e.target.value;if(d.offtext!=null)OFFD[d.offtext]=e.target.value;if(e.target.id==='tpl_clientCheck')TPLD.clientCheck=e.target.value;if(e.target.id==='tpl_weekly')TPLD.weekly=e.target.value;if(e.target.id==='fmq'){FMQ=e.target.value;clearTimeout(window.__fmq);window.__fmq=setTimeout(()=>{render();const i=$('#fmq');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}},250)}if(d.setname!=null&&SET)SET[+d.setname].name=e.target.value;if(e.target.id==='wl_text'){WLT[e.target.dataset.c]=e.target.value;$('#wl_prev').innerHTML=mentions(fill(e.target.value,'Jordan'))}});
 document.addEventListener('keydown',e=>{if(e.target&&e.target.id==='askq'&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();const f=$('#askform');if(f)f.requestSubmit();return}if(e.key==='Escape'){$('#menu').classList.remove('on');JOB=null;renderJob();DET=null;renderDet()}});
-addEventListener('hashchange',()=>{document.body.classList.remove('navopen');if(route().v==='today')CHATOPEN=false;render();renderChat();scrollTo(0,0)});
+addEventListener('hashchange',()=>{if(route().v==='capcut'&&route().sub==='videos'){videoFolder='queue';videoScope='mine'}document.body.classList.remove('navopen');if(route().v==='today')CHATOPEN=false;render();renderChat();scrollTo(0,0)});
 load();
 setInterval(()=>{if(live&&!typing()&&!$('#menu').classList.contains('on'))load()},30000);
 </script>

@@ -7,7 +7,7 @@ const sample={offerId:campaign,id:'v1',revisionId:'r1',mediaType:'video',creator
   discordMessageUrl:'https://discord.com/channels/1569756845319520387/'+channel+'/'+message};
 const page=rows=>({totalRows:rows.length,rows,partial:false,truncated:false,next:null,nextResultCursor:null});
 test('only pending CapCut videos, all coaches visible, only mine counted, and fixed read scope',async()=>{
-  const videos=videoInbox({active:()=>true,call:async(name,args)=>{
+  const videos=videoInbox({now:()=>Date.parse(sample.submittedAt)+7200000,active:()=>true,call:async(name,args)=>{
     assert.equal(name,'internal_dashboard_list_review_drafts');
     assert.equal(args.tab,'needs_review');
     assert.equal(args.campaignId,campaign);
@@ -27,7 +27,7 @@ test('only pending CapCut videos, all coaches visible, only mine counted, and fi
 });
 test('a replacement counts once, partial failure keeps alerts, decision removes them',async()=>{
   let result=page([sample,{...sample,revisionId:'r2',submittedAt:'2026-12-21T13:00:00Z'}]),calls=0;
-  const videos=videoInbox({active:()=>true,call:async()=>{calls++;return result}});
+  const videos=videoInbox({now:()=>Date.parse(sample.submittedAt)+7200000,active:()=>true,call:async()=>{calls++;return result}});
   await Promise.all([videos.poll(),videos.poll()]);
   assert.equal(calls,1);
   assert.deepEqual(videos.view().items.map(x=>x.revision),['r2']);
@@ -45,4 +45,21 @@ test('a paused portal makes no draft requests',async()=>{
   const videos=videoInbox({active:()=>false,call:async()=>{calls++}});
   await videos.poll();
   assert.equal(calls,0);assert.equal(videos.view(),null);
+});
+test('archive starts at exactly 72 hours, without another poll, and resets on resubmission',async()=>{
+  let time=Date.parse(sample.submittedAt)+72*3600000-1, result=page([sample]);
+  const inbox=videoInbox({now:()=>time,active:()=>true,call:async()=>result});
+  await inbox.poll();
+  assert.equal(inbox.view().items.length,1);
+  assert.equal(inbox.view().archive.length,0);
+  time++;
+  assert.equal(inbox.view().items.length,0);
+  assert.equal(inbox.view().archive.length,1);
+  result=page([{...sample,revisionId:'new',submittedAt:new Date(time).toISOString()},sample]);
+  await inbox.poll();
+  assert.equal(inbox.view().archive.length,0);
+  assert.equal(inbox.view().items[0].revision,'new');
+  time+=72*3600000;
+  result=page([]);await inbox.poll();
+  assert.equal(inbox.view().archive.length,0);
 });
