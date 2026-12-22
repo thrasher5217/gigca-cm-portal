@@ -1365,7 +1365,7 @@ function vQueue(id){
 
 /* ---------- Launchpoint Coaches server ---------- */
 const COKIND={update:['Update',''],mention:['@ you','red'],'your channel':['Your channel','acc'],leadership:['Leadership','amb'],question:['Unanswered question','']};
-const coGroup=it=>{const c=it.category||'';const k=CAMPS.find(k=>new RegExp(NAMES[k],'i').test(c));return k?NAMES[k]:/ugc op|\bops\b|admin/i.test(c)?'Ops':c.replace(/[^\p{L}\p{N} ]/gu,'').trim()||'Other'};
+const coGroup=it=>{const c=it.category||'';if(it.watch!==undefined)return c;const k=CAMPS.find(k=>new RegExp(NAMES[k],'i').test(c));return k?NAMES[k]:/ugc op|\bops\b|admin/i.test(c)?'Ops':c.replace(/[^\p{L}\p{N} ]/gu,'').trim()||'Other'};
 let COF='all';
 function coachesTime(at){
   return new Date(at).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit',timeZone:'America/Chicago',timeZoneName:'short'});
@@ -1395,6 +1395,7 @@ function vCoaches(){
   const tracker=askTracker();
   const groups=[...new Set([...(C.summaries||[]).map(x=>x.name),...all.map(coGroup)])], cur=COF==='all'||groups.includes(COF)?COF:'all', list=all.filter(it=>cur==='all'||coGroup(it)===cur).sort((a,b)=>Date.parse(b.lastAt)-Date.parse(a.lastAt));
   let h=head+`<div class="bar"><div class="seg">${[['all','Everything'],...groups.map(g=>[g,g])].map(([k,l])=>{const n=all.filter(it=>k==='all'||coGroup(it)===k);return `<span class="${cur===k?'on':''}" data-cof="${esc(k)}">${esc(l)}<i class="${n.some(it=>it.kind==='mention'||it.kind==='your channel')?'red':''}">${n.length}</i></span>`}).join('')}</div></div>`;
+  if(synced&&list.length)h+=`<div class="bar"><button class="sm" data-coachread="${esc(cur)}">✓ Mark all as read · ${esc(cur==='all'?'Everything':cur)} (${list.length})</button></div>`;
   const pc={id:'coaches'}, row=(it,extra)=>{const url=`https://discord.com/channels/${G}/${it.channelId}${it.messageId?'/'+it.messageId:''}`,sd=sendOf(pc,it),sent=!!C.replied?.[it.messageId]||sd?.status==='done',busy=sent||sd?.status==='pending'||sd?.status==='running',k=COKIND[it.kind]||[it.kind,''];
     return `<div class="item">${av(it.from)}<div><div class="ihead"><b>${esc(it.people&&it.people.length>1?it.people.join(', '):it.from)}</b><span class="meta">${esc(it.channel)} · ${esc(it.category)}</span><span class="tag ${k[1]}">${esc(k[0])}</span><span class="sp"></span><span class="tag ${waitCls(it.waitingMin)}">${wait(it.waitingMin)}</span></div>
     <div class="quote">${mentions(it.text)}</div>${it.context?`<div class="ctx">You last said: ${esc(it.context)}</div>`:''}
@@ -1402,7 +1403,7 @@ function vCoaches(){
     <div class="actions"><button class="pri sm" data-sendcoach="${esc(it.id)}" ${busy?'disabled':''}>${sent?'Sent':busy?'Sending…':sd&&sd.status==='failed'?'Try again':'Send'}</button><button class="sm" data-copyreply="${esc(it.id)}" data-url="${esc(url)}">${copied.has(it.id)?'Copied ✓':'Copy & open'}</button>${sd?sendTag(sd):''}<a class="lk" href="${esc(url)}" target="_blank" rel="noopener">Open message ↗</a><span class="sp"></span>${readBtn(coKey(it),it.from+' '+it.channel)}<span class="hint">${it.draft?'AI draft':''}</span></div>`}</div></div>`};
   h+=list.length?`<p class="lede">${plural(list.length,'unread message')}${cur==='all'?'':' in '+esc(cur)}. Send posts your reply in that channel from the Mac Mini, as you.</p><div class="list">${list.map(it=>row(it)).join('')}</div>`:'<div class="empty">No unread messages in this view.</div>';
   const history=coachStatus(C,cur)+tracker;
-  return h+readSection(S.readCoach||[],coKey,(it,btn)=>row(it,btn))+(synced?(C.historyAt?`<details><summary>Archived coach status and requests · ${ago(C.historyAt)}</summary>${history}</details>`:''):history);
+  return h+readSection((S.readCoach||[]).filter(m=>cur==='all'||coGroup(m)===cur),coKey,(it,btn)=>row(it,btn))+(synced?(C.historyAt?`<details><summary>Archived coach status and requests · ${ago(C.historyAt)}</summary>${history}</details>`:''):history);
 }
 // Coach / CM status from the Coaches server: last active, EOD reports (weekdays, ET), weekly audit, your asks they haven't answered.
 function coachStatus(C,cur){const P=(C.people||[]).filter(x=>cur==='all'||x.campaigns.some(c=>coGroup({category:c})===cur));
@@ -2492,7 +2493,7 @@ async function sendTo(ids,text){
 }
 async function rescan(scope){if(await act([{type:'rescan',scope}]))toast(fireMsg());$('#menu').classList.remove('on');render()}
 document.addEventListener('click',async e=>{
-  const t=e.target.closest('[data-txsave],[data-txtest],[data-coachmcp],[data-rescan],[data-recheck],[data-copyreply],[data-welcome],[data-copyta],[data-bulk],[data-cancel],[data-fc],[data-ff],[data-who],[data-tf],[data-markread],[data-unread],[data-showread],[data-sendreply],[data-sendcoach],[data-cof],[data-sendwelcome],[data-rank],[data-clearq],[data-rcamp],[data-runaudit],[data-openmenu],[data-fullaudit],[data-jobinfo],[data-jobclose],[data-jobstop],[data-det],[data-detclose],[data-dismiss],[data-brief],[data-chat],[data-savesettings],[data-resetsettings],[data-mmsend],[data-mmreset],[data-offboard],[data-calday],[data-ccheck],[data-ccsave],[data-fvw],[data-askchip],[data-asknew],[data-askhide],[data-askshow],[data-askcopy],[data-payopen],[data-saverates],[data-apsave],[data-vasave],[data-vapprnow],[data-dvsave],[data-dvnow],[data-ccpause],[data-lpdash],[data-tssave],[data-tstest],[data-nusave],[data-mcsave],[data-awsave],[data-pgsave],[data-pgtest],[data-pgprev],[data-incopen],[data-fmc],[data-fmf],[data-fmopen],[data-fmrefresh],[data-savetpl],[data-weeklysend],#mm_send,#scanbtn,#runparts')||e.target, d=t.dataset||{};
+  const t=e.target.closest('[data-txsave],[data-txtest],[data-coachmcp],[data-coachread],[data-rescan],[data-recheck],[data-copyreply],[data-welcome],[data-copyta],[data-bulk],[data-cancel],[data-fc],[data-ff],[data-who],[data-tf],[data-markread],[data-unread],[data-showread],[data-sendreply],[data-sendcoach],[data-cof],[data-sendwelcome],[data-rank],[data-clearq],[data-rcamp],[data-runaudit],[data-openmenu],[data-fullaudit],[data-jobinfo],[data-jobclose],[data-jobstop],[data-det],[data-detclose],[data-dismiss],[data-brief],[data-chat],[data-savesettings],[data-resetsettings],[data-mmsend],[data-mmreset],[data-offboard],[data-calday],[data-ccheck],[data-ccsave],[data-fvw],[data-askchip],[data-asknew],[data-askhide],[data-askshow],[data-askcopy],[data-payopen],[data-saverates],[data-apsave],[data-vasave],[data-vapprnow],[data-dvsave],[data-dvnow],[data-ccpause],[data-lpdash],[data-tssave],[data-tstest],[data-nusave],[data-mcsave],[data-awsave],[data-pgsave],[data-pgtest],[data-pgprev],[data-incopen],[data-fmc],[data-fmf],[data-fmopen],[data-fmrefresh],[data-savetpl],[data-weeklysend],#mm_send,#scanbtn,#runparts')||e.target, d=t.dataset||{};
   if(d.dismiss){e.preventDefault();const ids=d.dismiss.split(',');(S.queue||[]).forEach(a=>{if(ids.includes(a.id))a.dismissed=true});render();
     if(live)try{const r=await fetch('api/actions/dismiss',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids})});if(!r.ok)throw 0;await load()}catch(err){toast('Could not clear it')}return}
   if(d.chat){if(d.chat==='open')CHATOPEN=true;else if(d.chat==='close')CHATOPEN=false;else if(d.chat==='clear')CHAT=[];renderChat();return}
@@ -2580,6 +2581,25 @@ document.addEventListener('click',async e=>{
       toast(sc?(j.cancelled?`Cancelled ${plural(j.cancelled,'waiting scan')}`:'No scans were waiting'):`Queue cleared · ${j.cancelled} cancelled, ${j.removed} removed`);if(sc)$('#menu').classList.remove('on');await load()}catch(e){toast('Failed: '+e.message)}}
   else if(d.rcamp){RCAMP=d.rcamp;render()}
   else if(d.runaudit){if(await act([{type:'audit',range:arangeReq()}])){toast(live?'Audit queued · the Mac Mini writes it once it is free (a few minutes)':'Audit queued (preview)');render()}}
+  else if(d.coachread){
+    const section=d.coachread, rows=(S.coachItems||[]).filter(m=>section==='all'||m.category===section);
+    if(!rows.length)return;
+    const label=section==='all'?'all Coaches sections':section;
+    const draft=rows.some(m=>document.getElementById('d_'+m.id)?.value.trim());
+    if(!confirm(`Mark ${plural(rows.length,'message')} in ${label} as read in GigaCM?${draft?' Unsent drafts in this view will be cleared.':''}`))return;
+    t.disabled=true;
+    try{
+      if(live){
+        const r=await fetch('api/coaches/read',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({section,ids:rows.map(m=>m.messageId)})});
+        if(!r.ok)throw Error((await r.json()).error);
+      }
+      S.read ||= {};
+      for(const m of rows)S.read[coKey(m)]={at:new Date().toISOString(),label:m.from+' '+m.channel};
+      applyRead(); render(); toast('Marked read · '+label);
+      if(live)await load();
+    }catch(err){toast(err.message||'Could not save read status')}
+    finally{t.disabled=false}
+  }
   else if(d.cof){COF=d.cof;render()}
   else if(d.rank){OPENR.has(d.rank)?OPENR.delete(d.rank):OPENR.add(d.rank);render()}
   else if(d.sendcoach){const it=(S.coachItems||[]).find(x=>x.id===d.sendcoach),ta=$('#d_'+CSS.escape(d.sendcoach)),text=ta?ta.value:'';

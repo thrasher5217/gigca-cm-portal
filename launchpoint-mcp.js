@@ -117,7 +117,10 @@ async function call(name, args) {
   if (mini) {
     const coaches = direct() && name==='internal_dashboard_get_discord_server_audit' &&
       args?.server==='coaches' && args.view==='messages';
-    if (!coaches && !reads.has(name)) throw Error('Mini and Railway OAuth only permit reads');
+    const names = direct() && name==='internal_dashboard_get_discord_context' &&
+      args?.server==='campaign' && args.limit===50 &&
+      JSON.stringify(args.fields)===JSON.stringify(['connected','messages.authorId','messages.authorName']);
+    if (!coaches && !names && !reads.has(name)) throw Error('Mini and Railway OAuth only permit reads');
     if (oauth?.status() === 'reauthorize') throw Error('Launchpoint pairing required');
     if (!direct()) return mini.request(name,args);
   }

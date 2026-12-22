@@ -645,7 +645,9 @@ const coachProblems=new Map([
   ['Incomplete Coaches page','Incomplete MCP page'],
   ['Scope changed','Channel map changed during sync']
 ]);
+const {senderNames,markSection}=require('./coaches-inbox');
 const coachesSync=require('./coaches-messages').coachesMessages({
+  resolveNames:senderNames({call:transport.call,programs:lpMcp.programs(),rosters:()=>readJson(STATE,null)?.campaigns||[]}),
   onRead:at=>{coachesStatus.readAt=at; coachesStatus.pages++;},
   call:async(name,args)=>{
     try { return await transport.call(name,args); }
@@ -710,7 +712,12 @@ if (lpMcp.enabled()) {
   setTimeout(tick, 1000);
   setInterval(tick, INTERVAL);
 }
-app.get('/api/state', (req, res) => res.json({ ...messages.view(getState()), coachesStatus, coachesError:!!coachesStatus.problem, mcpConfigured:lpMcp.enabled(), mcpOAuth:oauth?.status(), mcpMini:mini && !transport.direct() && oauth?.status()!=='reauthorize' ? {online:mini.online()} : null, mcpWrites:lpMcp.writes(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), autoWelcome: { enabled: (readJson(SETTINGS, {}) || {}).autoWelcome !== false, status: welcomeStatus(), sent: Object.entries(readJson(WELCOMES, {})).slice(-20).map(([id, v]) => ({ channelId: id, ...v })) }, mineCheck: mineCfg(), devinReminder: { cfg: remindCfg(), log: (readJson(SLACKLOG, { items: [] }).items || []).slice(0, 10), job: getQueue().filter(a => a.type === 'slack_msg').slice(-1)[0] || null }, videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg(), job: getQueue().filter(a => a.type === 'approve_videos').slice(-1)[0] || null }, applications: readJson(APPS, null), ops: readJson(OPS, {}), texts: textsInfo(), capcutPause: ccPause(), lpDash: readJson(LPDASH, null), support: supportInfo(), nudges: { cfg: nudgeCfg(), slots: Object.entries((readJson(NUDGES, {}) || {}).slots || {}).sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, 6).map(([k, v]) => ({ key: k, ...v })) }, settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
+function portalState(){
+  const state=messages.view(getState());
+  if(state.coaches) delete state.coaches.authorIds;
+  return state;
+}
+app.get('/api/state', (req, res) => res.json({ ...portalState(), coachesStatus, coachesError:!!coachesStatus.problem, mcpConfigured:lpMcp.enabled(), mcpOAuth:oauth?.status(), mcpMini:mini && !transport.direct() && oauth?.status()!=='reauthorize' ? {online:mini.online()} : null, mcpWrites:lpMcp.writes(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), autoWelcome: { enabled: (readJson(SETTINGS, {}) || {}).autoWelcome !== false, status: welcomeStatus(), sent: Object.entries(readJson(WELCOMES, {})).slice(-20).map(([id, v]) => ({ channelId: id, ...v })) }, mineCheck: mineCfg(), devinReminder: { cfg: remindCfg(), log: (readJson(SLACKLOG, { items: [] }).items || []).slice(0, 10), job: getQueue().filter(a => a.type === 'slack_msg').slice(-1)[0] || null }, videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg(), job: getQueue().filter(a => a.type === 'approve_videos').slice(-1)[0] || null }, applications: readJson(APPS, null), ops: readJson(OPS, {}), texts: textsInfo(), capcutPause: ccPause(), lpDash: readJson(LPDASH, null), support: supportInfo(), nudges: { cfg: nudgeCfg(), slots: Object.entries((readJson(NUDGES, {}) || {}).slots || {}).sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, 6).map(([k, v]) => ({ key: k, ...v })) }, settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
 // Ops POC tab: one JSON doc (checklists, clients, strikes, payouts, approvals, EOD). Each save replaces one top-level key.
 const OPS = path.join(DATA_DIR, 'ops.json');
 const OPS_KEYS = ['checks', 'clients', 'cmsgs', 'strikes', 'actions', 'bottle', 'gated', 'devin', 'pay', 'fraud', 'eod', 'facts', 'meet', 'setup', 'dir', 'visits'];
@@ -819,6 +826,13 @@ app.post('/api/settings', (req, res) => {
   if (b.clientCallMatch && typeof b.clientCallMatch === 'object') { cur.clientCallMatch = cur.clientCallMatch || {};
     for (const [k, v] of Object.entries(b.clientCallMatch).slice(0, 20)) if (/^[a-z0-9-]{1,30}$/.test(k)) cur.clientCallMatch[k] = String(v || '').slice(0, 120); }
   writeJson(SETTINGS, cur); res.json(getSettings());
+});
+app.post('/api/coaches/read', (req,res)=>{
+  const {section,ids}=req.body||{}, read=readJson(READ,{});
+  const count=markSection(readJson(STATE,null)?.coaches,read,section,ids,new Date().toISOString());
+  if(count===null) return res.status(409).json({error:'Messages changed. Refresh and try again.'});
+  if(count) writeJson(READ,read);
+  res.json({count});
 });
 app.post('/api/read', (req, res) => {
   const b = req.body || {}, key = String(b.key || '');

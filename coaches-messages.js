@@ -29,16 +29,16 @@ function directory(channels, map, campaigns) {
   return {allowed,generals,known,missing};
 }
 
-function coachesMessages({call,load,save,mapping,campaigns,onRead=()=>{},now=Date.now}) {
+function coachesMessages({call,load,save,mapping,campaigns,resolveNames,onRead=()=>{},now=Date.now}) {
   let running;
   async function sync() {
     const map=mapping(), end=now(), old=load()||{}, active=campaigns();
     if(map?.guildId!==GUILD||!map.parents||!(Date.parse(map.at)>end-DAY)) throw Error('Sidebar needed');
     const scope=JSON.stringify([active,map.parents]);
     const key=require('node:crypto').createHash('sha256').update(scope).digest('hex');
-    const since=old.mapKey===key?Date.parse(old.scannedAt):0;
+    const since=old.mapKey===key && (!resolveNames||old.authorIds)?Date.parse(old.scannedAt):0;
     const start=since?Math.max(end-7*DAY,since-15*60000):end-DAY;
-    const rows=new Map();
+    const rows=new Map(), authorIds={};
     let dir,readAt,offset=0;
     for(;;) {
       const page=await call(TOOL,{server:'coaches',view:'messages',from:iso(start),to:iso(end),limit:50,offset});
@@ -55,6 +55,7 @@ function coachesMessages({call,load,save,mapping,campaigns,onRead=()=>{},now=Dat
         if(!c||m.authorId===TY||m.deletedAt) continue;
         const body=String(m.content||''), mention=tag.test(body);
         if(!c.watch&&!mention) continue;
+        authorIds[m.messageId]=m.authorId;
         rows.set(m.messageId,{...c,id:'co-'+m.messageId,messageId:m.messageId,
           lastAt:iso(time),kind:mention?'mention':'update',from:'Discord · '+m.authorId.slice(-4),
           text:body.replace(new RegExp(tag.source,'g'),'@Ty').slice(0,4000)||'Open attachment in Discord'});
@@ -72,6 +73,18 @@ function coachesMessages({call,load,save,mapping,campaigns,onRead=()=>{},now=Dat
         rows.set(m.messageId,{...m,...current});
     }
     const items=[...rows.values()].sort((a,b)=>Date.parse(b.lastAt)-Date.parse(a.lastAt));
+    if(resolveNames){
+      const prior=new Map((old.items||[]).map(m=>[m.messageId,m]));
+      for(const m of items){
+        const id=old.authorIds?.[m.messageId];
+        if(valid(id)) {
+          authorIds[m.messageId] ||= id;
+          if(id===authorIds[m.messageId] && prior.has(m.messageId)) m.from=prior.get(m.messageId).from;
+        }
+      }
+      await resolveNames(items,authorIds,active);
+      if(mapping()?.at!==map.at || JSON.stringify(campaigns())!==JSON.stringify(active)) throw Error('Scope changed');
+    }
     const recent=items.filter(m=>Date.parse(m.lastAt)>=end-DAY);
     const summaries=[...active,{name:'Ops'}].map(p=>{
       const group=recent.filter(m=>m.category===p.name);
@@ -79,10 +92,12 @@ function coachesMessages({call,load,save,mapping,campaigns,onRead=()=>{},now=Dat
         count:group.length,mentions:group.filter(m=>m.kind==='mention').length,
         latest:group[0]?.text.slice(0,180),channel:group[0]?.channel};
     });
+    // Directory names are for the portal. Preserve the relay's original label.
+    const relayLabel=m=>authorIds[m.messageId]?'Discord · '+authorIds[m.messageId].slice(-4):m.from;
     const support=recent.filter(m=>m.watch && end-Date.parse(m.lastAt)<10800000 &&
       m.text.length>=15 && SUP_PLAT.test(m.text)&&SUP_PROB.test(m.text)).map(m=>({
-        ...m,id:m.messageId,author:m.from,at:m.lastAt,url:'https://discord.com/channels/'+GUILD+'/'+m.channelId+'/'+m.messageId}));
-    save({guildId:GUILD,source:'mcp',mapKey:key,mappedAt:map.at,scannedAt:iso(end),readAt,completedAt:iso(now()),items,summaries,
+        ...m,id:m.messageId,from:relayLabel(m),author:relayLabel(m),at:m.lastAt,url:'https://discord.com/channels/'+GUILD+'/'+m.channelId+'/'+m.messageId}));
+    save({guildId:GUILD,source:'mcp',mapKey:key,authorIds,mappedAt:map.at,scannedAt:iso(end),readAt,completedAt:iso(now()),items,summaries,
       generals:dir.generals,channels:dir.allowed.size,unmapped:dir.missing.size,
       missingCategories:summaries.filter(p=>!p.channels).map(p=>p.name)},support);
     return true;

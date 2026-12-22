@@ -3,7 +3,7 @@ const {coachesMessages}=require('../coaches-messages');
 const guildId='1552479657566142566', ty='582823252120829958';
 const id=n=>n===20?'1567923552735203449':'1234567890123456'+String(n).padStart(2,'0');
 const active=['Artlist','Creatify','Melius','Stash','Atria','Astrocade'].map(name=>({id:name.toLowerCase(),name}));
-function setup(onRead){
+function setup(onRead,resolveNames){
   let time=Date.now(), state, support, calls=0;
   const iso=()=>new Date(time).toISOString();
   const map={guildId,at:iso(),parents:{}}, channels=[];
@@ -17,7 +17,7 @@ function setup(onRead){
   add(23,'hotline',9);add(24,'other',9);add(25,'personal-channel',6);
   const message=(n,ch,content='Hello',authorId=id(90))=>({messageId:id(n),channelId:id(ch),sentAt:iso(),authorId,content});
   const pages={server:'coaches',guildId,view:'messages',channels,messages:[],nextOffset:null};
-  const sync=coachesMessages({onRead,mapping:()=>map,load:()=>state,now:()=>time,campaigns:()=>active,
+  const sync=coachesMessages({onRead,resolveNames,mapping:()=>map,load:()=>state,now:()=>time,campaigns:()=>active,
     save:(s,q)=>{state=s;support=q;},call:async(name,args)=>{
       calls++;assert.equal(name,'internal_dashboard_get_discord_server_audit');
       assert.equal(args.server,'coaches');assert.equal(args.view,'messages');
@@ -158,4 +158,19 @@ test('failed page retries once after a pause at the same offset',async()=>{
   await assert.rejects(call('read',{offset:500}),/busy/);
   assert.deepEqual(offsets,[500,500]);
   assert.equal(coachesStatus.retryAt,null);
+});
+test('sender enrichment stays out of tech support and a later overlap preserves the name',async()=>{
+  let first=true;
+  const {pages,message,advance,sync,read}=setup(undefined,async(rows,authors)=>{
+    assert.equal(authors[id(41)],id(90));
+    if(first)rows[0].from='Sample Sender';
+    first=false;
+  });
+  pages.messages=[message(41,14,'Is the dashboard broken?')];
+  for(let i=0;i<2;i++){
+    advance();await sync.poll();
+    assert.equal(read().state.items[0].from,'Sample Sender');
+    assert.equal(read().support[0].author,'Discord · '+id(90).slice(-4));
+    assert.ok(!JSON.stringify(read().support).includes('Sample Sender'));
+  }
 });
