@@ -14,6 +14,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
 const writeJson = (f, v) => { fs.writeFileSync(f + '.tmp', JSON.stringify(v)); fs.renameSync(f + '.tmp', f); };
 const lpMcp = require('./lp-mcp');
+const supportRouting = require('./support-routing');
 const { campaignMessages, INTERVAL } = require('./campaign-messages');
 const gcal = require('./calendar'); // Google Calendar via its private iCal link (GOOGLE_CALENDAR_ICS_URL)
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
@@ -177,8 +178,8 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
     return res.json({ scope: null, offboard: { id: ob.id, guildId: ob.guildId, channelId: ob.channelId, channel: ob.channel, creator: ob.creator, discordName: ob.discordName, discordHandle: ob.discordHandle, text: ob.text } }); }
   const smj = q.find(a => a.type === 'slack_msg' && a.status === 'pending');
   if (smj) { smj.status = 'running'; smj.startedAt = now; writeJson(QUEUE, q); writeJson(RUNNER, rn); return res.json({ scope: null, slackMsg: { id: smj.id, to: smj.to, text: smj.text } }); }
-  const tsj = q.find(a => a.type === 'tech_support' && a.status === 'pending');
-  if (tsj) { tsj.status = 'running'; tsj.startedAt = now; writeJson(QUEUE, q); writeJson(RUNNER, rn); return res.json({ scope: null, support: { id: tsj.id, to: tsj.to, items: tsj.items || [], test: tsj.test || null } }); }
+  const support = supportRouting.claim(q, req.body?.supportChannel, now);
+  if (support) { writeJson(QUEUE, q); writeJson(RUNNER, rn); return res.json({ scope: null, support }); }
   const lsj = q.find(a => a.type === 'lp_stats' && a.status === 'pending');
   if (lsj) { lsj.status = 'running'; lsj.startedAt = now; writeJson(QUEUE, q); writeJson(RUNNER, rn); return res.json({ scope: null, lpStats: { id: lsj.id, programs: lpMcp.programs() } }); }
   const apj = q.find(a => a.type === 'approve_videos' && a.status === 'pending');
@@ -456,12 +457,13 @@ app.post('/api/runner/support/:id', runnerAuth, (req, res) => {
   for (const r of results) { const it = byId[r.id] || (b.found || []).find(f => f.id === r.id) || {};
     S.log = [{ at: now, ...r, test: !!a.test, author: String(it.author || '').slice(0, 80), channel: String(it.channel || '').slice(0, 80), category: String(it.category || '').slice(0, 80), text: String(it.text || '').slice(0, 300), url: it.url || null }].concat(S.log || []).slice(0, 80);
     if (S.seen[r.id]) S.seen[r.id].status = r.status;
-    if (r.status === 'failed' && S.seen[r.id] && S.seen[r.id].tries < 2) delete S.seen[r.id]; } // a failed send is tried once more on the next scan
+  } // Never retry an ambiguous public post automatically.
   if (a.test) S.lastTest = { at: now, channel: a.test.channel, category: a.test.category, found: (Array.isArray(b.found) ? b.found : []).slice(0, 40).map(f => ({ author: String(f.author || '').slice(0, 80), at: String(f.at || ''), text: String(f.text || '').slice(0, 400), url: /^https:\/\/discord\.com\//.test(String(f.url || '')) ? f.url : null, platform: !!f.platform, why: String(f.why || '').slice(0, 200) })) };
   if (typeof b.connector === 'boolean') S.connector = { at: now, ok: b.connector };
   writeJson(SUPPORT, S);
-  a.status = b.ok ? 'done' : 'failed'; a.finishedAt = now; const ns = results.filter(r => r.status === 'sent').length;
-  a.detail = b.ok ? `${ns} sent to ${a.to}, ${results.filter(r => r.status === 'skipped').length} not platform questions` : String(b.detail || 'failed').slice(0, 300); writeJson(QUEUE, q);
+  const failed = results.filter(r => r.status === 'failed').length;
+  a.status = b.ok && !failed ? 'done' : 'failed'; a.finishedAt = now; const ns = results.filter(r => r.status === 'sent').length;
+  a.detail = b.ok ? `${ns} sent to ${a.to}, ${results.filter(r => r.status === 'skipped').length} skipped, ${failed} failed` : String(b.detail || 'failed').slice(0, 300); writeJson(QUEUE, q);
   res.json({ ok: true });
 });
 app.post('/api/reminders/send-now', (req, res) => { const r = queueSlackReminder('pressed Send now'); res.status(r.error ? 400 : 200).json(r); });
@@ -724,7 +726,7 @@ app.post('/api/settings', (req, res) => {
   if (typeof b.autoApproveVideos === 'boolean') cur.autoApproveVideos = b.autoApproveVideos;
   if (typeof b.autoWelcome === 'boolean') cur.autoWelcome = b.autoWelcome;
   if (b.nudges && typeof b.nudges === 'object') cur.nudges = { enabled: b.nudges.enabled !== false, exclude: Array.isArray(b.nudges.exclude) ? b.nudges.exclude.map(s => String(s).trim().slice(0, 60)).filter(Boolean).slice(0, 50) : nudgeCfg().exclude };
-  if (b.techSupport && typeof b.techSupport === 'object') cur.techSupport = { enabled: b.techSupport.enabled !== false, to: String(b.techSupport.to || 'Devin').trim().slice(0, 60) || 'Devin' };
+  if (b.techSupport && typeof b.techSupport === 'object') cur.techSupport = supportRouting.config(b.techSupport);
   if (b.mineCheck && typeof b.mineCheck === 'object') { const f = +b.mineCheck.from, t = +b.mineCheck.to;
     cur.mineCheck = { enabled: b.mineCheck.enabled !== false, from: Number.isInteger(f) && f >= 0 && f <= 23 ? f : 8, to: Number.isInteger(t) && t >= 1 && t <= 24 ? t : 24 }; }
   if (b.devinReminder && typeof b.devinReminder === 'object') { const d = b.devinReminder; cur.devinReminder = { enabled: d.enabled !== false, to: String(d.to || 'Devin').trim().slice(0, 60) || 'Devin',
@@ -963,21 +965,19 @@ const remindCfg = () => { const s = (readJson(SETTINGS, {}) || {}).devinReminder
   if (s.text === "Move anyone who's no longer in the campaign. Move their channels to archive.") s.text = '';
   return { enabled: s.enabled !== false, to: String(s.to || 'Devin').slice(0, 60), text: String(s.text || "Move anyone who's no longer in the CapCut campaign. Move their CapCut channels to archive.").slice(0, 1000),
     times: (Array.isArray(s.times) ? s.times : ['12:00', '18:00', '00:00']).filter(t => /^([01]\d|2[0-3]):[0-5]\d$/.test(t)).slice(0, 6) }; };
-// ---------- Tech support -> Devin: platform questions in the Launchpoint Coaches server get screenshotted and DMed to Devin ----------
-// The hourly scan picks likely questions (scan/discord.js); the Mac Mini opens each one, decides if it's really about the
-// LaunchPoint platform, screenshots it and DMs Devin on Slack (Slack connector first, Chrome if the connector isn't there).
+// Support always goes to the public channel, including jobs queued before the change.
 const SUPPORT = path.join(DATA_DIR, 'support.json');
-const supportCfg = () => { const s = (readJson(SETTINGS, {}) || {}).techSupport || {}; return { enabled: s.enabled !== false, to: String(s.to || 'Devin').slice(0, 60) || 'Devin' }; };
+const supportCfg = () => supportRouting.config(readJson(SETTINGS, {})?.techSupport);
 const supItem = x => ({ id: String(x.id).slice(0, 80), channelId: String(x.channelId || '').slice(0, 25), messageId: x.messageId ? String(x.messageId).slice(0, 25) : null, channel: String(x.channel || '').slice(0, 80),
   category: String(x.category || '').slice(0, 80), author: String(x.author || '').slice(0, 80), at: String(x.at || ''), text: String(x.text || '').slice(0, 800), url: /^https:\/\/discord\.com\/channels\/[\d/]+$/.test(String(x.url || '')) ? String(x.url) : null });
 function queueSupport(list) {
   const C = supportCfg(); if (!C.enabled || !Array.isArray(list)) return 0;
   const S = readJson(SUPPORT, {}) || {}; S.seen = S.seen || {}; const now = Date.now();
   if (!S.since) S.since = new Date(now - 2 * 36e5).toISOString(); // first run: nothing older than 2 hours (no backlog dump on Devin)
-  const q = getQueue(), open = q.find(a => a.type === 'tech_support' && a.status === 'pending' && !a.test);
-  const fresh = list.filter(x => x && x.id && x.url && !S.seen[x.id] && Date.parse(x.at) >= Date.parse(S.since) && now - Date.parse(x.at) < 24 * 36e5).slice(0, 8).map(supItem);
+  const q = getQueue(), open = q.find(a => a.type === 'tech_support' && a.status === 'pending' && !a.test && (a.items || []).length < 10);
+  const fresh = list.filter(x => x && x.id && x.url && !S.seen[x.id] && Date.parse(x.at) >= Date.parse(S.since) && now - Date.parse(x.at) < 24 * 36e5).slice(0, Math.min(8, 10 - (open?.items?.length || 0))).map(supItem);
   if (fresh.length) {
-    if (open) open.items = (open.items || []).concat(fresh).slice(0, 10);
+    if (open) { open.to = C.to; open.items = (open.items || []).concat(fresh).slice(0, 10); }
     else q.push({ id: crypto.randomUUID(), type: 'tech_support', source: 'scan', to: C.to, items: fresh, status: 'pending', createdAt: new Date().toISOString() });
     fresh.forEach(x => { S.seen[x.id] = { at: new Date().toISOString(), status: 'queued', tries: ((S.seen[x.id] || {}).tries || 0) + 1 }; });
     writeJson(QUEUE, q);

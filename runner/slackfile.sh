@@ -1,23 +1,27 @@
 #!/bin/zsh
-# Helper for the tech support job (runner/support.md). The only shell command that job may run.
-#   find <name>        -> "<path> <bytes>" of the newest ~/Downloads/<name>* that Chrome saved, or NOT FOUND
-#   post <url> <path>  -> POSTs that file to a Slack upload URL from slack_get_file_upload_url, prints the HTTP code
-#   rm <name>          -> deletes ~/Downloads/<name>*
+# Only files exported by the current support job may be found, uploaded or removed.
 set -u
+job="${GIGACM_SUPPORT_JOB:-}"
+[[ "$job" =~ '^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$' ]] || exit 1
 D="$HOME/Downloads"
-name() { print -r -- "${1:t}" | tr -cd 'A-Za-z0-9._-'; }   # a bare file name, nothing else
+n="${2:-}"
+if [[ "${1:-}" == post ]]; then
+  f="${3:-}"
+  n="${f:t}"
+  [[ "$f" == "$D/$n" ]] || exit 1
+fi
+prefix="techsupport-$job-"
+[[ "$n" == "$prefix"* && "${n#$prefix}" =~ '^[1-9][0-9]*\.gif$' ]] || exit 1
+f="$D/$n"
+[[ ! -L "$f" ]] || exit 1
 case "${1:-}" in
   find)
-    n=$(name "${2:-}"); [[ -n "$n" ]] || { echo "NOT FOUND"; exit 0; }
-    f=$(ls -t "$D"/"${n%.*}"* 2>/dev/null | head -1)
-    if [[ -n "$f" && -s "$f" ]]; then echo "$f $(stat -f%z "$f")"; else echo "NOT FOUND"; fi ;;
+    if [[ -f "$f" && -s "$f" ]]; then echo "$f $(stat -f%z "$f")"; else echo "NOT FOUND"; fi ;;
   post)
-    url="${2:-}"; f="${3:-}"
-    [[ "$url" == https://*.slack.com/* ]] || { echo "bad url (not a slack.com upload URL)"; exit 1; }
-    [[ "$f" == "$D"/techsupport-* && -s "$f" ]] || { echo "bad file (only ~/Downloads/techsupport-* files)"; exit 1; }
-    case "$f" in *.png) ct=image/png;; *.jpg|*.jpeg) ct=image/jpeg;; *) ct=image/gif;; esac
-    curl -sS -m 60 -o /dev/null -w 'HTTP %{http_code}\n' -X POST -H "Content-Type: $ct" --data-binary @"$f" "$url" ;;
+    url="$2"
+    [[ "$url" =~ '^https://([a-zA-Z0-9-]+\.)+slack\.com/' && -f "$f" && -s "$f" ]] || exit 1
+    curl -sS -m 60 -o /dev/null -w 'HTTP %{http_code}\n' -X POST -H 'Content-Type: image/gif' --data-binary @"$f" "$url" ;;
   rm)
-    n=$(name "${2:-}"); [[ "$n" == techsupport-* ]] && rm -f "$D"/"${n%.*}"* ; echo ok ;;
-  *) echo "usage: slackfile.sh find|post|rm" ;;
+    rm -f "$f"; echo ok ;;
+  *) exit 1 ;;
 esac

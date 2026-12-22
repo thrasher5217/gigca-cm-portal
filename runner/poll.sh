@@ -133,7 +133,7 @@ fi
 # Tell the portal whether Chrome is open (scans need it), so it can warn on the sidebar.
 pgrep -x "Google Chrome" >/dev/null 2>&1 && chrome=true || chrome=false
 resp=$(curl -fsS -m 20 -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d "{\"host\":\"$(hostname -s | tr -cd 'A-Za-z0-9._-')\",\"chrome\":$chrome}" "$PORTAL/api/runner/claim" 2>&1) || { log "claim failed: ${resp:0:200}"; exit 0; }
+  -d "{\"host\":\"$(hostname -s | tr -cd 'A-Za-z0-9._-')\",\"chrome\":$chrome,\"supportChannel\":\"#devin-questions\"}" "$PORTAL/api/runner/claim" 2>&1) || { log "claim failed: ${resp:0:200}"; exit 0; }
 scope=$(json_get "$resp" scope)
 sends=$(json_get "$resp" sends)
 
@@ -222,7 +222,7 @@ if [[ -n "$smid" ]]; then
   exit 0
 fi
 
-# Tech support: platform questions from the Launchpoint Coaches server -> screenshot + DM to Devin on Slack (runner/support.md).
+# Tech support: platform questions from the Launchpoint Coaches server -> post in public #devin-questions (runner/support.md).
 tsid=$(json_get "$resp" support.id)
 if [[ -n "$tsid" ]]; then
   TSIN="$CONF/support-in.json"; TSOUT="$CONF/support-out.json"
@@ -232,10 +232,11 @@ if [[ -n "$tsid" ]]; then
   git -C "$DIR" pull --ff-only -q >/dev/null 2>&1 || log "git pull failed; using the scripts already here"
   [[ -x "$CLAUDE" ]] || { tsfail "Claude Code is not installed on the Mac Mini"; exit 1; }
   osascript -l JavaScript -e 'function run(a){return JSON.stringify(JSON.parse(a[0]).support)}' "$resp" > "$TSIN" 2>/dev/null || { tsfail "could not read the job"; exit 0; }
+  [[ "$(json_get "$resp" support.to)" == '#devin-questions' ]] || { tsfail "Unexpected support destination"; exit 0; }
+  export GIGACM_SUPPORT_JOB="$tsid"
   prompt="$(<"$DIR/runner/support.md")"$'\n\n'"SUPPORT_FILE=$TSIN"
   out=$(cd "$DIR" && perl -e 'alarm shift; exec @ARGV' 1320 "$CLAUDE" -p "$prompt" --chrome --no-session-persistence --add-dir "$CONF" \
         --allowedTools "ToolSearch,Read,mcp__claude-in-chrome,mcp__claude_ai_Slack,mcp__slack,mcp__Slack,Bash(zsh runner/slackfile.sh:*)" 2>&1)
-  print -r -- "$out" | tail -15 | sed 's/^/    /' >> "$LOG"
   print -r -- "$out" | awk '/^SUPPORT_JSON_START$/{f=1;next}/^SUPPORT_JSON_END$/{f=0}f' > "$TSOUT"
   if [[ -s "$TSOUT" ]] && osascript -l JavaScript -e 'function run(a){const o=JSON.parse(a[0]);o.ok=true;return JSON.stringify(o)}' "$(<"$TSOUT")" > "$TSOUT.2" 2>/dev/null; then
     curl -fsS -m 30 -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" --data-binary @"$TSOUT.2" "$PORTAL/api/runner/support/$tsid" >/dev/null 2>&1 || log "could not report tech support $tsid"
