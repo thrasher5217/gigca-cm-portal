@@ -122,7 +122,7 @@ async function sync({ readState, mergeState, log = console.log } = {}) {
         const pid = camp.id;
         if (!pid) { notes[camp.cid] = 'No verified MCP program'; continue; }
         const creators = await pages(p => read('list_creators', pid, { ...p, compact: false }), mini ? 40 : 100);
-        const posts = await pages(p => read('list_posts', pid, p), mini ? 100 : 500);
+        const posts = await pages(p => read('list_posts', pid, p), 500);
         if (posts.some(p => p.programId !== pid) || creators.some(x => !Array.isArray(x.campaigns)))
           throw Error('Unexpected MCP campaign data');
         const prevC = (cur.campaigns || []).find(c => c.id === camp.cid), briefs = await programFormats(pid), built = build(camp, pid, creators, posts, prevC);

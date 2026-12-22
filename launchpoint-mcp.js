@@ -73,7 +73,7 @@ async function pair(body, programs) {
         // Exercise the same scoped calls as a sync. Discard the responses after validation.
         await read('get_program',id);
         for (const name of ['list_creators','list_posts','list_applications','list_relay_formats']) {
-          const args = {limit:1,page:1};
+          const args = {limit:name === 'list_posts' ? 500 : 1,page:1};
           if (name === 'list_applications') args.status = 'pending';
           const page = await read(name,id,args);
           if (!Array.isArray(page.data)) throw Error('Missing campaign access');
