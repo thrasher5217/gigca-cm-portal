@@ -581,7 +581,7 @@ app.post('/api/runner/ingest-form', express.urlencoded({ extended: false, limit:
   if (inc.coachMap?.guildId==='1552479657566142566' && inc.coachMap.parents &&
       Object.entries(inc.coachMap.parents).every(pair=>pair.every(id=>/^\d{15,22}$/.test(id)))) {
     writeJson(COACH_MAP,{...inc.coachMap,at:new Date().toISOString()});
-    tickCoaches(true);
+    coachesStatus.sidebarAt=readJson(COACH_MAP,null)?.at;
   }
   try { autoWelcome(); } catch (e) { console.error('auto welcome', e); }
   try { checkinNudges(); } catch (e) { console.error('nudges', e); }
@@ -635,7 +635,7 @@ const DEFAULT_CAMPAIGNS = [
 const getSettings = () => { const s = readJson(SETTINGS, {}); const by = new Map((s.campaigns || []).map(c => [c.id, c]));
   return { ...s, campaigns: [...DEFAULT_CAMPAIGNS.map(d => ({ ...d, ...(by.get(d.id) || {}) })), ...(s.campaigns || []).filter(c => !DEFAULT_CAMPAIGNS.some(d => d.id === c.id))] }; };
 const COACH_MAP=path.join(DATA_DIR,'coaches-sidebar.json');
-const coachesStatus={running:false,pages:0,readAt:readJson(STATE,null)?.coaches?.readAt||null,problem:null};
+const coachesStatus={sidebarAt:readJson(COACH_MAP,null)?.at,running:false,pages:0,readAt:readJson(STATE,null)?.coaches?.readAt||null,problem:null};
 const coachProblems=new Map([
   ['OAuth required','Railway needs Launchpoint sign-in'],
   ['Sidebar needed','Waiting for a current Mini sidebar map'],
@@ -647,7 +647,18 @@ const coachProblems=new Map([
 ]);
 const coachesSync=require('./coaches-messages').coachesMessages({
   onRead:at=>{coachesStatus.readAt=at; coachesStatus.pages++;},
-  call:transport.call, mapping:()=>readJson(COACH_MAP,null),
+  call:async(name,args)=>{
+    try { return await transport.call(name,args); }
+    catch (error) {
+      // One delayed retry at the same offset. Keep earlier pages in memory.
+      if(!coachesStatus.pages || coachesStatus.retried || [400,401,403,404].includes(error.status)) throw error;
+      coachesStatus.retried=true;
+      coachesStatus.retryAt=new Date(Date.now()+65000).toISOString();
+      await new Promise(resolve=>setTimeout(resolve,65000));
+      coachesStatus.retryAt=null;
+      return transport.call(name,args);
+    }
+  }, mapping:()=>readJson(COACH_MAP,null),
   load:()=>readJson(STATE,null)?.coaches,
   campaigns:()=>getSettings().campaigns.filter(c=>c.active&&c.role==='GigaCM').map(({id,name})=>({id,name})),
   save:(snapshot,support)=>{
@@ -658,13 +669,9 @@ const coachesSync=require('./coaches-messages').coachesMessages({
     try { queueSupport(support); } catch { console.error('Coaches support queue failed'); }
   }
 });
-let sidebarPending=false;
-async function tickCoaches(newSidebar=false){
-  if(coachesStatus.running) {
-    if(newSidebar) sidebarPending=true;
-    return;
-  }
-  Object.assign(coachesStatus,{running:true,pages:0,problem:null,startedAt:new Date().toISOString()});
+async function tickCoaches(){
+  if(coachesStatus.running) return;
+  Object.assign(coachesStatus,{running:true,pages:0,retried:false,retryAt:null,problem:null,startedAt:new Date().toISOString()});
   try {
     if(!transport.direct()) throw Error('OAuth required');
     await coachesSync.poll();
@@ -676,12 +683,21 @@ async function tickCoaches(newSidebar=false){
     console.error('Coaches sync',coachesStatus.problem);
   } finally {
     coachesStatus.running=false;
-    if(sidebarPending) {
-      sidebarPending=false;
-      await tickCoaches();
-    }
   }
 }
+// A manual MCP refresh never creates a runner job or changes the sidebar.
+app.post('/api/coaches/refresh', (req,res)=>{
+  if(!req.is('application/json')) return res.sendStatus(415);
+  if(!transport.direct()) return res.status(503).json({error:'Railway needs Launchpoint sign-in'});
+  if(!(Date.parse(coachesStatus.sidebarAt)>Date.now()-86400000))
+    return res.status(409).json({error:'Refresh the sidebar first. The saved map is missing or over a day old.'});
+  if(!coachesStatus.running) {
+    if(Date.now()-Date.parse(coachesStatus.startedAt)<30000)
+      return res.status(429).json({error:'Please wait 30 seconds between MCP refreshes.'});
+    tickCoaches();
+  }
+  return res.status(202).json({startedAt:coachesStatus.startedAt});
+});
 const messages = campaignMessages({
   call: require('./launchpoint-mcp').call, programs: lpMcp.programs(), pageSize:mini ? 40 : 100,
   auditAt: id => Date.parse(readJson(STATE,null)?.campaigns?.find(c=>c.id===id)?.discordScannedAt) || 0,

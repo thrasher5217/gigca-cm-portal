@@ -127,18 +127,35 @@ test('verified access is distinct from a completed inbox sync',async()=>{
   assert.equal(read().state.readAt,reads[1]);
   assert.ok(Date.parse(read().state.completedAt)>=Date.parse(reads[1]));
 });
-test('a new sidebar during a read schedules exactly one immediate follow-up',async()=>{
+test('manual MCP button only runs Railway, joins an active read and requires a recent map',async()=>{
   const source=require('node:fs').readFileSync(require.resolve('../server.js'),'utf8');
-  let finish,calls=0;
-  const coachesStatus={};
-  const tick=require('node:vm').runInNewContext(source.slice(source.indexOf('let sidebarPending'),source.indexOf('const messages = campaignMessages'))+';tickCoaches',{
-    coachesStatus,transport:{direct:()=>true},coachesSync:{poll:()=>++calls===1?new Promise(r=>finish=r):Promise.resolve()}
+  const coachesStatus={},transport={direct:()=>true};
+  let handler,finish,calls=0;
+  require('node:vm').runInNewContext(source.slice(source.indexOf('async function tickCoaches'),source.indexOf('const messages = campaignMessages')),{
+    coachesStatus,transport,app:{post:(path,fn)=>{assert.equal(path,'/api/coaches/refresh');handler=fn;}},
+    coachesSync:{poll:()=>{calls++;return new Promise(r=>finish=r);}}
   });
-  const current=tick();
-  await tick(true);await tick(true);await tick();
+  const post=()=>handler({is:()=>true},{status(code){return {json:()=>code}}});
+  assert.equal(post(),409);
+  assert.equal(calls,0);
+  coachesStatus.sidebarAt=new Date().toISOString();
+  assert.equal(post(),202);assert.equal(post(),202);
   assert.equal(calls,1);
-  finish();
-  await current;
-  assert.equal(calls,2);
-  assert.equal(coachesStatus.running,false);
+  finish();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(post(),429);
+  assert.equal(calls,1);
+  const ingest=source.slice(source.indexOf("app.post('/api/runner/ingest-form'"),source.indexOf('// --- user API'));
+  assert.match(ingest,/writeJson\(COACH_MAP/);
+  assert.doesNotMatch(ingest,/tickCoaches|coachesSync/);
+});
+test('failed page retries once after a pause at the same offset',async()=>{
+  const source=require('node:fs').readFileSync(require.resolve('../server.js'),'utf8');
+  const coachesStatus={pages:10}, offsets=[];
+  const call=require('node:vm').runInNewContext('('+source.slice(source.indexOf('async(name,args)=>{',source.indexOf('const coachesSync=')),source.indexOf(', mapping:()=>readJson(COACH_MAP'))+')',{
+    coachesStatus,transport:{call:async(_,args)=>{offsets.push(args.offset);throw Error('busy');}},
+    setTimeout:(done,ms)=>{assert.equal(ms,65000);done();}
+  });
+  await assert.rejects(call('read',{offset:500}),/busy/);
+  assert.deepEqual(offsets,[500,500]);
+  assert.equal(coachesStatus.retryAt,null);
 });
