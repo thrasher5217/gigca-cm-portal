@@ -446,6 +446,16 @@ main{padding-bottom:110px}
 #chatpanel .chatfab{bottom:36px!important}
 #toast{bottom:40px!important}
 .mmsend{bottom:22px!important}
+.eodbar{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0 10px}
+.eodbar>*{max-width:100%;min-width:0}
+.eodgroup,.eodcard{overflow-wrap:anywhere}
+.eodcard{margin:10px 0}.eodcard .ihead{flex-wrap:wrap}
+.eodcard details{border-block:1px solid var(--line);margin:12px 0}
+.eodcard summary{cursor:pointer;color:var(--acc);padding:10px 0;font-weight:600}
+.eodbody{white-space:pre-wrap;line-height:1.65;padding:0 0 15px}
+.eodnote{display:grid;grid-template-columns:155px 1fr;gap:12px;margin:10px 0}
+.eodnote ul{margin:0;padding-left:16px}.eodnote li+li{margin-top:4px}
+@media(max-width:640px){.eodnote{display:block}.eodnote ul{margin-top:5px}.eodbar>*{flex:1 1 42%}}
 </style>
 </head>
 <body>
@@ -482,7 +492,7 @@ const ICON={
   shield:'<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
   gear:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'};
 const svg=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICON[k]}</svg>`;
-const VIEWS=[['today','Today','today'],['capcut','CapCut','camp'],['artlist','Artlist','camp'],['creatify','Creatify','camp'],['melius','Melius','camp'],['stash','Stash','camp'],['atria','Atria','camp'],['astrocade','Astrocade','camp'],['yri','YRI','camp'],['calendar','Calendar','today'],['formats','Relay formats','film'],['coaches','Coaches server','chat'],['creators','Creators & flags','people'],['slack','Slack & DMs','chat'],['audits','Weekly audits','doc'],['brief','Daily brief','sun'],['ops','Ops POC','shield'],['settings','Settings','gear']];
+const VIEWS=[['today','Today','today'],['capcut','CapCut','camp'],['artlist','Artlist','camp'],['creatify','Creatify','camp'],['melius','Melius','camp'],['stash','Stash','camp'],['atria','Atria','camp'],['astrocade','Astrocade','camp'],['yri','YRI','camp'],['calendar','Calendar','today'],['formats','Relay formats','film'],['coaches','Coaches server','chat'],['reports','End-of-day reports','doc'],['creators','Creators & flags','people'],['slack','Slack & DMs','chat'],['audits','Weekly audits','doc'],['brief','Daily brief','sun'],['ops','Ops POC','shield'],['settings','Settings','gear']];
 // CapCut Discord channels used in the welcome message (<#id> renders as a channel link in Discord).
 const CH={startHere:'1569757043642867835',tyAnn:'1570964214728630322'};
 const CHNAME={[CH.startHere]:'🏁-start-here',[CH.tyAnn]:'team-ty-announcements'};
@@ -987,7 +997,7 @@ function render(){
   const probs=statusLines().filter(l=>l.k!=='on');
   $('#banner').innerHTML=(probs.length?`<div class="mstatus ${probs.some(l=>l.k==='bad')?'':probs.some(l=>l.k==='off')?'warn':'info'}">${probs.map(stLine).join('')}</div>`:'')+(offline?'<div class="sample"><b>Can\'t reach the portal server right now</b> (it may be restarting). Showing the last data loaded; retrying every few seconds.</div>':S.sample?'<div class="sample"><b>Sample data.</b> Names and numbers are made up to show the layout.</div>':'');
   try{opsVisit(v,sub)}catch(e){}
-  $('#view').innerHTML=CAMPS.includes(v)?vCampaign(v,sub):({today:vToday,calendar:vCalendar,formats:vFormats,coaches:vCoaches,creators:vCreators,slack:vSlack,audits:vAudits,brief:vBrief,ops:()=>vOps(sub),settings:vSettings}[v]||vToday)();
+  $('#view').innerHTML=CAMPS.includes(v)?vCampaign(v,sub):({today:vToday,calendar:vCalendar,formats:vFormats,coaches:vCoaches,reports:vReports,creators:vCreators,slack:vSlack,audits:vAudits,brief:vBrief,ops:()=>vOps(sub),settings:vSettings}[v]||vToday)();
   if($('#menu').classList.contains('on'))renderMenu();
   renderProgress();renderJob();if(!$('#chatpanel'))renderChat();renderRespBar();
 }
@@ -1411,6 +1421,65 @@ function devinButton(it){
   if(!/^\d{15,22}$/.test(id))return '';
   return `<button class="sm" data-todevin="${esc(id)}" ${state&&state.status!=='retry'?'disabled':''}>Send to Devin</button>`;
 }
+const EOD={data:null,at:0,busy:false,error:false,campaign:'',coach:'',focus:'',date:'',limit:24,expanded:new Set()};
+async function loadReports(){
+  if(EOD.busy||Date.now()-EOD.at<25000)return;
+  EOD.busy=true;
+  try{
+    const res=await fetch('api/coach-reports',{cache:'no-store'});
+    if(!res.ok)throw Error();
+    EOD.data=await res.json();EOD.error=false;
+  }catch{EOD.error=true}
+  finally{EOD.at=Date.now();EOD.busy=false;if(route().v==='reports')render()}
+}
+function vReports(){
+  loadReports();
+  const data=EOD.data;
+  if(!data)return '<div class="empty">'+(EOD.error?'Could not load reports. Retrying shortly.':'Loading reports…')+'</div>';
+  const selection=data.rows.filter(r=>!EOD.campaign||r.campaign===EOD.campaign);
+  const coaches=new Map(selection.map(r=>[r.key,r.coach]));
+  const rows=selection.filter(r=>(!EOD.coach||r.key===EOD.coach)&&(!EOD.date||etDay(r.at)===EOD.date)&&(!EOD.focus||r.notes[EOD.focus].length));
+  const select=(key,label,values)=>`<select aria-label="${label}" data-report-filter="${key}"><option value="">${label}</option>${values.map(([k,v])=>`<option value="${esc(k)}" ${EOD[key]===k?'selected':''}>${esc(v)}</option>`).join('')}</select>`;
+  const groups=[['actions','Possible asks for you','blu'],['flags','Red flags','red'],['highlights','Highlights','grn']];
+  const status=!data.cursor?'Waiting for the first Coaches sync':(data.complete?'Archive checked':'Importing older reports')+' · '+etDay(data.cursor)+' to '+etDay(data.through)+' ET';
+  let html=`<div class="hint">Coaches Discord · ${status} · Visible messages outside threads</div>
+    ${EOD.error||data.delayed||data.problem||data.gap?'<p class="red">Coverage incomplete. Retrying automatically.</p>':''}
+    ${data.missing?.length||data.unmapped?`<p class="hint">Some channels are unmapped. ${data.missing?.length?'Missing categories · '+esc(data.missing.join(', ')):''}</p>`:''}
+    <div class="eodbar">${select('campaign','All campaigns',data.campaigns.slice().sort().map(c=>[c,c]))}
+    ${select('coach','All coaches',[...coaches].sort((a,b)=>a[1].localeCompare(b[1])))}
+    ${select('focus','All reports',groups)}<input aria-label="Date sent in Eastern time" type="date" data-report-filter="date" value="${esc(EOD.date)}">
+    <button class="sm" data-report-reset>Reset</button></div>
+    <div class="hint">${rows.length} report${rows.length===1?'':'s'} · Grouped by campaign and coach, newest first for each coach. Notes are excerpts selected automatically.</div>`;
+  const visible=rows.slice(0,EOD.limit).sort((a,b)=>a.campaign.localeCompare(b.campaign)||a.coach.localeCompare(b.coach)||a.key.localeCompare(b.key)||b.at.localeCompare(a.at));
+  let previous='';
+  for(const r of visible){
+    const group=r.campaign+r.key;
+    if(group!==previous)html+=`<h2 class="eodgroup">${esc(r.campaign)} <span class="sub">${esc(r.coach)}</span></h2>`;
+    previous=group;
+    const date=new Date(r.at).toLocaleString('en-US',{timeZone:'America/New_York',dateStyle:'medium',timeStyle:'short'});
+    const links=r.parts.map((id,i)=>`<a class="lk" target="_blank" rel="noopener" href="https://discord.com/channels/1552479657566142566/${esc(r.channelId)}/${esc(id)}">Discord${r.parts.length>1?' '+(i+1):''} ↗</a>`).join(' ');
+    const notes=groups.map(([key,title,color])=>r.notes[key].length?`<div class="eodnote"><b class="${color}">${title}</b><ul>${r.notes[key].map(t=>`<li>${esc(t)}</li>`).join('')}</ul></div>`:'').join('');
+    html+=`<article class="card eodcard"><div class="ihead"><b>${date} ET</b><span class="sp"></span>${links}</div>
+      <details data-report="${esc(r.id)}" ${EOD.expanded.has(r.id)?'open':''}><summary>Full report</summary><div class="eodbody">${esc(r.text)}</div></details>
+      ${notes||'<span class="hint">No clear asks, red flags or highlights detected.</span>'}</article>`;
+  }
+  if(!rows.length)html+='<div class="empty">No matching reports in the archive yet.</div>';
+  if(rows.length>visible.length)html+='<button data-report-more>Show older reports</button>';
+  return html;
+}
+document.addEventListener('toggle',e=>{
+  const id=e.target.dataset?.report;
+  if(id&&e.target.isConnected)EOD.expanded[e.target.open?'add':'delete'](id);
+},true);
+document.addEventListener('change',e=>{
+  const k=e.target.dataset.reportFilter;if(!k)return;
+  EOD[k]=e.target.value;if(k==='campaign')EOD.coach='';
+  EOD.limit=24;render();
+});
+document.addEventListener('click',e=>{
+  if(e.target.hasAttribute('data-report-reset')){Object.assign(EOD,{campaign:'',coach:'',date:'',focus:'',limit:24});render()}
+  if(e.target.hasAttribute('data-report-more')){EOD.limit+=24;render()}
+});
 function vCoaches(){
   const C=S.coaches, all=S.coachItems||[], G=(C&&C.guildId)||'1552479657566142566';
   const synced=C?.source==='mcp', late=synced&&Date.now()-Date.parse(C.scannedAt)>600000;

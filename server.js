@@ -663,8 +663,19 @@ const coachProblems=new Map([
   ['Scope changed','Channel map changed during sync']
 ]);
 const {senderNames,markSection}=require('./coaches-inbox');
+const coachNames=senderNames({call:transport.call,programs:lpMcp.programs(),rosters:()=>readJson(STATE,null)?.campaigns||[]});
+const auditCampaigns=()=>getSettings().campaigns.filter(c=>c.active&&c.role==='GigaCM').map(({id,name})=>({id,name}));
+const EOD_FILE=path.join(DATA_DIR,'coach-reports.json');
+const eod=require('./eod').archive({
+  load:()=>readJson(EOD_FILE,{}),save:s=>writeJson(EOD_FILE,s),call:transport.call,
+  mapping:()=>readJson(COACH_MAP,null),campaigns:auditCampaigns,resolveNames:coachNames
+});
+app.get('/api/coach-reports',(req,res)=>{
+  const inbox=readJson(STATE,null)?.coaches;
+  res.set('Cache-Control','no-store').json({...eod.view(),unmapped:inbox?.unmapped,missing:inbox?.missingCategories,problem:coachesStatus.problem});
+});
 const coachesSync=require('./coaches-messages').coachesMessages({
-  resolveNames:senderNames({call:transport.call,programs:lpMcp.programs(),rosters:()=>readJson(STATE,null)?.campaigns||[]}),
+  resolveNames:coachNames,
   onRead:at=>{coachesStatus.readAt=at; coachesStatus.pages++;},
   call:async(name,args)=>{
     try { return await transport.call(name,args); }
@@ -679,12 +690,13 @@ const coachesSync=require('./coaches-messages').coachesMessages({
     }
   }, mapping:()=>readJson(COACH_MAP,null),
   load:()=>readJson(STATE,null)?.coaches,
-  campaigns:()=>getSettings().campaigns.filter(c=>c.active&&c.role==='GigaCM').map(({id,name})=>({id,name})),
-  save:(snapshot,support)=>{
+  campaigns:auditCampaigns,
+  save:(snapshot,support,reportChannels)=>{
     const old=readJson(STATE,null)?.coaches||{};
     const replied=Object.fromEntries(Object.entries(old.replied||{}).filter(([,at])=>Date.parse(at)>Date.now()-8*86400000));
     mergeState({coaches:{...old,...snapshot,replied,activity:[],support:[],
       historyAt:old.historyAt||old.scannedAt||null,generals:{...old.generals,...snapshot.generals}}});
+    try { eod.live(snapshot,reportChannels); } catch { console.error('Could not save coach reports'); }
     try { queueSupport(support); } catch { console.error('Coaches support queue failed'); }
   }
 });
@@ -732,6 +744,10 @@ if (lpMcp.enabled()) {
   setInterval(videos.poll, INTERVAL);
   setTimeout(tickCoaches, 2000);
   setInterval(tickCoaches, INTERVAL);
+  setInterval(()=>{
+    if(transport.direct()&&!coachesStatus.running&&!coachesStatus.problem)
+      eod.step().catch(()=>console.error('Coach report history delayed'));
+  },15000);
   setTimeout(tick, 1000);
   setInterval(tick, INTERVAL);
 }

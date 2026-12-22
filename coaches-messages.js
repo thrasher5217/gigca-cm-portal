@@ -58,7 +58,7 @@ function coachesMessages({call,load,save,mapping,campaigns,resolveNames,onRead=(
         authorIds[m.messageId]=m.authorId;
         rows.set(m.messageId,{...c,id:'co-'+m.messageId,messageId:m.messageId,
           lastAt:iso(time),kind:mention?'mention':'update',from:'Discord · '+m.authorId.slice(-4),
-          text:body.replace(new RegExp(tag.source,'g'),'@Ty').slice(0,4000)||'Open attachment in Discord'});
+          text:body.replace(new RegExp(tag.source,'g'),'@Ty')||'Open attachment in Discord'});
       }
       if(page.nextOffset===null) break;
       if(!page.messages.length||page.nextOffset!==offset+page.messages.length||page.nextOffset>10000) throw Error('Incomplete Coaches page');
@@ -97,11 +97,11 @@ function coachesMessages({call,load,save,mapping,campaigns,resolveNames,onRead=(
     const support=recent.filter(m=>m.watch && end-Date.parse(m.lastAt)<10800000 &&
       m.text.length>=15 && SUP_PLAT.test(m.text)&&SUP_PROB.test(m.text)).map(m=>({
         ...m,id:m.messageId,from:relayLabel(m),author:relayLabel(m),at:m.lastAt,url:'https://discord.com/channels/'+GUILD+'/'+m.channelId+'/'+m.messageId}));
-    save({guildId:GUILD,source:'mcp',mapKey:key,authorIds,mappedAt:map.at,scannedAt:iso(end),readAt,completedAt:iso(now()),items,summaries,
+    save({windowStart:iso(start),guildId:GUILD,source:'mcp',mapKey:key,authorIds,mappedAt:map.at,scannedAt:iso(end),readAt,completedAt:iso(now()),items,summaries,
       generals:dir.generals,channels:dir.allowed.size,unmapped:dir.missing.size,
-      missingCategories:summaries.filter(p=>!p.channels).map(p=>p.name)},support);
+      missingCategories:summaries.filter(p=>!p.channels).map(p=>p.name)},support,[...dir.allowed.values()].filter(c=>c.watch&&c.category!=='Ops').map(c=>c.channelId+':'+c.category).sort());
     return true;
   }
   return {poll:()=>running ||= sync().finally(()=>{running=null;})};
 }
-module.exports={coachesMessages};
+module.exports={coachesMessages,directory,GUILD,TY,TOOL};
