@@ -125,7 +125,7 @@ function chiAt(hhmm, now = Date.now()) {
   let at = guess - off(guess); at = guess - off(at); return at;
 }
 const hh36 = t => { let h = 2166136261; for (const ch of String(t || '')) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0; return h.toString(36); };
-// Same list as the portal's CapCut "Needs reply": replies waiting on Ty, @tags of Ty, and 24h follow-ups; minus marked-read and already-sent.
+// The optional text digest retains its separate 24h follow-up section. Video alerts are portal-only.
 function capcutWaiting() {
   const st = messages.view(getState()), c = st && (st.campaigns || []).find(x => x.id === 'capcut'); if (!c) return null;
   const read = readJson(READ, {}), q = getQueue(), now = Date.now(), g = c.guildId || '1569756845319520387';
@@ -261,6 +261,7 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
           finishPart(a,'capcut',ok,ok?'Checked via Launchpoint MCP':'CapCut MCP check failed or paused',at);
         writeJson(QUEUE,jobs);
       };
+      videos.poll();
       const check = lpMcp.enabled() ? messages.poll('capcut') : Promise.resolve(false);
       check.then(finish,()=>finish(false));
     }
@@ -705,8 +706,14 @@ const messages = campaignMessages({
   auditAt: id => Date.parse(readJson(STATE,null)?.campaigns?.find(c=>c.id===id)?.discordScannedAt) || 0,
   active: id => !(id === 'capcut' && ccPaused()) && getSettings().campaigns.some(c => c.id === id && c.active)
 });
+const videos=require('./capcut-videos').videoInbox({
+  call:transport.call,
+  active:()=>transport.direct() && !ccPaused() && getSettings().campaigns.some(c=>c.id==='capcut'&&c.active)
+});
 if (lpMcp.enabled()) {
   const tick = () => messages.poll().catch(() => console.error('Campaign message sync failed'));
+  setTimeout(videos.poll, 1000);
+  setInterval(videos.poll, INTERVAL);
   setTimeout(tickCoaches, 2000);
   setInterval(tickCoaches, INTERVAL);
   setTimeout(tick, 1000);
@@ -717,7 +724,7 @@ function portalState(){
   if(state.coaches) delete state.coaches.authorIds;
   return state;
 }
-app.get('/api/state', (req, res) => res.json({ ...portalState(), coachesStatus, coachesError:!!coachesStatus.problem, mcpConfigured:lpMcp.enabled(), mcpOAuth:oauth?.status(), mcpMini:mini && !transport.direct() && oauth?.status()!=='reauthorize' ? {online:mini.online()} : null, mcpWrites:lpMcp.writes(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), autoWelcome: { enabled: (readJson(SETTINGS, {}) || {}).autoWelcome !== false, status: welcomeStatus(), sent: Object.entries(readJson(WELCOMES, {})).slice(-20).map(([id, v]) => ({ channelId: id, ...v })) }, mineCheck: mineCfg(), devinReminder: { cfg: remindCfg(), log: (readJson(SLACKLOG, { items: [] }).items || []).slice(0, 10), job: getQueue().filter(a => a.type === 'slack_msg').slice(-1)[0] || null }, videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg(), job: getQueue().filter(a => a.type === 'approve_videos').slice(-1)[0] || null }, applications: readJson(APPS, null), ops: readJson(OPS, {}), texts: textsInfo(), capcutPause: ccPause(), lpDash: readJson(LPDASH, null), support: supportInfo(), nudges: { cfg: nudgeCfg(), slots: Object.entries((readJson(NUDGES, {}) || {}).slots || {}).sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, 6).map(([k, v]) => ({ key: k, ...v })) }, settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
+app.get('/api/state', (req, res) => res.json({ ...portalState(), capcutVideos:videos.view(), coachesStatus, coachesError:!!coachesStatus.problem, mcpConfigured:lpMcp.enabled(), mcpOAuth:oauth?.status(), mcpMini:mini && !transport.direct() && oauth?.status()!=='reauthorize' ? {online:mini.online()} : null, mcpWrites:lpMcp.writes(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), autoWelcome: { enabled: (readJson(SETTINGS, {}) || {}).autoWelcome !== false, status: welcomeStatus(), sent: Object.entries(readJson(WELCOMES, {})).slice(-20).map(([id, v]) => ({ channelId: id, ...v })) }, mineCheck: mineCfg(), devinReminder: { cfg: remindCfg(), log: (readJson(SLACKLOG, { items: [] }).items || []).slice(0, 10), job: getQueue().filter(a => a.type === 'slack_msg').slice(-1)[0] || null }, videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg(), job: getQueue().filter(a => a.type === 'approve_videos').slice(-1)[0] || null }, applications: readJson(APPS, null), ops: readJson(OPS, {}), texts: textsInfo(), capcutPause: ccPause(), lpDash: readJson(LPDASH, null), support: supportInfo(), nudges: { cfg: nudgeCfg(), slots: Object.entries((readJson(NUDGES, {}) || {}).slots || {}).sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, 6).map(([k, v]) => ({ key: k, ...v })) }, settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
 // Ops POC tab: one JSON doc (checklists, clients, strikes, payouts, approvals, EOD). Each save replaces one top-level key.
 const OPS = path.join(DATA_DIR, 'ops.json');
 const OPS_KEYS = ['checks', 'clients', 'cmsgs', 'strikes', 'actions', 'bottle', 'gated', 'devin', 'pay', 'fraud', 'eod', 'facts', 'meet', 'setup', 'dir', 'visits'];

@@ -5,6 +5,8 @@ const INTERVAL = 300000;
 // A full scan can take 35 minutes. An individual channel may be read near its start.
 const AUDIT_OVERLAP = 40*60000;
 const acknowledgment = /^(?:ok(?:ay)?|okk+|k+|bet|thanks?(?: you)?|thank u|tysm|ty|got it|gotcha|sounds good|will do|no worries|noted|understood|appreciate it|perfect|awesome|cool|great|yep|yup|on it|👍|🙏|❤️|🔥|💪)[\s!.,👍🙏❤️🔥💪]*$/iu;
+const launchpointBot='1516872874512613446';
+const tyDiscord='582823252120829958';
 const validId = id => typeof id === 'string' && /^\d{15,22}$/.test(id);
 
 async function activity(call, campaignId, from, to, limit) {
@@ -23,7 +25,7 @@ async function activity(call, campaignId, from, to, limit) {
       if (!validId(m.messageId) || !validId(m.channelId) || !Number.isFinite(t) || t < from || t > to)
         throw Error('Invalid Discord message');
       messages.set(m.messageId, { id:m.messageId, channel:m.channelId, t, author:m.authorUid,
-        discord:m.discordUserId, deleted:!!m.deletedAt, text:m.deletedAt ? '' : String(m.content || '').slice(0, 2000) });
+        discord:m.discordUserId, bot:m.authorIsBot===true, deleted:!!m.deletedAt, text:m.deletedAt ? '' : String(m.content || '').slice(0, 2000) });
     }
     if (r.nextOffset === null) return { guild, messages };
     if (!Number.isInteger(r.nextOffset) || r.nextOffset <= offset) throw Error('Invalid Discord page');
@@ -80,7 +82,7 @@ function campaignMessages({ call, programs, active, pageSize=100, auditAt = () =
       // Messages carry Discord ids and account uids, not LaunchPoint coach ids. In a creator's own channel, anyone who is
       // not one of this campaign's creators (by Discord id) is Ty or a coach.
       const creatorDiscord = new Set((c.creators||[]).map(x=>x.discordUserId).filter(Boolean));
-      const isStaff = (m, creator, x) => (m.author && staff.has(m.author)) || (!creator && x.discordUserId && validId(m.discord) && !creatorDiscord.has(m.discord));
+      const isStaff = (m, creator, x) => (c.id==='capcut' && m.discord===tyDiscord) || (m.author && staff.has(m.author)) || (!creator && x.discordUserId && validId(m.discord) && !creatorDiscord.has(m.discord));
       const byChannel = new Map(), channels = {...c.discord?.channels};
       for (const x of c.creators || []) {
         if (x.channelLinked && validId(x.channelId))
@@ -102,13 +104,22 @@ function campaignMessages({ call, programs, active, pageSize=100, auditAt = () =
             activity:{messageId:m.id,at:new Date(m.t).toISOString(),text:m.text.slice(0,240)}};
         }
       }
+      const replies=new Map();
       const pending = new Map((c.unanswered || []).map(u=>[u.channelId,u]));
       const baseline = Math.max(0,(Date.parse(c.discordScannedAt)||0)-AUDIT_OVERLAP);
       for (const m of [...data.messages.values()].sort((a,b)=>a.t-b.t)) {
         const x = byChannel.get(m.channel), ch = channels[m.channel] || {}, prior = pending.get(m.channel);
-        if (!x || ch.general || !m.text.trim() ||
-            m.t <= Math.max(baseline, Date.parse(ch.lastCreatorMsgAt)||0, Date.parse(ch.lastStaffMsgAt)||0, Date.parse(prior?.lastAt)||0)) continue;
-        const creator = (m.author && m.author === x.id) || (m.discord && m.discord === x.discordUserId);
+        // A bot submission or decision must never answer a creator's question.
+        if (c.id==='capcut' && (m.bot||m.discord===launchpointBot)) continue;
+        if (ch.general || m.deleted || !m.text.trim()) continue;
+        const creator = x && ((m.author && m.author === x.id) || (m.discord && m.discord === x.discordUserId));
+        // The stored creator clock may already be newer than the staff reply.
+        // Record reply evidence first, without clearing a later question.
+        if(c.id==='capcut' && !creator && (m.discord===tyDiscord || (x && isStaff(m,creator,x)))){
+          replies.set(m.channel,m.t);
+          if(Date.parse(prior?.lastAt)<m.t) pending.delete(m.channel);
+        }
+        if (!x || m.t <= Math.max(baseline, Date.parse(ch.lastCreatorMsgAt)||0, Date.parse(ch.lastStaffMsgAt)||0, Date.parse(prior?.lastAt)||0)) continue;
         if (creator && m.author && staff.has(m.author)) continue;
         if (creator) {
           if (acknowledgment.test(m.text.trim())) {
@@ -127,7 +138,15 @@ function campaignMessages({ call, programs, active, pageSize=100, auditAt = () =
           channels[m.channel] = {...ch,coach:ch.coach||x.coach,lastStaffMsgAt:new Date(m.t).toISOString(),lastStaffText:m.text};
         }
       }
-      return {...c, guildId:data.guild, messageCheckedAt:new Date(data.to).toISOString(),
+      // Browser-era tags and waiting rows can outlive their reply. Reconcile
+      // both with the channel after replay, even when the reply predates this poll.
+      let tagged=c.tagged;
+      if(c.id==='capcut'){
+        const answered=u=>Math.max(replies.get(u.channelId)||0,Date.parse(channels[u.channelId]?.lastStaffMsgAt)||0)>Date.parse(u.lastAt);
+        tagged=(tagged||[]).filter(u=>!answered(u));
+        for(const [id,u] of pending) if(answered(u)) pending.delete(id);
+      }
+      return {...c, tagged, guildId:data.guild, messageCheckedAt:new Date(data.to).toISOString(),
         unanswered:[...pending.values()], discord:{...c.discord,channels}};
     });
     return {...state,campaigns,messageSync:status};

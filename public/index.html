@@ -626,7 +626,7 @@ function flags(c,x){
 }
 const all=()=>S.campaigns.flatMap(c=>c.creators.map(x=>({c,x,f:flags(c,x)})));
 const has=(r,k)=>r.f.some(f=>f.k===k);
-const pendingUn=c=>{const m=c.unanswered.filter(u=>isTy(u.coach));return (m.length?m:c.unanswered).filter(u=>!sentIds.has(u.id))};
+const pendingUn=c=>{const m=c.unanswered.filter(u=>isTy(u.coach));return (c.id==='capcut'||m.length?m:c.unanswered).filter(u=>!sentIds.has(u.id))};
 // @Ty tags in any coach's channels: waiting on Ty himself (left out when the same channel is already in his own queue).
 const tagsOf=c=>{if(!c)return[];const own=new Set(MINE.includes(c.id)?pendingUn(c).map(u=>u.channelId):[]);return (c.tagged||[]).filter(u=>!own.has(u.channelId)&&!sentIds.has(u.id))};
 // Creators who haven't answered: staff spoke last in their channel 24h+ ago (up to 14 days), and it wasn't just an acknowledgment.
@@ -638,7 +638,9 @@ function noResp(c){
       return {id:'nr-'+id,channelId:id,channel:'#'+v.name,coach:v.coach,creator:x?x.name:pretty(v.name),waitingMin:Math.round((now-st)/6e4),lastAt:v.lastStaffMsgAt,message:v.lastStaffText||'',by:v.lastStaffBy||'',cr,st,nr:true}})
     .filter(u=>u.st>u.cr&&u.waitingMin>=1440&&u.waitingMin<=14*1440&&!(u.message&&ACKT.test(u.message.trim().split('\n').pop()))&&!isRead(unKey(u))&&!sentIds.has(u.id));
 }
-const waitingOn=c=>c?(MINE.includes(c.id)?pendingUn(c).concat(tagsOf(c),noResp(c)):c.unanswered):[];
+const myVideos=()=> (S.capcutVideos?.items||[]).filter(v=>v.mine);
+const replyQueue=c=>pendingUn(c).concat(tagsOf(c),c.id==='capcut'?[]:noResp(c));
+const waitingOn=c=>c?(MINE.includes(c.id)?replyQueue(c).concat(c.id==='capcut'?myVideos():[]):c.unanswered):[];
 
 /* ---------- coach daily audit (UGC Coach SOP + strike rules) ---------- */
 const TFS=[['today','Today so far'],['yday','Yesterday'],['7d','7 days'],['lw','Last week'],['30d','30 days'],['custom','Custom']];
@@ -1048,7 +1050,7 @@ function vToday(){
   const rows=all(), cc=camp('capcut'), mine=rows.filter(r=>r.c.id==='capcut');
   const st=k=>rows.filter(r=>cstat(r.c,r.x).k===k).length;
   const waitN=MINE.reduce((n,k)=>n+waitingOn(camp(k)).length,0)+CAMPS.filter(k=>!MINE.includes(k)).reduce((n,k)=>n+tagsOf(camp(k)).length,0), co=(S.coachItems||[]).length, sl=S.slack.length+(S.dms||[]).length;
-  let h=askHome()+`<div class="hero"><a class="hcard main" href="#capcut/reply"><div class="hv">${waitN}</div><div><div class="hl">Waiting on you</div><small>Replies, @ tags and 24h follow-ups</small><div class="go">Review replies →</div></div></a>
+  let h=askHome()+`<div class="hero"><a class="hcard main" href="#capcut/reply"><div class="hv">${waitN}</div><div><div class="hl">Waiting on you</div><small>Replies, @ tags and video reviews</small><div class="go">Review replies →</div></div></a>
     <a class="hcard" href="#coaches"><div class="hl">${HI.people}Coaches server</div><div><div class="hv ${co?'red':''}">${co}</div><small>unread messages</small></div></a>
     <a class="hcard" href="#slack"><div class="hl">${HI.chat}Slack &amp; DMs</div><div><div class="hv">${sl}</div><small>to answer</small></div></a></div>`;
   h+=channelActivity()+campOverview();
@@ -1092,7 +1094,7 @@ function vToday(){
 function vCampaign(id,sub){
   const c=camp(id); if(!c)return `<div class="empty">No ${NAMES[id]} data yet.</div>`;
   const cap=MINE.includes(id), audits=c.coachNames.map(n=>fullAudit(c,n));
-  const tabs=[...(cap?[['reply','Needs reply',pendingUn(c).length+tagsOf(c).length+noResp(c).length,true],...(c.creators.length||newJoiners(c).length?[['new','New creators',newJoiners(c).filter(r=>r.needs&&(!WHO[id]||r.x.coach===WHO[id])).length,false]]:[])]:[...(tagsOf(c).length?[['tagged','Tagged you',tagsOf(c).length,true]]:[]),['inbox','Waiting on reply',c.unanswered.length,c.unanswered.some(u=>u.waitingMin>=900)]]),
+  const tabs=[...(cap?[['reply','Needs reply',replyQueue(c).length,true],...(id==='capcut'?[['videos','Videos to review',myVideos().length,true]]:[]),...(c.creators.length||newJoiners(c).length?[['new','New creators',newJoiners(c).filter(r=>r.needs&&(!WHO[id]||r.x.coach===WHO[id])).length,false]]:[])]:[...(tagsOf(c).length?[['tagged','Tagged you',tagsOf(c).length,true]]:[]),['inbox','Waiting on reply',c.unanswered.length,c.unanswered.some(u=>u.waitingMin>=900)]]),
     ['summary','Coach audit',audits.filter(a=>a.bad).length,audits.some(a=>a.bad)],['caudit','Campaign audit',null],
     ...audits.map(a=>['coach:'+a.name,first(a.name),a.bad,a.bad>0]),
     ['apps','Applications',(appsOf(id)||{}).pending||null,false],['fmtviews','Views by format',null],['cuts','Cut recommendations',c.creators.filter(x=>{const r=cutRec(c,x);return r&&r.level==='cut'}).length||null,true],['posts',"Didn't post",null],['warm','Warming up',c.creators.filter(x=>cstat(c,x).k==='warming').length,false],
@@ -1100,7 +1102,11 @@ function vCampaign(id,sub){
   const cur=sub&&tabs.some(t=>t[0]===sub)?sub:(cap?'reply':tagsOf(c).length?'tagged':'summary');
   let h=(id==='capcut'?ccBanner():'')+`<div class="tabs">${tabs.map(([k,l,n,hot])=>`<a href="#${id}/${encodeURIComponent(k)}" class="${k===cur?'on':''}">${esc(l)}${n?`<span class="cnt ${hot?'hot':''}">${n}</span>`:''}</a>`).join('')}</div>`;
   h+=`<div class="bar" style="margin-top:-8px"><span class="hint">Analytics ${ago(c.scannedAt)} · ${c.messageCheckedAt?'MCP messages '+ago(c.messageCheckedAt)+' · ':''}${id==='capcut'?'MCP only':'Discord audit '+(c.discordScannedAt?ago(c.discordScannedAt):'not scanned yet')}</span><span class="sp"></span>${id==='capcut'?'<button class="sm ghost" data-rescan="mine" title="Refresh CapCut via MCP">↻ My channels</button>':''}<button class="sm ghost" data-rescan="parts:dc.${id}">↻ Messages</button><button class="sm ghost" data-rescan="parts:lp.${id}">↻ Analytics</button></div>${id==='yri'&&!c.scannedAt?'<p class="hint" style="margin-top:-4px">No LaunchPoint analytics for YRI yet, so posting checks are empty. Replies come from Team Ty in the UGC University Discord.</p>':''}`;
-  if(cur==='reply')return h+vReply(c);
+  if(cur==='videos')return h+vPendingVideos(c);
+  if(cur==='reply'){
+    if(id==='capcut'&&myVideos().length)h+=`<div class="bar"><a class="lk" href="#capcut/videos">${plural(myVideos().length,'video')} waiting for your review →</a></div>`;
+    return h+vReply(c);
+  }
   if(cur==='new')return h+vNew(c);
   if(cur==='approvals')return h+videoLog(c)+warmupLog(c);
   if(cur==='inbox')return h+vInbox(c);
@@ -1131,6 +1137,23 @@ function replyItem(c,u){const done=sentIds.has(u.id)||copied.has(u.id), url=msgU
     ${u.nr?`<div class="ctx" style="margin-top:7px">${u.message?`${isTy(u.by)?'You':esc(u.by||'Staff')} said: <span style="color:var(--text)">${esc(u.message)}</span>`:"You (or staff) spoke last and they haven't replied. Your last message shows after the next full check."}</div>`:`<div class="quote">${esc(u.message)}</div>${u.context?`<div class="ctx">${u.tagged?'Last from staff':'Last from coach'}: ${esc(u.context)}</div>`:''}`}
     <textarea id="d_${esc(u.id)}" style="margin-top:10px" placeholder="${u.nr?'Write a follow-up…':'Write a reply…'}" ${busy?'disabled':''}>${esc(busy?sd.text:u.draft||'')}</textarea>
     <div class="actions">${canSend?`<button class="pri sm" data-sendreply="${esc(u.id)}" data-camp="${c.id}" ${busy?'disabled':''}>${busy?'Sending…':sd&&sd.status==='failed'?'Try again':'Send'}</button><button class="sm" data-copyreply="${esc(u.id)}" data-url="${esc(url||'')}">${done?'Copied ✓':'Copy & open'}</button>`:`<button class="pri sm" data-copyreply="${esc(u.id)}" data-url="${esc(url||'')}">${done?'Copied ✓ · copy again':'Copy reply & open in Discord'}</button>`}${sd?sendTag(sd):''}${openLink(url,!!u.messageId)}<span class="sp"></span>${readBtn(unKey(u),u.creator+' '+u.channel,c,u)}${u.channelId?`<button class="sm ghost" data-recheck="${esc(u.channelId)}" data-camp="${c.id}">↻ Recheck</button>`:''}<span class="hint">${u.draft?'AI draft':'No draft'}</span></div></div></div>`
+}
+let videoScope='mine';
+function vPendingVideos(c){
+  const feed=S.capcutVideos;
+  if(!feed)return '<div class="empty">Video checks are paused or Launchpoint MCP is unavailable.</div>';
+  const all=feed.items||[], mine=myVideos(), list=videoScope==='all'?all:mine;
+  let h=`<div class="bar"><div class="seg"><span data-videoscope="mine" class="${videoScope==='mine'?'on':''}">My creators<i>${mine.length}</i></span><span data-videoscope="all" class="${videoScope==='all'?'on':''}">Everyone<i>${all.length}</i></span></div><span class="sp"></span><span class="hint">Launchpoint · ${feed.at?'checked '+ago(feed.at):'waiting for first sync'}</span></div>`;
+  if(feed.failed)h+='<p class="lede amb">Video check delayed. '+(feed.at?'Showing the last successful check.':'No results available yet.')+'</p>';
+  if(!feed.at)return h;
+  h+='<p class="lede">Pending CapCut submissions, including Discord bot notifications. Only your creators count toward your badge. Reviewed videos leave this list on the next sync.</p>';
+  if(!list.length)return h+'<div class="empty">No videos awaiting review in this view.</div>';
+  return h+'<div class="list">'+list.map(v=>{
+    const url=msgUrl(c,v);
+    return `<div class="item">${av(v.creator)}<div><div class="ihead"><b>${esc(v.creator)}</b><span class="meta">${esc(v.coach)}</span><span class="sp"></span><span class="tag amb">${ago(v.submittedAt)}</span></div>
+      <div class="quote">${esc(v.title)}</div>
+      <div class="actions">${url?`<a class="lk" href="${esc(url)}" target="_blank" rel="noopener">Open submission in Discord ↗</a>`:'<span class="hint">Review in Launchpoint · no Discord link</span>'}</div></div></div>`;
+  }).join('')+'</div>';
 }
 function vReply(c){
   const un=c.unanswered.filter(u=>!sentIds.has(u.id));
@@ -2493,7 +2516,7 @@ async function sendTo(ids,text){
 }
 async function rescan(scope){if(await act([{type:'rescan',scope}]))toast(fireMsg());$('#menu').classList.remove('on');render()}
 document.addEventListener('click',async e=>{
-  const t=e.target.closest('[data-txsave],[data-txtest],[data-coachmcp],[data-coachread],[data-rescan],[data-recheck],[data-copyreply],[data-welcome],[data-copyta],[data-bulk],[data-cancel],[data-fc],[data-ff],[data-who],[data-tf],[data-markread],[data-unread],[data-showread],[data-sendreply],[data-sendcoach],[data-cof],[data-sendwelcome],[data-rank],[data-clearq],[data-rcamp],[data-runaudit],[data-openmenu],[data-fullaudit],[data-jobinfo],[data-jobclose],[data-jobstop],[data-det],[data-detclose],[data-dismiss],[data-brief],[data-chat],[data-savesettings],[data-resetsettings],[data-mmsend],[data-mmreset],[data-offboard],[data-calday],[data-ccheck],[data-ccsave],[data-fvw],[data-askchip],[data-asknew],[data-askhide],[data-askshow],[data-askcopy],[data-payopen],[data-saverates],[data-apsave],[data-vasave],[data-vapprnow],[data-dvsave],[data-dvnow],[data-ccpause],[data-lpdash],[data-tssave],[data-tstest],[data-nusave],[data-mcsave],[data-awsave],[data-pgsave],[data-pgtest],[data-pgprev],[data-incopen],[data-fmc],[data-fmf],[data-fmopen],[data-fmrefresh],[data-savetpl],[data-weeklysend],#mm_send,#scanbtn,#runparts')||e.target, d=t.dataset||{};
+  const t=e.target.closest('[data-txsave],[data-txtest],[data-videoscope],[data-coachmcp],[data-coachread],[data-rescan],[data-recheck],[data-copyreply],[data-welcome],[data-copyta],[data-bulk],[data-cancel],[data-fc],[data-ff],[data-who],[data-tf],[data-markread],[data-unread],[data-showread],[data-sendreply],[data-sendcoach],[data-cof],[data-sendwelcome],[data-rank],[data-clearq],[data-rcamp],[data-runaudit],[data-openmenu],[data-fullaudit],[data-jobinfo],[data-jobclose],[data-jobstop],[data-det],[data-detclose],[data-dismiss],[data-brief],[data-chat],[data-savesettings],[data-resetsettings],[data-mmsend],[data-mmreset],[data-offboard],[data-calday],[data-ccheck],[data-ccsave],[data-fvw],[data-askchip],[data-asknew],[data-askhide],[data-askshow],[data-askcopy],[data-payopen],[data-saverates],[data-apsave],[data-vasave],[data-vapprnow],[data-dvsave],[data-dvnow],[data-ccpause],[data-lpdash],[data-tssave],[data-tstest],[data-nusave],[data-mcsave],[data-awsave],[data-pgsave],[data-pgtest],[data-pgprev],[data-incopen],[data-fmc],[data-fmf],[data-fmopen],[data-fmrefresh],[data-savetpl],[data-weeklysend],#mm_send,#scanbtn,#runparts')||e.target, d=t.dataset||{};
   if(d.dismiss){e.preventDefault();const ids=d.dismiss.split(',');(S.queue||[]).forEach(a=>{if(ids.includes(a.id))a.dismissed=true});render();
     if(live)try{const r=await fetch('api/actions/dismiss',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids})});if(!r.ok)throw 0;await load()}catch(err){toast('Could not clear it')}return}
   if(d.chat){if(d.chat==='open')CHATOPEN=true;else if(d.chat==='close')CHATOPEN=false;else if(d.chat==='clear')CHAT=[];renderChat();return}
@@ -2616,6 +2639,7 @@ document.addEventListener('click',async e=>{
   else if(d.cancel){if(live){await fetch('api/actions/'+d.cancel,{method:'DELETE'});await load()}}
   else if(d.fc){F.camp=d.fc;render()}
   else if(d.ff){F.flag=d.ff;render()}
+  else if(d.videoscope){videoScope=d.videoscope;render()}
   else if(d.who){WHO[d.wc]=d.who;render()}
   else if(d.tf){TF=d.tf;render()}
   else if(d.markread){const c=d.camp&&camp(d.camp),u=c&&c.unanswered.concat(c.tagged||[],noResp(c)).find(x=>x.id===d.uid);

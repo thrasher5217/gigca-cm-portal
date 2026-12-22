@@ -120,7 +120,8 @@ async function call(name, args) {
     const names = direct() && name==='internal_dashboard_get_discord_context' &&
       args?.server==='campaign' && args.limit===50 &&
       JSON.stringify(args.fields)===JSON.stringify(['connected','messages.authorId','messages.authorName']);
-    if (!coaches && !names && !reads.has(name)) throw Error('Mini and Railway OAuth only permit reads');
+    const videos = direct() && require('./capcut-videos').isVideoRead(name,args);
+    if (!coaches && !names && !videos && !reads.has(name)) throw Error('Mini and Railway OAuth only permit reads');
     if (oauth?.status() === 'reauthorize') throw Error('Launchpoint pairing required');
     if (!direct()) return mini.request(name,args);
   }
