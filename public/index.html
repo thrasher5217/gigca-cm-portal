@@ -943,6 +943,7 @@ function statusLines(){
   if(S.mcpOAuth==='connected')out.push({k:'on',t:'Launchpoint via Railway · read only'});
   if(['refresh failed','reauthorize'].includes(S.mcpOAuth))out.push({k:'bad',t:'Launchpoint sign-in needs attention',s:'Reconnect from the Mac Mini if this persists.'});
   if(S.mcpMini&&!S.mcpMini.online)out.push({k:'off',t:'Launchpoint reader on Mac Mini offline'});
+  if(/^partial:/.test(ss.discord||''))out.push({k:'off',t:'Discord scan incomplete',s:ss.discord,menu:true});
   if(S.messageSync){
     const failed=Object.keys(S.messageSync).filter(k=>S.messageSync[k]!=='ok');
     if(failed.length)out.push({k:'off',t:'MCP message sync incomplete',s:failed.join(', ')});

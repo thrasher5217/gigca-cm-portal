@@ -528,9 +528,11 @@ app.post('/api/runner/audit', runnerAuth, (req, res) => {
 
 // Browser-tab ingest: Claude in Chrome submits a plain form from the LaunchPoint/Discord/Slack tab
 // (cross-origin form posts need no CORS). Fields: token, payload (JSON). Merges into current state.
+const {retainFailedChannels} = require('./discord-recovery');
 function mergeState(inc) {
   let cur = readJson(STATE, null);
   if (!cur || cur.sample) cur = { campaigns: [], slack: [], dms: [], audits: [] };
+  retainFailedChannels(cur,inc);
   for (const c of inc.campaigns || []) {
     const i = cur.campaigns.findIndex(x => x.id === c.id);
     if (i >= 0) cur.campaigns[i] = { ...cur.campaigns[i], ...c }; else cur.campaigns.push(c);
