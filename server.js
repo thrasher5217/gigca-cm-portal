@@ -581,7 +581,7 @@ app.post('/api/runner/ingest-form', express.urlencoded({ extended: false, limit:
   if (inc.coachMap?.guildId==='1552479657566142566' && inc.coachMap.parents &&
       Object.entries(inc.coachMap.parents).every(pair=>pair.every(id=>/^\d{15,22}$/.test(id)))) {
     writeJson(COACH_MAP,{...inc.coachMap,at:new Date().toISOString()});
-    tickCoaches();
+    tickCoaches(true);
   }
   try { autoWelcome(); } catch (e) { console.error('auto welcome', e); }
   try { checkinNudges(); } catch (e) { console.error('nudges', e); }
@@ -635,8 +635,18 @@ const DEFAULT_CAMPAIGNS = [
 const getSettings = () => { const s = readJson(SETTINGS, {}); const by = new Map((s.campaigns || []).map(c => [c.id, c]));
   return { ...s, campaigns: [...DEFAULT_CAMPAIGNS.map(d => ({ ...d, ...(by.get(d.id) || {}) })), ...(s.campaigns || []).filter(c => !DEFAULT_CAMPAIGNS.some(d => d.id === c.id))] }; };
 const COACH_MAP=path.join(DATA_DIR,'coaches-sidebar.json');
-let coachesError=false;
+const coachesStatus={running:false,pages:0,readAt:readJson(STATE,null)?.coaches?.readAt||null,problem:null};
+const coachProblems=new Map([
+  ['OAuth required','Railway needs Launchpoint sign-in'],
+  ['Sidebar needed','Waiting for a current Mini sidebar map'],
+  ['Ops channel missing','MCP did not list #ops-general'],
+  ['Invalid Coaches page','Unexpected Coaches response'],
+  ['Invalid message','Unexpected Discord message data'],
+  ['Incomplete Coaches page','Incomplete MCP page'],
+  ['Scope changed','Channel map changed during sync']
+]);
 const coachesSync=require('./coaches-messages').coachesMessages({
+  onRead:at=>{coachesStatus.readAt=at; coachesStatus.pages++;},
   call:transport.call, mapping:()=>readJson(COACH_MAP,null),
   load:()=>readJson(STATE,null)?.coaches,
   campaigns:()=>getSettings().campaigns.filter(c=>c.active&&c.role==='GigaCM').map(({id,name})=>({id,name})),
@@ -648,12 +658,29 @@ const coachesSync=require('./coaches-messages').coachesMessages({
     try { queueSupport(support); } catch { console.error('Coaches support queue failed'); }
   }
 });
-async function tickCoaches(){
+let sidebarPending=false;
+async function tickCoaches(newSidebar=false){
+  if(coachesStatus.running) {
+    if(newSidebar) sidebarPending=true;
+    return;
+  }
+  Object.assign(coachesStatus,{running:true,pages:0,problem:null,startedAt:new Date().toISOString()});
   try {
     if(!transport.direct()) throw Error('OAuth required');
     await coachesSync.poll();
-    coachesError=false;
-  } catch { coachesError=true; console.error('Coaches MCP check failed or waiting for sidebar'); }
+  } catch (e) {
+    // Expose only fixed labels, never MCP error bodies or channel content.
+    coachesStatus.problem=coachProblems.get(e.message) ||
+      (e.status===429?'Launchpoint rate limit reached':[401,403].includes(e.status)?'Launchpoint denied access':
+        coachesStatus.pages?'Could not finish syncing messages':'Coaches MCP read failed');
+    console.error('Coaches sync',coachesStatus.problem);
+  } finally {
+    coachesStatus.running=false;
+    if(sidebarPending) {
+      sidebarPending=false;
+      await tickCoaches();
+    }
+  }
 }
 const messages = campaignMessages({
   call: require('./launchpoint-mcp').call, programs: lpMcp.programs(), pageSize:mini ? 40 : 100,
@@ -667,7 +694,7 @@ if (lpMcp.enabled()) {
   setTimeout(tick, 1000);
   setInterval(tick, INTERVAL);
 }
-app.get('/api/state', (req, res) => res.json({ ...messages.view(getState()), coachesError, mcpConfigured:lpMcp.enabled(), mcpOAuth:oauth?.status(), mcpMini:mini && !transport.direct() && oauth?.status()!=='reauthorize' ? {online:mini.online()} : null, mcpWrites:lpMcp.writes(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), autoWelcome: { enabled: (readJson(SETTINGS, {}) || {}).autoWelcome !== false, status: welcomeStatus(), sent: Object.entries(readJson(WELCOMES, {})).slice(-20).map(([id, v]) => ({ channelId: id, ...v })) }, mineCheck: mineCfg(), devinReminder: { cfg: remindCfg(), log: (readJson(SLACKLOG, { items: [] }).items || []).slice(0, 10), job: getQueue().filter(a => a.type === 'slack_msg').slice(-1)[0] || null }, videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg(), job: getQueue().filter(a => a.type === 'approve_videos').slice(-1)[0] || null }, applications: readJson(APPS, null), ops: readJson(OPS, {}), texts: textsInfo(), capcutPause: ccPause(), lpDash: readJson(LPDASH, null), support: supportInfo(), nudges: { cfg: nudgeCfg(), slots: Object.entries((readJson(NUDGES, {}) || {}).slots || {}).sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, 6).map(([k, v]) => ({ key: k, ...v })) }, settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
+app.get('/api/state', (req, res) => res.json({ ...messages.view(getState()), coachesStatus, coachesError:!!coachesStatus.problem, mcpConfigured:lpMcp.enabled(), mcpOAuth:oauth?.status(), mcpMini:mini && !transport.direct() && oauth?.status()!=='reauthorize' ? {online:mini.online()} : null, mcpWrites:lpMcp.writes(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), autoWelcome: { enabled: (readJson(SETTINGS, {}) || {}).autoWelcome !== false, status: welcomeStatus(), sent: Object.entries(readJson(WELCOMES, {})).slice(-20).map(([id, v]) => ({ channelId: id, ...v })) }, mineCheck: mineCfg(), devinReminder: { cfg: remindCfg(), log: (readJson(SLACKLOG, { items: [] }).items || []).slice(0, 10), job: getQueue().filter(a => a.type === 'slack_msg').slice(-1)[0] || null }, videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg(), job: getQueue().filter(a => a.type === 'approve_videos').slice(-1)[0] || null }, applications: readJson(APPS, null), ops: readJson(OPS, {}), texts: textsInfo(), capcutPause: ccPause(), lpDash: readJson(LPDASH, null), support: supportInfo(), nudges: { cfg: nudgeCfg(), slots: Object.entries((readJson(NUDGES, {}) || {}).slots || {}).sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, 6).map(([k, v]) => ({ key: k, ...v })) }, settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
 // Ops POC tab: one JSON doc (checklists, clients, strikes, payouts, approvals, EOD). Each save replaces one top-level key.
 const OPS = path.join(DATA_DIR, 'ops.json');
 const OPS_KEYS = ['checks', 'clients', 'cmsgs', 'strikes', 'actions', 'bottle', 'gated', 'devin', 'pay', 'fraud', 'eod', 'facts', 'meet', 'setup', 'dir', 'visits'];

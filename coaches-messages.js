@@ -29,7 +29,7 @@ function directory(channels, map, campaigns) {
   return {allowed,generals,known,missing};
 }
 
-function coachesMessages({call,load,save,mapping,campaigns,now=Date.now}) {
+function coachesMessages({call,load,save,mapping,campaigns,onRead=()=>{},now=Date.now}) {
   let running;
   async function sync() {
     const map=mapping(), end=now(), old=load()||{}, active=campaigns();
@@ -39,11 +39,13 @@ function coachesMessages({call,load,save,mapping,campaigns,now=Date.now}) {
     const since=old.mapKey===key?Date.parse(old.scannedAt):0;
     const start=since?Math.max(end-7*DAY,since-15*60000):end-DAY;
     const rows=new Map();
-    let dir,offset=0;
+    let dir,readAt,offset=0;
     for(;;) {
       const page=await call(TOOL,{server:'coaches',view:'messages',from:iso(start),to:iso(end),limit:50,offset});
       if(page.guildId!==GUILD||page.server!=='coaches'||page.view!=='messages'||
         !Array.isArray(page.channels)||!Array.isArray(page.messages)) throw Error('Invalid Coaches page');
+      readAt=iso(now());
+      onRead(readAt);
       dir ||= directory(page.channels,map,active);
       for(const m of page.messages) {
         const time=Date.parse(m.sentAt);
@@ -80,7 +82,7 @@ function coachesMessages({call,load,save,mapping,campaigns,now=Date.now}) {
     const support=recent.filter(m=>m.watch && end-Date.parse(m.lastAt)<10800000 &&
       m.text.length>=15 && SUP_PLAT.test(m.text)&&SUP_PROB.test(m.text)).map(m=>({
         ...m,id:m.messageId,author:m.from,at:m.lastAt,url:'https://discord.com/channels/'+GUILD+'/'+m.channelId+'/'+m.messageId}));
-    save({guildId:GUILD,source:'mcp',mapKey:key,mappedAt:map.at,scannedAt:iso(end),items,summaries,
+    save({guildId:GUILD,source:'mcp',mapKey:key,mappedAt:map.at,scannedAt:iso(end),readAt,completedAt:iso(now()),items,summaries,
       generals:dir.generals,channels:dir.allowed.size,unmapped:dir.missing.size,
       missingCategories:summaries.filter(p=>!p.channels).map(p=>p.name)},support);
     return true;

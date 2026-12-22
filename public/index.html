@@ -1367,12 +1367,19 @@ function vQueue(id){
 const COKIND={update:['Update',''],mention:['@ you','red'],'your channel':['Your channel','acc'],leadership:['Leadership','amb'],question:['Unanswered question','']};
 const coGroup=it=>{const c=it.category||'';const k=CAMPS.find(k=>new RegExp(NAMES[k],'i').test(c));return k?NAMES[k]:/ugc op|\bops\b|admin/i.test(c)?'Ops':c.replace(/[^\p{L}\p{N} ]/gu,'').trim()||'Other'};
 let COF='all';
+function coachesTime(at){
+  return new Date(at).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit',timeZone:'America/Chicago',timeZoneName:'short'});
+}
 function vCoaches(){
   const C=S.coaches, all=S.coachItems||[], G=(C&&C.guildId)||'1552479657566142566';
   const synced=C?.source==='mcp', late=synced&&Date.now()-Date.parse(C.scannedAt)>600000;
-  let head=`<div class="bar"><span class="hint">Launchpoint MCP · every 5 min · ${synced?'last synced '+ago(C.scannedAt):'waiting for first sync'}</span><span class="sp"></span><button class="sm" data-rescan="coaches">Refresh sidebar &amp; messages</button></div>
+  const status=S.coachesStatus||{}, readAt=status.readAt||C?.readAt;
+  let head=`<div class="bar"><span class="hint">Launchpoint MCP · every 5 min</span><span class="sp"></span><button class="sm" data-rescan="coaches">Refresh sidebar &amp; messages</button></div>
+    <div class="bar" aria-live="polite"><span class="${readAt?'grn':'hint'}">${readAt?'Last successful MCP read · '+coachesTime(readAt):'Waiting for first successful MCP read'}</span>
+    <span class="hint">${C?.completedAt?'Inbox synced · '+coachesTime(C.completedAt):synced?'Messages through '+coachesTime(C.scannedAt):'Waiting for first inbox sync'}</span></div>
     <p class="lede">Seven-day inbox · Every incoming message in #ops-general and your audit categories, plus direct @mentions elsewhere. Excludes Polymarket, Hotline and threads.</p>`;
-  if(S.coachesError||late)head+='<p class="lede red">Sync delayed. Showing the last available messages. Check MCP access and refresh the sidebar.</p>';
+  if(status.running)head+=`<p class="hint">Reading Coaches messages · ${plural(status.pages,'page')} received</p>`;
+  else if(S.coachesError||late)head+=`<p class="lede red">${esc(status.problem||'Sync delayed')}. Showing the last available messages. Automatic checks run every five minutes.</p>`;
   if(!C)return head;
   if(synced){
     if(C.missingCategories?.length)head+=`<p class="lede red">Missing audit categories · ${esc(C.missingCategories.join(', '))}. Refresh the sidebar to restore coverage.</p>`;
@@ -2440,6 +2447,13 @@ function progressInfo(){
   }
   if(cur.status==='done'||cur.status==='failed'||cur.status==='cancelled'){
     const fin=cur.finishedAt?+new Date(cur.finishedAt):0; if(!fin||now-fin>(cur.status==='done'?90000:15*60000))return null;
+    if(cur.status==='done'&&(scope==='all'||scope==='coaches'||scope.slice(6).split(',').includes('coaches'))){
+      const began=Date.parse(cur.startedAt||cur.createdAt), c=S.coaches;
+      const updated=c?.source==='mcp' && Date.parse(c.mappedAt)>=began && Date.parse(c.completedAt)>=began;
+      if(!updated||S.coachesError)return {name,steps,state:S.coachesError?'late':'run',pct:90,
+        text:S.coachesError?'Mini finished · Coaches sync delayed':'Mini finished · waiting for Coaches MCP sync'};
+      if(scope==='coaches')return {name,steps:[],state:'done',pct:100,text:'Inbox synced · '+coachesTime(c.completedAt)};
+    }
     if(cur.status==='done')return {name,steps:steps.map(s=>({...s,ok:true})),state:'done',pct:100,text:'Done · results updated'};
     return {name,steps,state:'late',pct:100,text:'Failed'+(cur.detail?': '+cur.detail:'')};
   }

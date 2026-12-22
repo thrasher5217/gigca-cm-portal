@@ -3,7 +3,7 @@ const {coachesMessages}=require('../coaches-messages');
 const guildId='1552479657566142566', ty='582823252120829958';
 const id=n=>n===20?'1567923552735203449':'1234567890123456'+String(n).padStart(2,'0');
 const active=['Artlist','Creatify','Melius','Stash','Atria','Astrocade'].map(name=>({id:name.toLowerCase(),name}));
-function setup(){
+function setup(onRead){
   let time=Date.now(), state, support, calls=0;
   const iso=()=>new Date(time).toISOString();
   const map={guildId,at:iso(),parents:{}}, channels=[];
@@ -17,7 +17,7 @@ function setup(){
   add(23,'hotline',9);add(24,'other',9);add(25,'personal-channel',6);
   const message=(n,ch,content='Hello',authorId=id(90))=>({messageId:id(n),channelId:id(ch),sentAt:iso(),authorId,content});
   const pages={server:'coaches',guildId,view:'messages',channels,messages:[],nextOffset:null};
-  const sync=coachesMessages({mapping:()=>map,load:()=>state,now:()=>time,campaigns:()=>active,
+  const sync=coachesMessages({onRead,mapping:()=>map,load:()=>state,now:()=>time,campaigns:()=>active,
     save:(s,q)=>{state=s;support=q;},call:async(name,args)=>{
       calls++;assert.equal(name,'internal_dashboard_get_discord_server_audit');
       assert.equal(args.server,'coaches');assert.equal(args.view,'messages');
@@ -107,4 +107,38 @@ test('missing campaign reported even when both directories omit its channels',as
   pages.channels=pages.channels.filter(c=>![id(4),id(14)].includes(c.id));
   advance(); await sync.poll();
   assert.deepEqual(read().state.missingCategories,['Stash']);
+});
+test('verified access is distinct from a completed inbox sync',async()=>{
+  const reads=[];
+  const {message,pages,sync,advance,read}=setup(at=>reads.push(at));
+  pages.messages=[message(31,11)];
+  advance();
+  pages.guildId='wrong';
+  await assert.rejects(sync.poll());
+  assert.equal(reads.length,0);
+  pages.guildId=guildId;
+  pages.nextOffset=1;
+  pages.more={...pages,guildId:'wrong'};
+  await assert.rejects(sync.poll());
+  assert.equal(reads.length,1);
+  assert.equal(read().state,undefined);
+  advance(); pages.nextOffset=null;
+  await sync.poll();
+  assert.equal(read().state.readAt,reads[1]);
+  assert.ok(Date.parse(read().state.completedAt)>=Date.parse(reads[1]));
+});
+test('a new sidebar during a read schedules exactly one immediate follow-up',async()=>{
+  const source=require('node:fs').readFileSync(require.resolve('../server.js'),'utf8');
+  let finish,calls=0;
+  const coachesStatus={};
+  const tick=require('node:vm').runInNewContext(source.slice(source.indexOf('let sidebarPending'),source.indexOf('const messages = campaignMessages'))+';tickCoaches',{
+    coachesStatus,transport:{direct:()=>true},coachesSync:{poll:()=>++calls===1?new Promise(r=>finish=r):Promise.resolve()}
+  });
+  const current=tick();
+  await tick(true);await tick(true);await tick();
+  assert.equal(calls,1);
+  finish();
+  await current;
+  assert.equal(calls,2);
+  assert.equal(coachesStatus.running,false);
 });
