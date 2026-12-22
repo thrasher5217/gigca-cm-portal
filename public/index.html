@@ -1027,6 +1027,22 @@ const HI={people:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" str
   cut:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4L8.1 15.9M14.5 14.5L20 20M8.1 8.1L12 12"/></svg>',
   hand:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
   out:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg>'};
+function channelActivity(){
+  const rows=[];
+  function add(guild,label,id,m){
+    if(!m || ![guild,id,m.messageId].every(v=>/^\d{15,22}$/.test(v)) || !(Date.parse(m.at)>Date.now()-86400000))return;
+    const key='activity:'+id+':'+m.messageId;
+    if(!isRead(key))rows.push({...m,key,label,url:'https://discord.com/channels/'+guild+'/'+id+'/'+m.messageId});
+  }
+  for(const c of S.campaigns)if(['stash','atria','astrocade'].includes(c.id)){
+    for(const [id,ch] of Object.entries(c.discord?.channels||{}))add(c.guildId,c.name+' · #'+(ch.name||id),id,ch.activity);
+  }
+  for(const m of S.coaches?.activity||[])add(S.coaches.guildId,'Coaches · '+m.category+' · '+m.channel,m.channelId,m);
+  if(!rows.length)return '';
+  rows.sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
+  const row=m=>`<div class="card" style="overflow-wrap:anywhere"><a class="lk" target="_blank" rel="noopener" href="${m.url}">${esc(m.label)} ↗</a> <span class="meta">${ago(m.at)}</span><div class="quote">${esc(m.text||'Open message in Discord')}</div>${readBtn(m.key,m.label)}</div>`;
+  return `<h2>Channel activity <span class="sub">${rows.length} unread</span></h2><p class="hint">Latest message per channel in the past 24 hours, including messages without a tag. Open Discord for the full thread.</p>${rows.slice(0,3).map(row).join('')}${rows.length>3?`<details><summary>Show ${rows.length-3} more channels</summary>${rows.slice(3).map(row).join('')}</details>`:''}`;
+}
 function vToday(){
   const rows=all(), cc=camp('capcut'), mine=rows.filter(r=>r.c.id==='capcut');
   const st=k=>rows.filter(r=>cstat(r.c,r.x).k===k).length;
@@ -1034,7 +1050,7 @@ function vToday(){
   let h=askHome()+`<div class="hero"><a class="hcard main" href="#capcut/reply"><div class="hv">${waitN}</div><div><div class="hl">Waiting on you</div><small>Replies, @ tags and 24h follow-ups</small><div class="go">Review replies →</div></div></a>
     <a class="hcard" href="#coaches"><div class="hl">${HI.people}Coaches server</div><div><div class="hv ${co?'red':''}">${co}</div><small>need your reply</small></div></a>
     <a class="hcard" href="#slack"><div class="hl">${HI.chat}Slack &amp; DMs</div><div><div class="hv">${sl}</div><small>to answer</small></div></a></div>`;
-  h+=campOverview();
+  h+=channelActivity()+campOverview();
   const off=cc?offList(cc).length:0;
   h+=`<div class="duo">${calendarCard()}<div class="card"><h3>Creator activity</h3>
     <a class="actrow" href="#creators">${HI.cal}<span>Missed yesterday</span><b>${rows.filter(r=>has(r,'missed')).length}</b></a>

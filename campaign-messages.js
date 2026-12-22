@@ -1,4 +1,6 @@
 // A read-only view on top of the last Discord audit. Never feeds automation jobs.
+const activityCampaigns = new Set(['stash','atria','astrocade']);
+const activityWindow = 24*3600000;
 const INTERVAL = 300000;
 // A full scan can take 35 minutes. An individual channel may be read near its start.
 const AUDIT_OVERLAP = 40*60000;
@@ -21,7 +23,7 @@ async function activity(call, campaignId, from, to, limit) {
       if (!validId(m.messageId) || !validId(m.channelId) || !Number.isFinite(t) || t < from || t > to)
         throw Error('Invalid Discord message');
       messages.set(m.messageId, { id:m.messageId, channel:m.channelId, t, author:m.authorUid,
-        discord:m.discordUserId, text:m.deletedAt ? '' : String(m.content || '').slice(0, 2000) });
+        discord:m.discordUserId, deleted:!!m.deletedAt, text:m.deletedAt ? '' : String(m.content || '').slice(0, 2000) });
     }
     if (r.nextOffset === null) return { guild, messages };
     if (!Number.isInteger(r.nextOffset) || r.nextOffset <= offset) throw Error('Invalid Discord page');
@@ -45,7 +47,8 @@ function campaignMessages({ call, programs, active, pageSize=100, auditAt = () =
   }
   async function refresh(cid,id) {
     const to = now(), old = cache.get(cid);
-    const audit = Math.max(0,auditAt(cid)-AUDIT_OVERLAP);
+    const overlap = Math.max(0,auditAt(cid)-AUDIT_OVERLAP);
+    const audit = activityCampaigns.has(cid) ? Math.min(overlap,to-activityWindow) : overlap;
     const from = Math.max(audit || to-24*3600000, old ? old.to-INTERVAL : 0, to-30*86400000);
     try {
       const next = await activity(call, id, from, to, pageSize);
@@ -82,6 +85,22 @@ function campaignMessages({ call, programs, active, pageSize=100, auditAt = () =
       for (const x of c.creators || []) {
         if (x.channelLinked && validId(x.channelId))
           byChannel.set(x.channelId, byChannel.has(x.channelId) ? null : x);
+      }
+      // Include untagged messages and attachments even if staff have already replied.
+      // Only surface channels linked to this roster or found by the campaign scan.
+      if (activityCampaigns.has(c.id)) {
+        for (const [id,ch] of Object.entries(channels)) {
+          if (ch.activity && data.messages.get(ch.activity.messageId)?.deleted)
+            channels[id] = {...ch,activity:undefined};
+        }
+        for (const m of data.messages.values()) {
+          if (m.deleted || m.discord === '582823252120829958' || m.t <= now()-activityWindow) continue;
+          const x = byChannel.get(m.channel), ch = channels[m.channel];
+          if (!x && !ch) continue;
+          if (ch?.activity && Date.parse(ch.activity.at) >= m.t) continue;
+          channels[m.channel] = {...ch, name:ch?.name || String(x?.channel||'').replace(/^#/,'') || x?.name,
+            activity:{messageId:m.id,at:new Date(m.t).toISOString(),text:m.text.slice(0,240)}};
+        }
       }
       const pending = new Map((c.unanswered || []).map(u=>[u.channelId,u]));
       const baseline = Math.max(0,(Date.parse(c.discordScannedAt)||0)-AUDIT_OVERLAP);

@@ -8,10 +8,10 @@
   const GUILDS = [
     ['artlist', '1570552478817067038', /^Team |Creators|Van Gogh|Da Vinci|Aristotle/i, { server: /artlist/i, fallbackOnly: true }],
     ['creatify', '1562201369811877949', /Creators/i], ['melius', '1559661121588306052', /Creators/i],
-    // Stash: no saved server id yet, found by name in the server list; every coach category ("X's Creators" / "Team X")
-    ['stash', null, /Creators|^Team /i, { server: /\bstash\b/i, fallbackOnly: true }],
-    ['atria', null, /Creators|^Team /i, { server: /\batria\b/i, fallbackOnly: true }],
-    ['astrocade', null, /Creators|^Team /i, { server: /\bastrocade\b/i, fallbackOnly: true }],
+    // Coach sections may use a campaign prefix and a numbered overflow section.
+    ['stash', null, /Creators|^Team |^STASH\s+\(.+['’]s? Team\)(?:\s+\d+)?$/i, { server: /\bstash\b/i, fallbackOnly: true }],
+    ['atria', null, /Creators|^Team |^Atria(?: AI)?\s+\(.+['’]s? Team\)(?:\s+\d+)?$/i, { server: /\batria\b/i, fallbackOnly: true }],
+    ['astrocade', null, /Creators|^Team |^Astrocade\s+\(.+['’]s? Team\)(?:\s+\d+)?$|^KADIN$/i, { server: /\bastrocade\b/i, fallbackOnly: true }],
     // YRI lives in the shared UGC University server: no fixed id, found by server name; only the Team Ty category (Ty's creators).
     ['yri', null, /Team Ty\b/i, { server: /UGC\s*Univ/i, section: /\bYRI\b/i, coach: 'Ty McGuire', name: 'YRI', role: 'cm' }]];
   const MINE = ['yri']; // Ty is the coach: drafts are written for these
@@ -65,6 +65,8 @@
       if (i > 12 && !lis.length && location.pathname.endsWith(c) && document.querySelector('ol[data-list-id="chat-messages"]')) break;
       if (lis.length && lis.length === prev) { if (++stable >= 3) break; } else stable = 0; prev = lis.length;
     }
+    if (!lis.length && (!location.pathname.endsWith('/'+c) || !document.querySelector('ol[data-list-id="chat-messages"]')))
+      throw Error('message list unavailable');
     let out = parse(lis);
     if (needMore && out.length && needMore(out)) {
       const all = new Map(out.map(m => [m.id, m])), ol = document.querySelector('ol[data-list-id="chat-messages"]');
@@ -141,6 +143,11 @@
   const SUP_PROB = /\?|\b((aren|isn|wasn|weren|don|doesn|didn|hasn|haven)'?t|what if|not work(ing)?|(is|was|does|did)n'?t work(ing)?|won'?t|can'?t|cannot|unable|error|errors|bug|bugged|glitch(ed|ing)?|broken|issues?|problem|stuck|missing|not (showing|loading|updating|tracking|syncing|counting|appearing|letting|going through)|blank|crash(ed|ing)?|wrong|help|how do (i|we|you)|anyone know|is there a way|keeps?)\b/i;
   const EODRE = /\bEOD\b|end of day|daily (update|report|recap)|progress (update|report)|day recap/i;
   // One item per channel, or null when nothing there needs Ty. Ty replying in the channel clears it.
+  // Independent of reply triage. Acknowledging a draft must not hide channel activity.
+  function latestActivity(ms, now) {
+    const m = [...ms].reverse().find(m => m.id && !isTyName(m.a) && +new Date(m.t) > now - 86400000);
+    return m && { messageId:m.id, at:new Date(m.t).toISOString(), text:String(m.x || '').slice(0,240) };
+  }
   function coachItem(ch, name, ms, now) {
     let lastTy = -1; ms.forEach((m, i) => { if (isTyName(m.a) || m.me) lastTy = i; }); // a reaction from Ty counts as his answer
     const after = ms.slice(lastTy + 1).filter(m => now - m.t < 7 * 864e5); if (!after.length) return null;
@@ -166,7 +173,7 @@
     const seenIn = {}; chans.forEach(c => new Set(c.msgs.filter(m => !isBot(m)).map(m => clean(m.a))).forEach(a => seenIn[a] = (seenIn[a] || 0) + 1));
     const staff = new Set(Object.keys(seenIn).filter(a => seenIn[a] >= 3)), now = Date.now(), wk = now - 7 * 864e5, mo = now - 31 * 864e5, un = [], tagged = [], channels = {}, rt = {}, wins = {}, winsBy = {}, posts = {}, resp = {}, acks = {}, reviews = {};
     for (const c of chans) {
-      const key = c.cat.replace(/['’]s Creators.*$/i, '').trim(), coach = opt.coach || COACH[key] || key, general = /announcement|general/i.test(c.name);
+      const key = c.cat.replace(/^.+?\s+\((.+)['’]s? Team\)(?:\s+\d+)?$/i, '$1').replace(/['’]s Creators.*$/i, '').trim(), coach = opt.coach || COACH[key] || key, general = /announcement|general/i.test(c.name);
       // Bots are skipped, except video review posts: a review request waits on the coach like a creator message,
       // and an approval/rejection counts as the coach's (or Ty's) reply to the creator's earlier messages.
       const hs = c.msgs.filter(m => !isBot(m) || DECIDED.test(m.x) || REVIEW.test(m.x)).map(m => { const bot = isBot(m), ap = bot ? DECIDED.test(m.x) : false;
@@ -241,6 +248,8 @@
         go(`/channels/${gid}`); await sleep(3000);
         const msgs = await read(`/channels/${gid}/${SC.channelId}`, SC.channelId), name = ((document.title.match(/#([^ |]+)/) || [])[1] || 'channel');
         const r = analyze([{ id: SC.channelId, name, cat: '', msgs }], STAFF, G[3]);
+        if (['stash','atria','astrocade'].includes(SC.key))
+          r.channels[SC.channelId].activity = latestActivity(msgs, Date.now()) || null;
         D.channelUpdates = [{ campaign: SC.key, guildId: gid, channelId: SC.channelId, item: r.unanswered[0] || null, tagged: r.tagged[0] || null, info: r.channels[SC.channelId] || null }];
       } catch (e) { D.errors.push('channel: ' + e); }
     }
@@ -264,8 +273,11 @@
         }
         if (!cats.length) throw new Error('no matching category found');
         const list = sb.filter(x => !x.isCat && cats.includes(x.catName) && !/voice channel|stage channel/i.test(x.name)), chans = [];
-        for (const ch of list) { D.progress = `${key} ${chans.length}/${list.length}`; const msgs = await read(`/channels/${g}/${ch.id}`, ch.id, needStart(ch.id)).catch(() => []); chans.push({ id: ch.id, name: ch.name.replace(/ \(.*$/, '').replace(/^unread, /, ''), cat: ch.catName, msgs, startLoaded: read.top }); }
+        for (const ch of list) { D.progress = `${key} ${chans.length}/${list.length}`; const msgs = await read(`/channels/${g}/${ch.id}`, ch.id, needStart(ch.id)).catch(() => { D.errors.push(key + ": channel read failed " + ch.id); return []; }); chans.push({ id: ch.id, name: ch.name.replace(/ \(.*$/, '').replace(/^unread, /, ''), cat: ch.catName, msgs, startLoaded: read.top }); }
         const r = opt ? analyze(chans, STAFF, { ...opt, freq: true }) : analyze(chans);
+        if (['stash','atria','astrocade'].includes(key)) {
+          for (const ch of chans) r.channels[ch.id].activity = latestActivity(ch.msgs, Date.now());
+        }
         D.campaigns.push({ id: key, guildId: g, ...(opt ? { name: opt.name, role: opt.role, discordCategories: cats } : {}), discordScannedAt: new Date().toISOString(), discord: { coachStats: r.coachStats, channels: r.channels }, unanswered: r.unanswered, tagged: r.tagged });
       } catch (e) { D.errors.push(key + ': ' + e); }
     }
@@ -285,7 +297,7 @@
       const G = COACHES; D.progress = 'coaches'; go(`/channels/${G.id}`); await sleep(3500);
       const sb = await sidebar(), list = sb.filter(x => !x.isCat && x.catName && G.cats.test(x.catName) && !G.skip.test(x.catName) && !G.skipIds.includes(x.id) && !G.skipCh.test(x.name) && !/voice channel|stage channel/i.test(x.name));
       if (!list.length) throw new Error('no matching categories (is the Launchpoint Coaches server in the server list?)');
-      const now = Date.now(), items = [], asks = [], eods = [], generals = {}, weekly = [], support = [];
+      const now = Date.now(), items = [], activity = [], asks = [], eods = [], generals = {}, weekly = [], support = [];
       // Coach / CM status: per person (anyone but Ty, leadership and bots), across every channel read here.
       const people = {}, etDay = t => new Date(t).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
       const AUDITRE = /notion\.(site|so)\/[^\s]*audit|weekly (coach |ai )?audit|audit (is )?(done|complete|finished|submitted)|here('s| is) my audit/i;
@@ -296,7 +308,9 @@
       for (const [i, ch] of list.entries()) {
         D.progress = `coaches ${i}/${list.length}`;
         const name = ch.name.replace(/ \(.*$/, '').replace(/^unread, /, '').replace(/^\d+ mentions?, /, ''), unread = /unread|mention/i.test(ch.name);
-        const ms = (await read(`/channels/${G.id}/${ch.id}`, ch.id).catch(() => [])).map(m => ({ ...m, a: clean(m.a), t: +new Date(m.t) })).filter(m => !isBot(m) || G.lead.test(m.a));
+        const ms = (await read(`/channels/${G.id}/${ch.id}`, ch.id).catch(() => { D.errors.push("coaches: channel read failed " + ch.id); return []; })).map(m => ({ ...m, a: clean(m.a), t: +new Date(m.t) })).filter(m => !isBot(m) || G.lead.test(m.a));
+        const latest = latestActivity(ms, Date.now());
+        if (latest) activity.push({ ...latest, channelId:ch.id, channel:'#'+name, category:ch.catName });
         const item = coachItem(ch, name, ms, now); if (item) items.push({ ...item, unread });
         ms.filter(m => m.a && !isTyName(m.a) && !m.b && !G.lead.test(m.a)).forEach(m => { const k = m.a.replace(/\s*\[[^\]]*\]\s*$/, '').trim(); if (!k) return;
           const P = people[k] = people[k] || { name: k, tags: m.a, cats: {}, chans: {}, lastAt: 0, msgs7d: 0, lastEodAt: 0, eodDays: {}, lastAuditAt: 0 };
@@ -320,7 +334,7 @@
           .forEach(m => support.push({ id: m.id || ch.id + '-' + m.t, channelId: ch.id, messageId: m.id || null, channel: '#' + name, category: ch.catName || '', author: m.a, at: new Date(m.t).toISOString(),
             text: String(m.x).slice(0, 800), url: m.id ? `https://discord.com/channels/${G.id}/${ch.id}/${m.id}` : `https://discord.com/channels/${G.id}/${ch.id}` }));
       }
-      D.coaches = { guildId: G.id, scannedAt: new Date().toISOString(), channels: list.length, items: items.sort((a, b) => b.waitingMin - a.waitingMin),
+      D.coaches = { guildId: G.id, scannedAt: new Date().toISOString(), channels: list.length, activity, items: items.sort((a, b) => b.waitingMin - a.waitingMin),
         asks: asks.sort((a, b) => (a.at < b.at ? 1 : -1)), eodSamples: eods.sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 3),
         people: Object.values(people).filter(P => P.lastAt && now - P.lastAt < 30 * 864e5).map(P => { const iso = t => (t ? new Date(t).toISOString() : null), top = o => Object.entries(o).sort((a, b) => b[1] - a[1]).map(x => x[0]);
           const fn = P.name.split(' ')[0].replace(/[^\w]/g, ''), myAsk = fn.length < 2 ? null : asks.filter(a => a.status === 'no reply' && new RegExp('\\b' + fn + '\\b', 'i').test(a.to)).sort((a, b) => (a.at < b.at ? -1 : 1))[0];
