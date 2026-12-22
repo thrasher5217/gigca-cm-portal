@@ -90,3 +90,19 @@ test('live MCP sync retains late asks and supplies only mapped campaign channels
   await sync.poll();
   assert.deepEqual(app.view().rows[0].notes.actions,['@Ty can you check this?']);
 });
+test('truncated MCP pages split directory and messages and retry the same offset',async()=>{
+  const {readPage}=require('../coaches-messages');
+  const base={guildId:GUILD,server:'coaches',view:'messages'};
+  const channels=[{id:channel}],requests=[];
+  const call=async(name,a)=>{
+    requests.push(a);
+    if(!a.fields)return {...base,channels:[],messages:[],answerLimit:{},nextOffset:50};
+    if(a.fields.includes('channels.id'))return {...base,channels};
+    if(a.limit===50)return {...base,answerLimit:{},messages:[],nextOffset:50};
+    return {...base,messages:[row],nextOffset:null};
+  };
+  const p=await readPage(call,{limit:50,offset:0});
+  assert.deepEqual(p.channels,channels);assert.deepEqual(p.messages,[row]);
+  assert.deepEqual(requests.map(r=>[r.offset,r.limit]),[[0,50],[0,1],[0,50],[0,25]]);
+  await assert.rejects(readPage(async()=>({...base,answerLimit:{}}),{limit:50,offset:0}),/Incomplete/);
+});

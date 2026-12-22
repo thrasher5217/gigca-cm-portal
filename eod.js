@@ -1,5 +1,5 @@
 // Read-only Coaches archive. The guild snowflake bounds the earliest possible post.
-const {directory,GUILD,TY,TOOL}=require('./coaches-messages');
+const {directory,GUILD,TY,readPage}=require('./coaches-messages');
 const first=Number(BigInt(GUILD)>>22n)+1420070400000;
 const day=86400000, iso=t=>new Date(t).toISOString(), valid=x=>typeof x==='string'&&/^\d{15,22}$/.test(x);
 const clean=s=>s.replace(/[*_`#>~]/g,'').replace(/^[^\p{L}@]+/u,'').trim();
@@ -96,10 +96,11 @@ function archive({load,save,call,mapping,campaigns,resolveNames,now=Date.now,pau
     const start=gap?state.latest:Math.max(first,state.cursor-day),end=gap?Math.min(start+day,state.gapEnd||state.through):state.cursor;
     try{
       const rows=[],ids={};
-      let offset=0,dir;
+      let offset=0,dir,channels;
       do{
         const from=Math.max(first,start-300000), to=Math.min(state.through,end+300000);
-        const p=await call(TOOL,{server:'coaches',view:'messages',from:iso(from),to:iso(to),limit:50,offset});
+        const p=await readPage(call,{server:'coaches',view:'messages',from:iso(from),to:iso(to),limit:50,offset},channels);
+        channels=p.channels;
         if(p.guildId!==GUILD||p.server!=='coaches'||p.view!=='messages'||!Array.isArray(p.channels)||!Array.isArray(p.messages))throw Error('page');
         dir ||= directory(p.channels,map,active);
         for(const m of p.messages){

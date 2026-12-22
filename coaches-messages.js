@@ -29,6 +29,29 @@ function directory(channels, map, campaigns) {
   return {allowed,generals,known,missing};
 }
 
+// The MCP size limit can cut both arrays without adjusting nextOffset.
+// Obtain a complete directory once, then page messages independently.
+async function readPage(call,args,channels){
+  const base=['server','guildId','view'];
+  const checked=async options=>{
+    const p=await call(TOOL,options);
+    if(p?.guildId!==GUILD||p.server!=='coaches'||p.view!=='messages')throw Error('Invalid Coaches page');
+    return p;
+  };
+  if(!channels){
+    const page=await checked(args);
+    if(!page.answerLimit)return page;
+    const list=await checked({...args,limit:1,fields:[...base,'channels.id','channels.type','channels.name']});
+    if(list.answerLimit||!Array.isArray(list.channels))throw Error('Incomplete Coaches page');
+    channels=list.channels;
+  }
+  for(let limit=args.limit;limit>=1;limit=Math.floor(limit/2)){
+    const page=await checked({...args,limit,fields:[...base,'messages','nextOffset']});
+    if(!page.answerLimit)return {...page,channels};
+  }
+  throw Error('Incomplete Coaches page');
+}
+
 function coachesMessages({call,load,save,mapping,campaigns,resolveNames,onRead=()=>{},now=Date.now}) {
   let running;
   async function sync() {
@@ -39,9 +62,10 @@ function coachesMessages({call,load,save,mapping,campaigns,resolveNames,onRead=(
     const since=old.mapKey===key && (!resolveNames||old.authorIds)?Date.parse(old.scannedAt):0;
     const start=since?Math.max(end-7*DAY,since-15*60000):end-DAY;
     const rows=new Map(), authorIds={};
-    let dir,readAt,offset=0;
+    let dir,channels,readAt,offset=0;
     for(;;) {
-      const page=await call(TOOL,{server:'coaches',view:'messages',from:iso(start),to:iso(end),limit:50,offset});
+      const page=await readPage(call,{server:'coaches',view:'messages',from:iso(start),to:iso(end),limit:50,offset},channels);
+      channels=page.channels;
       if(page.guildId!==GUILD||page.server!=='coaches'||page.view!=='messages'||
         !Array.isArray(page.channels)||!Array.isArray(page.messages)) throw Error('Invalid Coaches page');
       readAt=iso(now());
@@ -104,4 +128,4 @@ function coachesMessages({call,load,save,mapping,campaigns,resolveNames,onRead=(
   }
   return {poll:()=>running ||= sync().finally(()=>{running=null;})};
 }
-module.exports={coachesMessages,directory,GUILD,TY,TOOL};
+module.exports={coachesMessages,directory,GUILD,TY,readPage};
