@@ -52,7 +52,7 @@
       if (sc.scrollTop === last) { if (++stall > 2) break; } else stall = 0; last = sc.scrollTop;
     }
     const arr = [...seen.values()].sort((a, b) => a.top - b.top); let cur = null;
-    for (const x of arr) { if (x.isCat) cur = x; else x.catName = cur ? cur.name.replace(/ \(category\)$/, '') : null; }
+    for (const x of arr) { if (x.isCat) cur = x; else { x.parentId = cur?.id; x.catName = cur ? cur.name.replace(/ \(category\)$/, '') : null; } }
     return arr;
   }
   // Read a channel's latest messages. With needMore (a test on what's loaded so far), keep scrolling up toward the start of
@@ -129,44 +129,11 @@
   // Ty reacting to a message counts as acknowledging it and everything before it in the run; only later messages can start it.
   // A reaction on a creator message (Ty's, or anyone's in a creator channel: that's the coach) acknowledges it and everything before it in the run.
   const clockStart = r => { let k = -1; r.ms.forEach((m, i) => { if (m.me || m.rx) k = i; }); const m = r.ms.slice(k + 1).find(m => !noReply(m.x)); return m ? m.t : null; };
-  const COACHES = { id: '1552479657566142566', own: '1567608337720152285',
-    cats: /capcut|artlist|creatify|melius|stash|atria|astrocade|yri|ugc op|\bops\b|admin/i,
-    skip: /polymarket/i, // Ty no longer oversees Polymarket: never read its categories (even ones like "Polymarket Admin")
-    skipCh: /hotline/i, skipIds: ['1555005292360630333'], // the Launchpoint Hotline channel: never notify Ty about it
-    lead: /^(Rich Lin|Andrew Shin|Henry Pan|RichBot|Robo-?Pan|benlemwomper|andrewcshin|henrypandisc)/i };
   const isTyName = a => /^Ty\b/i.test(a || '') || /^tym0559/i.test(a || '');
-  const MENTION = /@Ty\b|@tym0559|@UGC Op/i, ALLPING = /@everyone|@here/i;
-  // a message from Ty that asks someone for something
-  const ASKRE = /\?|@\w|\b(please|pls|plz|need (you|u)|can (you|u)|could (you|u)|make sure|by (eod|tonight|tomorrow|today|end of day|\d)|send|post|update|fix|let me know|lmk|confirm|get (this|that|it|these)|have .{1,30} ready|follow up|reach out|remove|add)\b/i;
-  // Tech support: a platform word AND a problem/question word (see the tech support section of runner/support.md)
-  const SUP_PLAT = /\b(dashboard|platform|portal|launch ?point|lp|app|site|website|link(s|ed|ing)?|log ?in|login|sign(ed)? ?in|password|access|invite|account|payouts?|payments?|paid|pay|stripe|invoice|views?|analytics|stats|leaderboard|track(ed|ing)?|sync(ed|ing)?|submi(t|ts|tted|ssions?)|upload(ed|ing)?|approv(e|al|als|ed)|relays?|formats?|brief|onboarding|bot|tiktok|instagram|ig|youtube|connect(ed|ing)?|button|tab|page|settings?|export|data|spend|cpm|feature|tool)\b/i;
-  const SUP_PROB = /\?|\b((aren|isn|wasn|weren|don|doesn|didn|hasn|haven)'?t|what if|not work(ing)?|(is|was|does|did)n'?t work(ing)?|won'?t|can'?t|cannot|unable|error|errors|bug|bugged|glitch(ed|ing)?|broken|issues?|problem|stuck|missing|not (showing|loading|updating|tracking|syncing|counting|appearing|letting|going through)|blank|crash(ed|ing)?|wrong|help|how do (i|we|you)|anyone know|is there a way|keeps?)\b/i;
-  const EODRE = /\bEOD\b|end of day|daily (update|report|recap)|progress (update|report)|day recap/i;
-  // One item per channel, or null when nothing there needs Ty. Ty replying in the channel clears it.
   // Independent of reply triage. Acknowledging a draft must not hide channel activity.
   function latestActivity(ms, now) {
     const m = [...ms].reverse().find(m => m.id && !isTyName(m.a) && +new Date(m.t) > now - 86400000);
     return m && { messageId:m.id, at:new Date(m.t).toISOString(), text:String(m.x || '').slice(0,240) };
-  }
-  function coachItem(ch, name, ms, now) {
-    let lastTy = -1; ms.forEach((m, i) => { if (isTyName(m.a) || m.me) lastTy = i; }); // a reaction from Ty counts as his answer
-    const after = ms.slice(lastTy + 1).filter(m => now - m.t < 7 * 864e5); if (!after.length) return null;
-    const own = ch.id === COACHES.own || /ty-?mcguire/i.test(name), announce = /announce/i.test(name);
-    const kindOf = m => MENTION.test(m.x) || isTyName(m.r) ? 'mention' : own && !noReply(m.x) ? 'your channel'
-      : COACHES.lead.test(m.a) && (ALLPING.test(m.x) || QUESTION.test(m.x) || PROBLEM.test(m.x)) ? 'leadership' : null;
-    let first = after.findIndex(kindOf), kind = first >= 0 ? kindOf(after[first]) : null;
-    if (first < 0 && !announce) { // a question nobody has answered yet: the last run in the channel, waiting an hour or more
-      let j = ms.length - 1; while (j > 0 && ms[j - 1].a === ms[j].a) j--;
-      const run = ms.slice(j);
-      if (j > lastTy && run.length && !isTyName(run[0].a) && run.some(m => QUESTION.test(m.x) || PROBLEM.test(m.x)) && now - run[0].t > 36e5 && now - run[0].t < 3 * 864e5) {
-        first = after.indexOf(run.find(m => QUESTION.test(m.x) || PROBLEM.test(m.x))); kind = 'question'; }
-    }
-    if (first < 0) return null;
-    const rest = after.slice(first), m0 = rest[0], cat = ch.catName || '';
-    return { id: ch.id + '-' + m0.t, channelId: ch.id, messageId: m0.id || null, channel: '#' + name, category: cat, kind, from: m0.a,
-      people: [...new Set(rest.filter(m => !isTyName(m.a)).map(m => m.a))].slice(0, 4), startAt: new Date(m0.t).toISOString(), lastAt: new Date(rest[rest.length - 1].t).toISOString(),
-      waitingMin: Math.round((now - m0.t) / 6e4), text: rest.map(m => (rest.length > 1 ? m.a + ': ' : '') + m.x).join('\n').slice(0, 700),
-      context: (ms.slice(0, lastTy + 1).filter(m => isTyName(m.a)).pop() || { x: '' }).x.slice(-200) };
   }
   function analyze(chans, staffRe, opt) {
     opt = opt || {};
@@ -290,58 +257,15 @@
       D.dms = res.map(r => { const L = r.ms[r.ms.length - 1]; if (!L || L.a === me || L.me) return null; /* Ty answered, or reacted to their last message */ let i = r.ms.length - 1; while (i > 0 && r.ms[i - 1].a !== me) i--; const run = r.ms.slice(i);
         return { id: r.id, messageId: run[0].id || null, lastAt: run[run.length - 1].t || null, from: r.label.replace(/^unread, /, '').replace(/ \((direct message|group message)\).*$/, ''), channel: 'Discord DM', unread: /^unread/.test(r.label), waitingMin: Math.round((now - new Date(run[0].t)) / 6e4), text: run.map(m => m.x).join('\n').slice(0, 500) }; }).filter(x => x && x.waitingMin < 14 * 1440);
     } catch (e) { D.errors.push('dms: ' + e); }
-    // Launchpoint Coaches server: what the CMs, coaches and leadership need from Ty. Same rules as Ty's campaign-report skill:
-    // @mentions of Ty (or his UGC Operations role) and replies to him, anything in his own #ty-mcguire channel, leadership asks,
-    // and questions left unanswered in his campaign and ops channels. Read-only.
+    // Coaches message bodies come exclusively from Launchpoint MCP.
     if (SC.mode === 'all' || SC.mode === 'coaches' || (SC.mode === 'parts' && SC.coaches)) try {
-      const G = COACHES; D.progress = 'coaches'; go(`/channels/${G.id}`); await sleep(3500);
-      const sb = await sidebar(), list = sb.filter(x => !x.isCat && x.catName && G.cats.test(x.catName) && !G.skip.test(x.catName) && !G.skipIds.includes(x.id) && !G.skipCh.test(x.name) && !/voice channel|stage channel/i.test(x.name));
-      if (!list.length) throw new Error('no matching categories (is the Launchpoint Coaches server in the server list?)');
-      const now = Date.now(), items = [], activity = [], asks = [], eods = [], generals = {}, weekly = [], support = [];
-      // Coach / CM status: per person (anyone but Ty, leadership and bots), across every channel read here.
-      const people = {}, etDay = t => new Date(t).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
-      const AUDITRE = /notion\.(site|so)\/[^\s]*audit|weekly (coach |ai )?audit|audit (is )?(done|complete|finished|submitted)|here('s| is) my audit/i;
-      // each campaign's general channel in this server (for "ready for the client call?" and the Sunday reminders)
-      const CAMPRE = [['capcut', /cap\s?cut/i], ['artlist', /artlist/i], ['creatify', /creatify/i], ['melius', /melius/i], ['stash', /\bstash\b/i], ['atria', /\batria\b/i], ['yri', /\byri\b/i], ['weave', /weave|figma/i], ['astrocade', /astrocade/i]];
-      list.forEach(ch => { const nm = ch.name.replace(/ \(.*$/, '').replace(/^unread, /, '').replace(/^\d+ mentions?, /, ''); if (!/general/i.test(nm)) return;
-        const k = (CAMPRE.find(([, re]) => re.test(ch.catName) || re.test(nm)) || [])[0]; if (k && !generals[k]) generals[k] = { channelId: ch.id, channel: '#' + nm, category: ch.catName }; });
-      for (const [i, ch] of list.entries()) {
-        D.progress = `coaches ${i}/${list.length}`;
-        const name = ch.name.replace(/ \(.*$/, '').replace(/^unread, /, '').replace(/^\d+ mentions?, /, ''), unread = /unread|mention/i.test(ch.name);
-        const ms = (await read(`/channels/${G.id}/${ch.id}`, ch.id).catch(() => { D.errors.push("coaches: channel read failed " + ch.id); return []; })).map(m => ({ ...m, a: clean(m.a), t: +new Date(m.t) })).filter(m => !isBot(m) || G.lead.test(m.a));
-        const latest = latestActivity(ms, Date.now());
-        if (latest) activity.push({ ...latest, channelId:ch.id, channel:'#'+name, category:ch.catName });
-        const item = coachItem(ch, name, ms, now); if (item) items.push({ ...item, unread });
-        ms.filter(m => m.a && !isTyName(m.a) && !m.b && !G.lead.test(m.a)).forEach(m => { const k = m.a.replace(/\s*\[[^\]]*\]\s*$/, '').trim(); if (!k) return;
-          const P = people[k] = people[k] || { name: k, tags: m.a, cats: {}, chans: {}, lastAt: 0, msgs7d: 0, lastEodAt: 0, eodDays: {}, lastAuditAt: 0 };
-          if (m.t > P.lastAt) P.lastAt = m.t; if (now - m.t < 7 * 864e5) { P.msgs7d++; if (ch.catName) P.cats[ch.catName] = (P.cats[ch.catName] || 0) + 1; P.chans['#' + name] = (P.chans['#' + name] || 0) + 1; }
-          if (String(m.x || '').length > 80 && EODRE.test(m.x)) { if (m.t > P.lastEodAt) P.lastEodAt = m.t; if (now - m.t < 8 * 864e5) P.eodDays[etDay(m.t)] = 1; }
-          if (AUDITRE.test(m.x || '') && m.t > P.lastAuditAt) P.lastAuditAt = m.t; });
-        // Ty's latest request in this channel (last 7 days) and what happened after it
-        const ask = [...ms].reverse().find(m => isTyName(m.a) && now - m.t < 7 * 864e5 && String(m.x || '').length >= 12 && !noReply(m.x) && ASKRE.test(m.x));
-        if (ask) { const after = ms.filter(m => m.t > ask.t && !isTyName(m.a)), names = [...String(ask.x).matchAll(/@([A-Z][\w.'-]*(?: [A-Z][\w.'-]*)?)/g)].map(x => x[1]).filter(n => !/^(everyone|here|Ty)\b/i.test(n));
-          const to = names.length ? [...new Set(names)].join(', ') : /general|announce|ops/i.test(name) ? 'Team (#' + name + ')' : name.replace(/^[^\w]+/, '').split('-').map(w => w ? w[0].toUpperCase() + w.slice(1) : '').join(' ');
-          asks.push({ id: ch.id + '-' + ask.t, channelId: ch.id, messageId: ask.id || null, channel: '#' + name, category: ch.catName || '', to, at: new Date(ask.t).toISOString(), text: String(ask.x).slice(0, 500),
-            status: after.length ? 'replied' : 'no reply', reply: after.length ? after.slice(0, 3).map(m => m.a + ': ' + m.x).join(' / ').slice(0, 400) : null, repliedAt: after.length ? new Date(after[0].t).toISOString() : null, repliedBy: after.length ? after[0].a : null }); }
-        // samples of Ty's end-of-day reports, so the daily brief can match his format
-        ms.filter(m => isTyName(m.a) && String(m.x || '').length > 150 && EODRE.test(m.x) && now - m.t < 21 * 864e5).forEach(m => eods.push({ at: new Date(m.t).toISOString(), channel: '#' + name, text: String(m.x).slice(0, 1800) }));
-        // Ty's weekly reminders with links (the audits coaches must do, the weekly call to book): templates for the Sunday button
-        ms.filter(m => isTyName(m.a) && /https?:\/\//.test(m.x) && /audit|book|calendly|cal\.com|schedule|weekly call|1:1|one on one/i.test(m.x) && now - m.t < 60 * 864e5)
-          .forEach(m => weekly.push({ at: new Date(m.t).toISOString(), channel: '#' + name, kind: /audit/i.test(m.x) ? (/book|calendly|cal\.com|schedule|call/i.test(m.x) ? 'both' : 'audit') : 'call', text: String(m.x).slice(0, 1800) }));
-        // Possible tech support questions about the LaunchPoint platform (last 3 hours, anyone but Ty, no bots). Loose on purpose:
-        // the Mac Mini reads each one and only sends Devin the ones that really are about the platform.
-        ms.filter(m => !isTyName(m.a) && !m.b && now - m.t < 3 * 36e5 && String(m.x || '').length >= 15 && SUP_PLAT.test(m.x) && SUP_PROB.test(m.x))
-          .forEach(m => support.push({ id: m.id || ch.id + '-' + m.t, channelId: ch.id, messageId: m.id || null, channel: '#' + name, category: ch.catName || '', author: m.a, at: new Date(m.t).toISOString(),
-            text: String(m.x).slice(0, 800), url: m.id ? `https://discord.com/channels/${G.id}/${ch.id}/${m.id}` : `https://discord.com/channels/${G.id}/${ch.id}` }));
-      }
-      D.coaches = { guildId: G.id, scannedAt: new Date().toISOString(), channels: list.length, activity, items: items.sort((a, b) => b.waitingMin - a.waitingMin),
-        asks: asks.sort((a, b) => (a.at < b.at ? 1 : -1)), eodSamples: eods.sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 3),
-        people: Object.values(people).filter(P => P.lastAt && now - P.lastAt < 30 * 864e5).map(P => { const iso = t => (t ? new Date(t).toISOString() : null), top = o => Object.entries(o).sort((a, b) => b[1] - a[1]).map(x => x[0]);
-          const fn = P.name.split(' ')[0].replace(/[^\w]/g, ''), myAsk = fn.length < 2 ? null : asks.filter(a => a.status === 'no reply' && new RegExp('\\b' + fn + '\\b', 'i').test(a.to)).sort((a, b) => (a.at < b.at ? -1 : 1))[0];
-          return { name: P.name, tags: P.tags, campaigns: top(P.cats).slice(0, 4), channels: top(P.chans).slice(0, 3), lastAt: iso(P.lastAt), msgs7d: P.msgs7d, lastEodAt: iso(P.lastEodAt), eodDays7: Object.keys(P.eodDays).sort(), lastAuditAt: iso(P.lastAuditAt), noReplySince: myAsk ? myAsk.at : null, noReplyText: myAsk ? myAsk.text.slice(0, 160) : null }; })
-          .sort((a, b) => (a.lastAt < b.lastAt ? 1 : -1)).slice(0, 80),
-        generals, weeklySamples: weekly.sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 6), support: support.slice(0, 20) };
-    } catch (e) { D.errors.push('coaches: ' + e); }
+      const guildId = '1552479657566142566';
+      D.progress = 'Coaches sidebar'; go('/channels/'+guildId); await sleep(3500);
+      const list = await sidebar();
+      if (!location.pathname.startsWith('/channels/'+guildId) || !list.some(x=>/ops-general/.test(x.name)))
+        throw Error('Coaches sidebar unavailable');
+      D.coachMap = {guildId, parents:Object.fromEntries(list.filter(x=>!x.isCat && x.parentId).map(x=>[x.id,x.parentId]))};
+    } catch (e) { D.errors.push('coaches sidebar: ' + e); }
     // Ty's own YRI creators, keyed "yri #channel".
     const line = (cid, u) => `${dkey(cid, u.channel)} | ${Math.round(u.waitingMin / 60)}h | COACH SAID: ${u.context.replace(/\n/g, ' ').slice(-160)} | CREATOR: ${u.message.replace(/\n/g, ' / ').slice(0, 360)}`;
     const one = D.channelUpdates && MINE.includes(SC.key) && D.channelUpdates[0] && D.channelUpdates[0].item;
@@ -349,20 +273,15 @@
       : D.campaigns.filter(c => MINE.includes(c.id)).flatMap(c => c.unanswered.filter(u => !u.ack && /^Ty\b/.test(u.coach)).sort((a, b) => b.waitingMin - a.waitingMin).map(u => line(c.id, u)));
     // @Ty tags in any campaign's creator channels, keyed "tag <campaign> #channel"
     D.mine = D.mine.concat(D.campaigns.flatMap(c => (c.tagged || []).map(t => `tag ${c.id} ${t.channel} | ${Math.round(t.waitingMin / 60)}h | TAGGED TY (coach ${t.coach}) | LAST STAFF MSG: ${t.context.replace(/\n/g, ' ').slice(-160)} | MESSAGES: ${t.message.replace(/\n/g, ' / ').slice(0, 360)}`)));
-    // Coaches server items, keyed "coaches #channel": who | why it needs Ty | what they said
-    D.askLines = (D.coaches ? D.coaches.asks : []).map(a => `ask ${a.channel} | to ${a.to} | asked ${a.at} | TY ASKED: ${a.text.replace(/\n/g, ' / ').slice(0, 300)} | AFTER: ${a.reply ? a.reply.replace(/\n/g, ' / ') : '(nothing yet)'}`);
-    D.coachLines = (D.coaches ? D.coaches.items : []).map(it => `coaches ${it.channel} (${it.category}) | ${Math.round(it.waitingMin / 60)}h | ${it.kind} | TY LAST SAID: ${it.context.replace(/\n/g, ' ').slice(-120)} | THEY SAID: ${it.text.replace(/\n/g, ' / ').slice(0, 400)}`);
     D.progress = 'done'; D.done = true;
   })();
   window.discSubmit = (drafts, acks, token, askStatus) => {
     const D = window.__disc; drafts = drafts || {}; acks = acks || []; askStatus = askStatus || {};
-    if (D.coaches) D.coaches.asks = D.coaches.asks.map(a => { const v = askStatus['ask ' + a.channel]; return v && typeof v === 'object' && ['done', 'in progress', 'replied', 'no reply', 'not done'].includes(v.status) ? { ...a, status: v.status, note: String(v.note || '').slice(0, 200) } : a; });
     for (const c of D.campaigns) { c.unanswered.forEach(u => { const k = dkey(c.id, u.channel); if (acks.includes(k)) u.ack = true; if (MINE.includes(c.id) && drafts[k]) u.draft = drafts[k]; }); c.unanswered = c.unanswered.filter(u => !u.ack).map(({ ack, ...u }) => u); }
     for (const cu of D.channelUpdates || []) if (cu.item) { const k = dkey(cu.campaign, cu.item.channel); if (acks.includes(k)) cu.item = null; else { if (drafts[k]) cu.item.draft = drafts[k]; delete cu.item.ack; } }
     for (const c of D.campaigns) c.tagged = (c.tagged || []).filter(t => !acks.includes(`tag ${c.id} ${t.channel}`)).map(t => drafts[`tag ${c.id} ${t.channel}`] ? { ...t, draft: drafts[`tag ${c.id} ${t.channel}`] } : t);
     for (const cu of D.channelUpdates || []) if (cu.tagged) { const k = `tag ${cu.campaign} ${cu.tagged.channel}`; if (acks.includes(k)) cu.tagged = null; else if (drafts[k]) cu.tagged.draft = drafts[k]; }
-    if (D.coaches) D.coaches.items = D.coaches.items.filter(it => !acks.includes('coaches ' + it.channel)).map(it => drafts['coaches ' + it.channel] ? { ...it, draft: drafts['coaches ' + it.channel] } : it);
-    const payload = { campaigns: D.campaigns, ...(D.dms ? { dms: D.dms } : {}), ...(D.coaches ? { coaches: D.coaches } : {}), ...(D.channelUpdates ? { channelUpdates: D.channelUpdates } : {}), ...(D.scope.mode !== 'all' ? { completeRescans: true } : {}), scanStatus: { discord: D.errors.length ? 'partial: ' + D.errors.join('; ') : 'ok', discordAt: new Date().toISOString() } };
+    const payload = { campaigns: D.campaigns, ...(D.dms ? { dms: D.dms } : {}), ...(D.coachMap ? { coachMap: D.coachMap } : {}), ...(D.channelUpdates ? { channelUpdates: D.channelUpdates } : {}), ...(D.scope.mode !== 'all' ? { completeRescans: true } : {}), scanStatus: { discord: D.errors.length ? 'partial: ' + D.errors.join('; ') : 'ok', discordAt: new Date().toISOString() } };
     const f = document.createElement('form'); f.method = 'POST'; f.action = 'https://gigca-cm-portal-production.up.railway.app/api/runner/ingest-form'; f.style.display = 'none';
     for (const [k, v] of [['token', token], ['payload', JSON.stringify(payload)]]) { const i = document.createElement('input'); i.type = 'hidden'; i.name = k; i.value = v; f.appendChild(i); }
     document.body.appendChild(f); setTimeout(() => f.submit(), 300); return 'submitting ' + JSON.stringify(payload).length + ' bytes';

@@ -1,0 +1,110 @@
+const test=require('node:test'), assert=require('node:assert/strict');
+const {coachesMessages}=require('../coaches-messages');
+const guildId='1552479657566142566', ty='582823252120829958';
+const id=n=>n===20?'1567923552735203449':'1234567890123456'+String(n).padStart(2,'0');
+const active=['Artlist','Creatify','Melius','Stash','Atria','Astrocade'].map(name=>({id:name.toLowerCase(),name}));
+function setup(){
+  let time=Date.now(), state, support, calls=0;
+  const iso=()=>new Date(time).toISOString();
+  const map={guildId,at:iso(),parents:{}}, channels=[];
+  function add(n,name,parent){
+    channels.push({id:id(n),name,type:parent?0:4});
+    if(parent) map.parents[id(n)]=id(parent);
+  }
+  active.forEach((p,i)=>{add(i+1,p.name);add(i+11,'general-'+p.id,i+1);});
+  add(7,'Ops');add(8,'Polymarket');add(9,'Other');
+  add(20,'👥-ops-general',7);add(21,'ops-announcement',7);add(22,'private',8);
+  add(23,'hotline',9);add(24,'other',9);add(25,'personal-channel',6);
+  const message=(n,ch,content='Hello',authorId=id(90))=>({messageId:id(n),channelId:id(ch),sentAt:iso(),authorId,content});
+  const pages={server:'coaches',guildId,view:'messages',channels,messages:[],nextOffset:null};
+  const sync=coachesMessages({mapping:()=>map,load:()=>state,now:()=>time,campaigns:()=>active,
+    save:(s,q)=>{state=s;support=q;},call:async(name,args)=>{
+      calls++;assert.equal(name,'internal_dashboard_get_discord_server_audit');
+      assert.equal(args.server,'coaches');assert.equal(args.view,'messages');
+      return args.offset?pages.more:pages;
+    }});
+  return {message,pages,map,sync,advance:(ms=300000)=>time+=ms,read:()=>({state,support,calls})};
+}
+test('all audit children and ops-general, only direct tags elsewhere, exclusions always win',async()=>{
+  const {message:m,pages,sync,read,advance}=setup(), ping='<@!'+ty+'>';
+  pages.messages=[m(31,20),m(32,21),m(33,22,ping),m(34,23,ping),m(35,24,ping),m(36,25),
+    m(37,25,'',ty),m(38,25,''),m(39,14,'<@'+ty+'> dashboard broken?'),m(40,24,'@everyone @Ty'),
+    m(41,24,ping+' dashboard broken?'),m(42,99,ping)];
+  advance();
+  await Promise.all([sync.poll(),sync.poll()]);
+  const {state,support,calls}=read();
+  assert.equal(calls,1);
+  assert.equal(state.unmapped,1);
+  assert.deepEqual(state.items.map(m=>m.messageId),[31,35,36,38,39,41].map(id));
+  assert.deepEqual(support.map(x=>x.id),[id(39)]);
+  assert.equal(state.summaries.length,7);
+  assert.equal(state.summaries[6].name,'Ops');
+  assert.equal(state.summaries[6].count,1);
+  assert.deepEqual(state.missingCategories,[]);
+  assert.equal(state.summaries[3].mentions,1);
+  assert.equal(state.summaries[5].count,2);
+  assert.equal(state.summaries[1].count,0);
+  assert.equal(state.summaries[5].channels,2);
+  assert.equal(state.items[1].watch,false);
+  assert.match(state.items[3].text,/attachment/);
+});
+test('paging, retries and overlap preserve independent messages and reject incomplete reads',async()=>{
+  const {message:m,pages,sync,read,advance,map}=setup();
+  const a=m(30,11),b=m(31,11);
+  pages.more={...pages,messages:[b,a]};
+  pages.messages=[a];pages.nextOffset=1;
+  advance(); await sync.poll(); advance(); await sync.poll();
+  const {state}=read();
+  assert.equal(state.items.length,2);
+  pages.more.nextOffset=1;
+  await assert.rejects(sync.poll());
+  assert.equal(read().state,state);
+  pages.more.guildId='wrong';await assert.rejects(sync.poll());
+  pages.nextOffset=null;pages.messages=[];advance();await sync.poll();
+  assert.equal(read().state.items.length,0);
+  map.at=null;await assert.rejects(sync.poll());
+});
+test('sidebar mode never reads chat messages or navigates into a Coaches channel',async()=>{
+  const script=require('node:fs').readFileSync(require.resolve('../scan/discord.js'),'utf8');
+  const visits=[], window={__discScope:{mode:'coaches'}},location={};
+  const nodes=['Ops','ops-general'].map((name,i)=>({getAttribute:k=>({'data-list-item-id':'channels___'+id(i+1),'aria-label':name,href:i?'link':null})[k],getBoundingClientRect:()=>({top:i})}));
+  const sc={scrollTop:0,clientHeight:0,querySelectorAll:()=>nodes};
+  require('node:vm').runInNewContext(script,{window,location,history:{pushState:(a,b,p)=>{visits.push(p);location.pathname=p;}},
+    document:{querySelector:s=>s==='#channels'?sc:null},dispatchEvent(){},PopStateEvent:class{},setTimeout:fn=>fn()});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(visits,['/channels/'+guildId]);
+  assert.equal(window.__disc.coachMap.parents[id(2)],id(1));
+  assert.equal(window.__disc.coaches,undefined);
+});
+test('clearing the queue cannot resend a completed reply or remove other alerts',async()=>{
+  const source=require('node:fs').readFileSync(require.resolve('../server.js'),'utf8');
+  const routes={}, data={queue:[],state:{coaches:{source:'mcp',items:[{messageId:id(31)},{messageId:id(32)}]}}};
+  for(const route of ['/api/actions','/api/runner/actions/:id','/api/actions/clear']){
+    const start=source.indexOf("app.post('"+route+"'");
+    require('node:vm').runInNewContext(source.slice(start,source.indexOf('\n});',start)+4),{
+      app:{post:(path,...args)=>routes[path]=args.at(-1)},runnerAuth(){},crypto:require('node:crypto'),
+      QUEUE:'queue',STATE:'state',RUNNER:'runner',getQueue:()=>data.queue,readJson:k=>data[k],
+      writeJson:(k,v)=>data[k]=v,SENDABLE:['coaches'],MINE:[]});
+  }
+  async function post(route,body,params={}){
+    const res={code:200,status(n){this.code=n;return this;},json(){}};
+    await routes[route]({body,params},res);
+    return res.code;
+  }
+  const job={type:'discord_send',campaign:'coaches',live:true,guildId,channelId:id(25),channel:'#sample',replyItem:id(31),text:'Sample'};
+  assert.equal(await post('/api/actions',[job,job]),409);
+  assert.equal(await post('/api/actions',job),200);
+  assert.equal(await post('/api/runner/actions/:id',{status:'done'},{id:data.queue[0].id}),200);
+  assert.equal(await post('/api/actions/clear',{kind:'messages'}),200);
+  assert.equal(data.queue.length,0);
+  assert.equal(await post('/api/actions',job),409);
+  assert.equal(await post('/api/actions',{...job,replyItem:id(32)}),200);
+  assert.equal(data.state.coaches.items.length,2);
+});
+test('missing campaign reported even when both directories omit its channels',async()=>{
+  const {pages,map,sync,read,advance}=setup();
+  delete map.parents[id(14)];
+  pages.channels=pages.channels.filter(c=>![id(4),id(14)].includes(c.id));
+  advance(); await sync.poll();
+  assert.deepEqual(read().state.missingCategories,['Stash']);
+});

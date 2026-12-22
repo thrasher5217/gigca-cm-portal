@@ -12,7 +12,7 @@ test('campaign categories match team sections and skip unrelated areas',()=>{
   }
 });
 test('a plain coach update is visible even after a reply from Ty',()=>{
-  const latest=vm.runInNewContext(scan.slice(scan.indexOf('function latestActivity'),scan.indexOf('function coachItem'))+';latestActivity',
+  const latest=vm.runInNewContext(scan.slice(scan.indexOf('function latestActivity'),scan.indexOf('function analyze'))+';latestActivity',
     {isTyName:a=>a==='Ty',isBot:m=>m.b});
   const now=Date.now(), msg={id:'1',a:'Coach',x:'done',t:now-2000};
   assert.equal(latest([msg,{...msg,a:'Ty',id:'2'}],now).messageId,'1');

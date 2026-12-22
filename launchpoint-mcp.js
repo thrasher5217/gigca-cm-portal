@@ -115,11 +115,13 @@ function failure(name, code) {
 async function call(name, args) {
   if (!enabled()) throw Error('Launchpoint MCP not configured');
   if (mini) {
-    if (!reads.has(name)) throw Error('Mini and Railway OAuth only permit reads');
+    const coaches = direct() && name==='internal_dashboard_get_discord_server_audit' &&
+      args?.server==='coaches' && args.view==='messages';
+    if (!coaches && !reads.has(name)) throw Error('Mini and Railway OAuth only permit reads');
     if (oauth?.status() === 'reauthorize') throw Error('Launchpoint pairing required');
     if (!direct()) return mini.request(name,args);
   }
-  const readOnly = /^(list_|get_|preview_|internal_dashboard_list_)/.test(name);
+  const readOnly = /^(list_|get_|preview_|internal_dashboard_(list_|get_))/.test(name);
   for (let attempt=0; ; attempt++) {
     try { return await request(name,args); }
     catch(e) {

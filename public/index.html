@@ -510,13 +510,13 @@ const hh=t=>{let h=2166136261;for(const ch of String(t||''))h=Math.imul(h^ch.cha
 const unKey=u=>'u:'+(u.channelId||u.id)+':'+(u.lastAt||'')+':'+hh(u.message);
 const dmKey=m=>'dm:'+m.id+':'+(m.lastAt||'')+':'+hh(m.text);
 const slKey=m=>'s:'+m.channel+':'+(m.lastAt||'')+':'+hh(m.text);
-const coKey=m=>'co:'+m.channelId+':'+(m.lastAt||'')+':'+hh(m.text);
+const coKey=m=>m.watch!==undefined?'co:'+m.channelId+':'+m.messageId:'co:'+m.channelId+':'+(m.lastAt||'')+':'+hh(m.text);
 const isRead=k=>!!(S.read&&S.read[k]);
 function applyRead(){
   S.campaigns.forEach(c=>{const a=c.allUn||c.unanswered;c.unanswered=a.filter(u=>!isRead(unKey(u)));c.readUn=a.filter(u=>isRead(unKey(u)));const t=c.allTag||c.tagged||[];c.tagged=t.filter(u=>!isRead(unKey(u)));c.readUn=c.readUn.concat(t.filter(u=>isRead(unKey(u))))});
   if(S.allDms){S.dms=S.allDms.filter(m=>!isRead(dmKey(m)));S.readDms=S.allDms.filter(m=>isRead(dmKey(m)))}else S.readDms=[];
   const sl=S.allSlack||[];S.slack=sl.filter(m=>!isRead(slKey(m)));S.readSlack=sl.filter(m=>isRead(slKey(m)));
-  const co=(S.coaches&&S.coaches.items)||[];S.coachItems=co.filter(m=>!isRead(coKey(m)));S.readCoach=co.filter(m=>isRead(coKey(m)));
+  const co=(S.coaches&&S.coaches.items)||[];if(S.coaches?.source==="mcp")for(const m of co)m.waitingMin=Math.max(0,Math.floor((Date.now()-Date.parse(m.lastAt))/60000));S.coachItems=co.filter(m=>!isRead(coKey(m)));S.readCoach=co.filter(m=>isRead(coKey(m)));
 }
 async function markRead(key,label,on,extra){
   S.read=S.read||{};
@@ -819,7 +819,7 @@ async function act(list){
 }
 const queue=()=>(live?S.queue:localQueue).slice().reverse();
 // The newest live send to this creator's channel since their latest message (older sends don't apply any more).
-const sendOf=(c,u)=>queue().find(a=>a.type==='discord_send'&&a.live&&a.campaign===c.id&&a.channelId===u.channelId&&+new Date(a.createdAt)>=+new Date(u.lastAt||0)-1000);
+const sendOf=(c,u)=>queue().find(a=>(c.id!=='coaches'||u.watch===undefined||a.replyItem===u.messageId)&&a.type==='discord_send'&&a.live&&a.campaign===c.id&&a.channelId===u.channelId&&+new Date(a.createdAt)>=+new Date(u.lastAt||0)-1000);
 const sendTag=a=>a.status==='pending'?`<span class="tag amb">${runnerAge()!=null&&runnerAge()<2?(S.queue.some(x=>x.type==='rescan'&&x.status==='running')?'Queued · after the current scan':'Queued · Mac Mini picks it up shortly'):'Queued · Mac Mini offline'}</span>`
   :a.status==='running'?'<span class="tag acc">Sending on the Mac Mini…</span>':a.status==='done'?'<span class="tag grn">Sent ✓</span>':a.status==='failed'?`<span class="tag red" title="${esc(a.detail||'')}">Failed: ${esc((a.detail||'unknown').slice(0,90))}</span>`:'';
 const sendsActive=()=>live&&(S.queue||[]).some(a=>a.live&&(a.status==='pending'||a.status==='running'));
@@ -1049,7 +1049,7 @@ function vToday(){
   const st=k=>rows.filter(r=>cstat(r.c,r.x).k===k).length;
   const waitN=MINE.reduce((n,k)=>n+waitingOn(camp(k)).length,0)+CAMPS.filter(k=>!MINE.includes(k)).reduce((n,k)=>n+tagsOf(camp(k)).length,0), co=(S.coachItems||[]).length, sl=S.slack.length+(S.dms||[]).length;
   let h=askHome()+`<div class="hero"><a class="hcard main" href="#capcut/reply"><div class="hv">${waitN}</div><div><div class="hl">Waiting on you</div><small>Replies, @ tags and 24h follow-ups</small><div class="go">Review replies →</div></div></a>
-    <a class="hcard" href="#coaches"><div class="hl">${HI.people}Coaches server</div><div><div class="hv ${co?'red':''}">${co}</div><small>need your reply</small></div></a>
+    <a class="hcard" href="#coaches"><div class="hl">${HI.people}Coaches server</div><div><div class="hv ${co?'red':''}">${co}</div><small>unread messages</small></div></a>
     <a class="hcard" href="#slack"><div class="hl">${HI.chat}Slack &amp; DMs</div><div><div class="hv">${sl}</div><small>to answer</small></div></a></div>`;
   h+=channelActivity()+campOverview();
   const off=cc?offList(cc).length:0;
@@ -1364,23 +1364,35 @@ function vQueue(id){
 }
 
 /* ---------- Launchpoint Coaches server ---------- */
-const COKIND={mention:['@ you','red'],'your channel':['Your channel','acc'],leadership:['Leadership','amb'],question:['Unanswered question','']};
+const COKIND={update:['Update',''],mention:['@ you','red'],'your channel':['Your channel','acc'],leadership:['Leadership','amb'],question:['Unanswered question','']};
 const coGroup=it=>{const c=it.category||'';const k=CAMPS.find(k=>new RegExp(NAMES[k],'i').test(c));return k?NAMES[k]:/ugc op|\bops\b|admin/i.test(c)?'Ops':c.replace(/[^\p{L}\p{N} ]/gu,'').trim()||'Other'};
 let COF='all';
 function vCoaches(){
   const C=S.coaches, all=S.coachItems||[], G=(C&&C.guildId)||'1552479657566142566';
-  const head=`<div class="bar"><span class="hint">${C?`${C.channels} channels checked ${ago(C.scannedAt)}`:'Not scanned yet'} · CMs, coaches and leadership asking you something: @mentions, replies to you, your #ty-mcguire channel, leadership asks, and questions nobody has answered</span><span class="sp"></span><button class="sm" data-rescan="coaches">↻ Recheck coaches server</button></div>`;
-  if(!C)return head+'<div class="empty">The Launchpoint Coaches server is checked in every full check. Run one, or press Recheck.</div>';
+  const synced=C?.source==='mcp', late=synced&&Date.now()-Date.parse(C.scannedAt)>600000;
+  let head=`<div class="bar"><span class="hint">Launchpoint MCP · every 5 min · ${synced?'last synced '+ago(C.scannedAt):'waiting for first sync'}</span><span class="sp"></span><button class="sm" data-rescan="coaches">Refresh sidebar &amp; messages</button></div>
+    <p class="lede">Seven-day inbox · Every incoming message in #ops-general and your audit categories, plus direct @mentions elsewhere. Excludes Polymarket, Hotline and threads.</p>`;
+  if(S.coachesError||late)head+='<p class="lede red">Sync delayed. Showing the last available messages. Check MCP access and refresh the sidebar.</p>';
+  if(!C)return head;
+  if(synced){
+    if(C.missingCategories?.length)head+=`<p class="lede red">Missing audit categories · ${esc(C.missingCategories.join(', '))}. Refresh the sidebar to restore coverage.</p>`;
+    if(C.unmapped)head+=`<p class="lede amb">Partial coverage · ${C.unmapped} channels missing from the map or MCP directory. Refresh the sidebar to check again.</p>`;
+    head+=`<h2>Campaigns and Ops <span class="sub">Last 24 hours · latest incoming message</span></h2><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:10px;margin-bottom:20px">${C.summaries.map(x=>`
+      <div class="card" style="min-width:0;overflow-wrap:anywhere"><div class="ihead"><b>${esc(x.name)}</b><span class="sp"></span><span class="meta">${plural(x.channels,'channel')}</span></div>
+      <div class="hint">${plural(x.count,'message')} · ${x.mentions} @ you</div>
+      <div class="quote">${!x.channels?'No mapped channels':x.count?esc(x.channel)+' · '+esc(x.latest):'No new messages in mapped channels'}</div></div>`).join('')}</div>`;
+  }else head+='<p class="hint">Previous browser results · '+ago(C.scannedAt)+'</p>';
   const tracker=askTracker();
-  const groups=[...new Set(all.map(coGroup))], cur=COF==='all'||groups.includes(COF)?COF:'all', list=all.filter(it=>cur==='all'||coGroup(it)===cur).sort((a,b)=>b.waitingMin-a.waitingMin);
+  const groups=[...new Set([...(C.summaries||[]).map(x=>x.name),...all.map(coGroup)])], cur=COF==='all'||groups.includes(COF)?COF:'all', list=all.filter(it=>cur==='all'||coGroup(it)===cur).sort((a,b)=>Date.parse(b.lastAt)-Date.parse(a.lastAt));
   let h=head+`<div class="bar"><div class="seg">${[['all','Everything'],...groups.map(g=>[g,g])].map(([k,l])=>{const n=all.filter(it=>k==='all'||coGroup(it)===k);return `<span class="${cur===k?'on':''}" data-cof="${esc(k)}">${esc(l)}<i class="${n.some(it=>it.kind==='mention'||it.kind==='your channel')?'red':''}">${n.length}</i></span>`}).join('')}</div></div>`;
-  const pc={id:'coaches'}, row=(it,extra)=>{const url=`https://discord.com/channels/${G}/${it.channelId}${it.messageId?'/'+it.messageId:''}`,sd=sendOf(pc,it),busy=sd&&(sd.status==='pending'||sd.status==='running'),k=COKIND[it.kind]||[it.kind,''];
+  const pc={id:'coaches'}, row=(it,extra)=>{const url=`https://discord.com/channels/${G}/${it.channelId}${it.messageId?'/'+it.messageId:''}`,sd=sendOf(pc,it),sent=!!C.replied?.[it.messageId]||sd?.status==='done',busy=sent||sd?.status==='pending'||sd?.status==='running',k=COKIND[it.kind]||[it.kind,''];
     return `<div class="item">${av(it.from)}<div><div class="ihead"><b>${esc(it.people&&it.people.length>1?it.people.join(', '):it.from)}</b><span class="meta">${esc(it.channel)} · ${esc(it.category)}</span><span class="tag ${k[1]}">${esc(k[0])}</span><span class="sp"></span><span class="tag ${waitCls(it.waitingMin)}">${wait(it.waitingMin)}</span></div>
     <div class="quote">${mentions(it.text)}</div>${it.context?`<div class="ctx">You last said: ${esc(it.context)}</div>`:''}
-    ${extra?`<div class="actions"><a class="lk" href="${esc(url)}" target="_blank" rel="noopener">Open message ↗</a><span class="sp"></span>${extra}</div>`:`<textarea id="d_${esc(it.id)}" style="margin-top:10px" placeholder="Write a reply…" ${busy?'disabled':''}>${esc(busy?sd.text:it.draft||'')}</textarea>
-    <div class="actions"><button class="pri sm" data-sendcoach="${esc(it.id)}" ${busy?'disabled':''}>${busy?'Sending…':sd&&sd.status==='failed'?'Try again':'Send'}</button><button class="sm" data-copyreply="${esc(it.id)}" data-url="${esc(url)}">${copied.has(it.id)?'Copied ✓':'Copy & open'}</button>${sd?sendTag(sd):''}<a class="lk" href="${esc(url)}" target="_blank" rel="noopener">Open message ↗</a><span class="sp"></span>${readBtn(coKey(it),it.from+' '+it.channel)}<span class="hint">${it.draft?'AI draft':''}</span></div>`}</div></div>`};
-  h+=list.length?`<p class="lede">${plural(list.length,'thread')} waiting on you${cur==='all'?'':' in '+esc(cur)}. Send posts your reply in that channel from the Mac Mini, as you.</p><div class="list">${list.map(it=>row(it)).join('')}</div>`:'<div class="empty">Nothing in the coaches server needs you right now.</div>';
-  return h+coachStatus(C,cur)+readSection(S.readCoach||[],coKey,(it,btn)=>row(it,btn))+tracker;
+    ${extra?`<div class="actions"><a class="lk" href="${esc(url)}" target="_blank" rel="noopener">Open message ↗</a><span class="sp"></span>${extra}</div>`:`<textarea id="d_${esc(it.id)}" style="margin-top:10px" placeholder="Write a reply…" ${busy?'disabled':''}>${esc(busy?sd?.text||'':it.draft||'')}</textarea>
+    <div class="actions"><button class="pri sm" data-sendcoach="${esc(it.id)}" ${busy?'disabled':''}>${sent?'Sent':busy?'Sending…':sd&&sd.status==='failed'?'Try again':'Send'}</button><button class="sm" data-copyreply="${esc(it.id)}" data-url="${esc(url)}">${copied.has(it.id)?'Copied ✓':'Copy & open'}</button>${sd?sendTag(sd):''}<a class="lk" href="${esc(url)}" target="_blank" rel="noopener">Open message ↗</a><span class="sp"></span>${readBtn(coKey(it),it.from+' '+it.channel)}<span class="hint">${it.draft?'AI draft':''}</span></div>`}</div></div>`};
+  h+=list.length?`<p class="lede">${plural(list.length,'unread message')}${cur==='all'?'':' in '+esc(cur)}. Send posts your reply in that channel from the Mac Mini, as you.</p><div class="list">${list.map(it=>row(it)).join('')}</div>`:'<div class="empty">No unread messages in this view.</div>';
+  const history=coachStatus(C,cur)+tracker;
+  return h+readSection(S.readCoach||[],coKey,(it,btn)=>row(it,btn))+(synced?(C.historyAt?`<details><summary>Archived coach status and requests · ${ago(C.historyAt)}</summary>${history}</details>`:''):history);
 }
 // Coach / CM status from the Coaches server: last active, EOD reports (weekdays, ET), weekly audit, your asks they haven't answered.
 function coachStatus(C,cur){const P=(C.people||[]).filter(x=>cur==='all'||x.campaigns.some(c=>coGroup({category:c})===cur));
@@ -1466,7 +1478,7 @@ function vSettings(){
     <td><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-setactive="${i}" ${o.active?'checked':''}> ${o.active?'Active':'Not active'}</label></td></tr>`).join('')}</tbody></table></div>
   <div class="bar"><button class="pri" data-savesettings="1">Save</button><button class="ghost" data-resetsettings="1">Undo changes</button>${live?'':'<span class="hint">Preview: not saved</span>'}</div>
   <h2>Hourly Discord scan</h2><div class="card">${(()=>{const M=S.mineCheck||{enabled:true,from:8,to:24};const opt=(v,sel)=>Array.from({length:25},(_,h)=>h).filter(h=>v==='from'?h<24:h>0).map(h=>`<option value="${h}" ${h===sel?'selected':''}>${h===24||h===0?'12 AM':h===12?'12 PM':h>12?(h-12)+' PM':h+' AM'}</option>`).join('');
-    return `<div class="bar"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="mc_on" ${M.enabled?'checked':''}> Scan Discord hourly at :13 for the Coaches server and campaigns except CapCut, from</label><select id="mc_from">${opt('from',M.from)}</select><span class="hint">to</span><select id="mc_to">${opt('to',M.to)}</select><span class="hint">Central</span><button class="pri sm" data-mcsave="1">Save</button></div><div class="hint">About 15 minutes on the Mac Mini. In the hours with a full check at :43 (8, 11 AM, 2, 5, 8, 11 PM) that one counts as the hour's scan. Skipped when a check is already running or waiting.</div>`})()}</div>
+    return `<div class="bar"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="mc_on" ${M.enabled?'checked':''}> Scan Discord hourly at :13 for the Coaches sidebar and campaigns except CapCut, from</label><select id="mc_from">${opt('from',M.from)}</select><span class="hint">to</span><select id="mc_to">${opt('to',M.to)}</select><span class="hint">Central</span><button class="pri sm" data-mcsave="1">Save</button></div><div class="hint">About 15 minutes on the Mac Mini. In the hours with a full check at :43 (8, 11 AM, 2, 5, 8, 11 PM) that one counts as the hour's scan. Skipped when a check is already running or waiting.</div>`})()}</div>
   <h2>Auto welcome for new CapCut creators</h2><div class="card"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="aw_on" ${S.autoWelcome&&S.autoWelcome.enabled===false?'':'checked'}> After every scan, send your welcome (with the creator tagged) to your new CapCut creators who only have the LaunchPoint welcome so far</label>
     <div class="hint" style="margin-top:6px">Only channels in your coach category made in the last 3 days where nobody (creator, you or a coach) has said anything yet. Once per creator. The message is the one on CapCut → New creators.${(S.autoWelcome&&S.autoWelcome.sent||[]).length?' Recently sent: '+S.autoWelcome.sent.slice(-5).reverse().map(w=>esc(w.creator||'')+' '+ago(w.at)).join(' · '):''}</div><div class="bar"><button class="pri sm" data-awsave="1">Save</button></div></div>
   <h2>Slack reminder to Devin</h2><div class="card">${(()=>{const D=S.devinReminder||{cfg:{enabled:true,to:'Devin',text:"Move anyone who's no longer in the CapCut campaign. Move their CapCut channels to archive.",times:['12:00','18:00','00:00']},log:[]},C=D.cfg,busy=D.job&&['pending','running'].includes(D.job.status);
@@ -1491,7 +1503,7 @@ function vSettings(){
 const ASKST={done:['Done','grn'],'in progress':['In progress','blu'],replied:['Replied','acc'],'not done':['Not done','red'],'no reply':['No reply','amb']};
 function askTracker(limit){
   const C=S.coaches, G=(C&&C.guildId)||'1552479657566142566', asks=((C&&C.asks)||[]).slice(0,limit||99);
-  const head=`<h2>Your requests to CMs &amp; coaches <span class="sub">${C?`latest ask per channel, last 7 days · checked ${ago(C.scannedAt)}`:'not scanned yet'}</span>${limit&&C&&(C.asks||[]).length>limit?` <a class="lk" href="#coaches" style="font-size:12px">all ${C.asks.length} →</a>`:''}</h2>`;
+  const head=`<h2>Your requests to CMs &amp; coaches <span class="sub">${C?`latest ask per channel · checked ${ago(C.historyAt||C.scannedAt)}`:'not scanned yet'}</span>${limit&&C&&(C.asks||[]).length>limit?` <a class="lk" href="#coaches" style="font-size:12px">all ${C.asks.length} →</a>`:''}</h2>`;
   if(!C)return head+'<div class="empty">Shows up after the next coaches server check.</div>';
   if(!asks.length)return head+'<div class="empty">No requests from you in the coaches server in the last 7 days.</div>';
   return head+`<div class="tw"><table><thead><tr><th>To</th><th>Asked</th><th>Your request</th><th>Status</th><th>What happened</th></tr></thead><tbody>${asks.map(a=>{const st=ASKST[a.status]||[a.status,''],late=a.status==='no reply'&&Date.now()-new Date(a.at)>24*H;
@@ -1639,7 +1651,7 @@ function vFormats(){
 const TALERTS=[['client','A client message is 15 minutes from its 1-hour reply deadline (or past it)'],['devin','Something has been stuck in #devin-questions for 30 minutes'],['payout','Payout day for a manual-release campaign (9 AM ET)'],['strike3','A coach or CM reaches 3 strikes this month'],['eod','The EOD report isn\'t sent by 10:30 PM ET']];
 function supportCard(){const T=S.support||{cfg:{enabled:true},log:[]},C=T.cfg||{enabled:true},j=T.job,busy=j&&['pending','running'].includes(j.status),L=T.lastTest;
   const row=f=>`<tr><td>${f.platform?'<span class="tag red">platform</span>':'<span class="tag">not platform</span>'}</td><td><b>${esc(f.author)}</b> <span class="mute">${f.at?ago(f.at):''}</span><div>${esc(f.text)}</div><div class="hint">${esc(f.why)}</div></td><td>${f.url?`<a class="lk" href="${esc(f.url)}" target="_blank" rel="noopener">open</a>`:''}</td></tr>`;
-  return `<div class="bar"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="ts_on" ${C.enabled?'checked':''}> Post platform questions from the Launchpoint Coaches server to the public Slack channel <b>#devin-questions</b></label><button class="pri sm" data-tssave="1">Save</button></div>
+  return `<div class="bar"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="ts_on" ${C.enabled?'checked':''}> Post reviewed MCP platform questions from #ops-general and the audit categories to the public Slack channel <b>#devin-questions</b></label><button class="pri sm" data-tssave="1">Save</button></div>
   <div class="hint">The scan flags questions and problems from the last 3 hours (dashboard, logins and access, account linking, views or posts not tracking, payouts, submissions, Relay, errors). The Mac Mini opens each one, keeps only real platform questions, and posts a short note with the Discord link and a screenshot when safe to share. It uses the Slack connector first and Chrome if the connector isn't there. Once per message.${T.connector?` Last run: Slack connector ${T.connector.ok?'<b class="grn">worked</b>':'<b class="amb">not available on the Mac Mini, used Chrome</b>'}.`:''}</div>
   <div class="bar"><button class="sm" data-tstest="1" ${busy?'disabled':''}>Test on #general (Astrocade)</button>${busy?`<span class="tag acc">${j.status==='running'?'Running on the Mac Mini…':'Queued · runs when the Mac Mini is free'}</span>`:j&&j.status==='failed'?`<span class="tag red">Last run failed: ${esc((j.detail||'').slice(0,120))}</span>`:j&&j.detail?`<span class="hint">Last run: ${esc(j.detail)}</span>`:''}<span class="hint">Reads the last 7 days, lists every possible question, and posts one qualifying question publicly in #devin-questions.</span></div>
   ${L?`<div class="hint">Test ${ago(L.at)} on #${esc(L.channel)} (${esc(L.category)}): ${L.found.length} possible questions, ${L.found.filter(f=>f.platform).length} about the platform.</div>${L.found.length?`<div class="tw"><table><tbody>${L.found.map(row).join('')}</tbody></table></div>`:''}`:''}
@@ -2546,7 +2558,7 @@ document.addEventListener('click',async e=>{
   else if(d.rank){OPENR.has(d.rank)?OPENR.delete(d.rank):OPENR.add(d.rank);render()}
   else if(d.sendcoach){const it=(S.coachItems||[]).find(x=>x.id===d.sendcoach),ta=$('#d_'+CSS.escape(d.sendcoach)),text=ta?ta.value:'';
     if(!it)return;if(!text.trim())return toast('Write a reply first');if(text.length>2000)return toast('Too long: Discord allows 2000 characters');
-    if(await act([{type:'discord_send',live:true,campaign:'coaches',creator:it.from,channel:it.channel,channelId:it.channelId,guildId:(S.coaches||{}).guildId||'1552479657566142566',text}])){toast(live?'Queued · the Mac Mini sends it as you':'Send queued (preview)');render()}}
+    if(await act([{type:'discord_send',live:true,campaign:'coaches',replyItem:it.messageId,creator:it.from,channel:it.channel,channelId:it.channelId,guildId:(S.coaches||{}).guildId||'1552479657566142566',text}])){toast(live?'Queued · the Mac Mini sends it as you':'Send queued (preview)');render()}}
   else if(d.sendwelcome){const c=camp(d.camp),r=newJoiners(c).find(y=>y.x.id===d.sendwelcome);if(!r)return;const text=fill($('#wl_text').value,r.x.name,r.x.discordUserId);
     if(!text.trim())return toast('Write the welcome first');
     if(await act([{type:'discord_send',live:true,campaign:c.id,creator:r.x.name,channel:r.x.channel,channelId:r.x.channelId,guildId:c.guildId||GUILD[c.id],text}])){toast(live?'Welcome queued · the Mac Mini sends it as you':'Send queued (preview)');render()}}

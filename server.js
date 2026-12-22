@@ -303,7 +303,12 @@ app.post('/api/runner/actions/:id', runnerAuth, (req, res) => {
   // A reply went out: Ty spoke last in that channel now, so it leaves the waiting list right away instead of at the next scan.
   if (a.type === 'discord_send' && a.status === 'done' && a.channelId) {
     const st = readJson(STATE, null), c = st && (st.campaigns || []).find(x => x.id === a.campaign);
-    if (st && a.campaign === 'coaches' && st.coaches) { st.coaches.items = (st.coaches.items || []).filter(it => it.channelId !== a.channelId); writeJson(STATE, st); }
+    // The visible queue can be cleared independently of the seven-day inbox.
+    if (a.campaign==='coaches' && a.replyItem && st?.coaches?.source==='mcp') {
+      (st.coaches.replied ||= {})[a.replyItem]=a.finishedAt;
+      writeJson(STATE,st);
+    }
+    if (st && a.campaign === 'coaches' && st.coaches && st.coaches.source!=='mcp') { st.coaches.items = (st.coaches.items || []).filter(it => it.channelId !== a.channelId); writeJson(STATE, st); }
     if (c) { c.unanswered = (c.unanswered || []).filter(u => u.channelId !== a.channelId); c.tagged = (c.tagged || []).filter(u => u.channelId !== a.channelId);
       const ch = c.discord && c.discord.channels && c.discord.channels[a.channelId]; if (ch) ch.lastStaffMsgAt = a.finishedAt;
       writeJson(STATE, st); }
@@ -389,7 +394,7 @@ function portalDigest() {
     relayFormats: fm ? Object.fromEntries(Object.entries(fm.campaigns || {}).map(([k, v]) => [k, v.error ? { error: v.error } : (v.formats || []).map(f => ({ name: f.name, status: f.status, shownInApp: f.shownInApp, setupComplete: f.setupComplete, setupIssues: f.setupIssues, delivered: f.delivered, verified: f.verified, editedAt: f.editedAt, clips: f.clips.length }))])) : null, campaignsIOversee: set.campaigns, lastWeekAudits: readJson(AUDITS, {}), latestBrief: readJson(BRIEF, null),
     campaigns: d.campaigns.map(c => { const cur = (st.campaigns || []).find(x => x.id === c.id) || {};
       return { ...c, analyticsUpdatedAt: cur.scannedAt || null, lastWeekTotals: cur.lastWeek || null, waitingOnReplyNow: (cur.unanswered || []).length, taggedTy: (cur.tagged || []).length }; }),
-    coachesServer: st.coaches ? { scannedAt: st.coaches.scannedAt, needsTy: (st.coaches.items || []).map(i => ({ channel: i.channel, category: i.category, kind: i.kind, from: i.from, hoursWaiting: Math.round(i.waitingMin / 60), text: String(i.text || '').slice(0, 300) })),
+    coachesServer: st.coaches ? { scannedAt: st.coaches.scannedAt, campaignSummaries:st.coaches.summaries, needsTy: (st.coaches.items || []).filter(i=>i.watch===undefined||i.kind==="mention").map(i => ({ channel: i.channel, category: i.category, kind: i.kind, from: i.from, hoursWaiting: Math.round((i.waitingMin??(Date.now()-Date.parse(i.lastAt))/60000) / 60), text: String(i.text || '').slice(0, 300) })),
       tyRequests: (st.coaches.asks || []).map(a => ({ to: a.to, channel: a.channel, askedAt: a.at, ask: String(a.text || '').slice(0, 300), status: a.status, note: a.note || null, reply: a.reply ? String(a.reply).slice(0, 200) : null })),
       tyEodReportSamples: (st.coaches.eodSamples || []).slice(0, 3) } : null,
     slack: (st.slack || []).map(m => ({ channel: m.channel, from: m.from, hoursWaiting: Math.round((m.waitingMin || 0) / 60), text: String(m.text || '').slice(0, 300) })),
@@ -570,10 +575,16 @@ app.post('/api/runner/ingest-slack', runnerAuth, (req, res) => {
 app.post('/api/runner/ingest-form', express.urlencoded({ extended: false, limit: '10mb' }), (req, res) => {
   if (!TOKEN || !same(String(req.body.token || ''), TOKEN)) return res.status(401).send('bad token');
   let inc; try { inc = JSON.parse(req.body.payload); } catch { return res.status(400).send('bad payload'); }
+  // Ignore in-flight uploads from older Chrome readers.
+  delete inc.coaches;
   const cur = mergeState(inc);
+  if (inc.coachMap?.guildId==='1552479657566142566' && inc.coachMap.parents &&
+      Object.entries(inc.coachMap.parents).every(pair=>pair.every(id=>/^\d{15,22}$/.test(id)))) {
+    writeJson(COACH_MAP,{...inc.coachMap,at:new Date().toISOString()});
+    tickCoaches();
+  }
   try { autoWelcome(); } catch (e) { console.error('auto welcome', e); }
   try { checkinNudges(); } catch (e) { console.error('nudges', e); }
-  try { if (inc.coaches) queueSupport(inc.coaches.support); } catch (e) { console.error('tech support', e); }
   res.send('ingest ok: ' + cur.campaigns.map(c => c.name + ' ' + (c.creators || []).length).join(', '));
 });
 
@@ -623,6 +634,27 @@ const DEFAULT_CAMPAIGNS = [
 { const s0 = readJson(SETTINGS, null); if (s0 && !s0.astrocadeOn) { (s0.campaigns || []).forEach(c => { if (c.id === 'astrocade') c.active = true; }); s0.astrocadeOn = true; writeJson(SETTINGS, s0); } }
 const getSettings = () => { const s = readJson(SETTINGS, {}); const by = new Map((s.campaigns || []).map(c => [c.id, c]));
   return { ...s, campaigns: [...DEFAULT_CAMPAIGNS.map(d => ({ ...d, ...(by.get(d.id) || {}) })), ...(s.campaigns || []).filter(c => !DEFAULT_CAMPAIGNS.some(d => d.id === c.id))] }; };
+const COACH_MAP=path.join(DATA_DIR,'coaches-sidebar.json');
+let coachesError=false;
+const coachesSync=require('./coaches-messages').coachesMessages({
+  call:transport.call, mapping:()=>readJson(COACH_MAP,null),
+  load:()=>readJson(STATE,null)?.coaches,
+  campaigns:()=>getSettings().campaigns.filter(c=>c.active&&c.role==='GigaCM').map(({id,name})=>({id,name})),
+  save:(snapshot,support)=>{
+    const old=readJson(STATE,null)?.coaches||{};
+    const replied=Object.fromEntries(Object.entries(old.replied||{}).filter(([,at])=>Date.parse(at)>Date.now()-8*86400000));
+    mergeState({coaches:{...old,...snapshot,replied,activity:[],support:[],
+      historyAt:old.historyAt||old.scannedAt||null,generals:{...old.generals,...snapshot.generals}}});
+    try { queueSupport(support); } catch { console.error('Coaches support queue failed'); }
+  }
+});
+async function tickCoaches(){
+  try {
+    if(!transport.direct()) throw Error('OAuth required');
+    await coachesSync.poll();
+    coachesError=false;
+  } catch { coachesError=true; console.error('Coaches MCP check failed or waiting for sidebar'); }
+}
 const messages = campaignMessages({
   call: require('./launchpoint-mcp').call, programs: lpMcp.programs(), pageSize:mini ? 40 : 100,
   auditAt: id => Date.parse(readJson(STATE,null)?.campaigns?.find(c=>c.id===id)?.discordScannedAt) || 0,
@@ -630,10 +662,12 @@ const messages = campaignMessages({
 });
 if (lpMcp.enabled()) {
   const tick = () => messages.poll().catch(() => console.error('Campaign message sync failed'));
+  setTimeout(tickCoaches, 2000);
+  setInterval(tickCoaches, INTERVAL);
   setTimeout(tick, 1000);
   setInterval(tick, INTERVAL);
 }
-app.get('/api/state', (req, res) => res.json({ ...messages.view(getState()), mcpConfigured:lpMcp.enabled(), mcpOAuth:oauth?.status(), mcpMini:mini && !transport.direct() && oauth?.status()!=='reauthorize' ? {online:mini.online()} : null, mcpWrites:lpMcp.writes(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), autoWelcome: { enabled: (readJson(SETTINGS, {}) || {}).autoWelcome !== false, status: welcomeStatus(), sent: Object.entries(readJson(WELCOMES, {})).slice(-20).map(([id, v]) => ({ channelId: id, ...v })) }, mineCheck: mineCfg(), devinReminder: { cfg: remindCfg(), log: (readJson(SLACKLOG, { items: [] }).items || []).slice(0, 10), job: getQueue().filter(a => a.type === 'slack_msg').slice(-1)[0] || null }, videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg(), job: getQueue().filter(a => a.type === 'approve_videos').slice(-1)[0] || null }, applications: readJson(APPS, null), ops: readJson(OPS, {}), texts: textsInfo(), capcutPause: ccPause(), lpDash: readJson(LPDASH, null), support: supportInfo(), nudges: { cfg: nudgeCfg(), slots: Object.entries((readJson(NUDGES, {}) || {}).slots || {}).sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, 6).map(([k, v]) => ({ key: k, ...v })) }, settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
+app.get('/api/state', (req, res) => res.json({ ...messages.view(getState()), coachesError, mcpConfigured:lpMcp.enabled(), mcpOAuth:oauth?.status(), mcpMini:mini && !transport.direct() && oauth?.status()!=='reauthorize' ? {online:mini.online()} : null, mcpWrites:lpMcp.writes(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), autoWelcome: { enabled: (readJson(SETTINGS, {}) || {}).autoWelcome !== false, status: welcomeStatus(), sent: Object.entries(readJson(WELCOMES, {})).slice(-20).map(([id, v]) => ({ channelId: id, ...v })) }, mineCheck: mineCfg(), devinReminder: { cfg: remindCfg(), log: (readJson(SLACKLOG, { items: [] }).items || []).slice(0, 10), job: getQueue().filter(a => a.type === 'slack_msg').slice(-1)[0] || null }, videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg(), job: getQueue().filter(a => a.type === 'approve_videos').slice(-1)[0] || null }, applications: readJson(APPS, null), ops: readJson(OPS, {}), texts: textsInfo(), capcutPause: ccPause(), lpDash: readJson(LPDASH, null), support: supportInfo(), nudges: { cfg: nudgeCfg(), slots: Object.entries((readJson(NUDGES, {}) || {}).slots || {}).sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, 6).map(([k, v]) => ({ key: k, ...v })) }, settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
 // Ops POC tab: one JSON doc (checklists, clients, strikes, payouts, approvals, EOD). Each save replaces one top-level key.
 const OPS = path.join(DATA_DIR, 'ops.json');
 const OPS_KEYS = ['checks', 'clients', 'cmsgs', 'strikes', 'actions', 'bottle', 'gated', 'devin', 'pay', 'fraud', 'eod', 'facts', 'meet', 'setup', 'dir', 'visits'];
@@ -786,8 +820,17 @@ app.post('/api/actions', async (req, res) => {
     const live = a.type === 'discord_send' && a.live === true;
     if (live && (!/^\d{15,22}$/.test(String(a.channelId || '')) || !/^\d{15,22}$/.test(String(a.guildId || ''))))
       return res.status(400).json({ error: 'sending needs the Discord server and channel ids; rescan the campaign first' });
+    if (live && a.campaign==='coaches' && a.replyItem!=null) {
+      if (typeof a.replyItem!=='string' || !/^\d{15,22}$/.test(a.replyItem))
+        return res.status(400).json({error:'Invalid Coaches message'});
+      if (readJson(STATE,null)?.coaches?.replied?.[a.replyItem] ||
+          [...q,...out].some(x=>x.campaign==='coaches' && x.replyItem===a.replyItem &&
+          !['cancelled','failed'].includes(x.status)))
+        return res.status(409).json({error:'A reply is already queued or sent for this message'});
+    }
     if (live && String(a.text).length > 2000) return res.status(400).json({ error: 'Discord messages are limited to 2000 characters' });
     out.push({ id: crypto.randomUUID(), type: a.type, campaign: a.campaign || null, creator: a.creator || null,
+      ...(a.campaign==='coaches' && /^\d{15,22}$/.test(a.replyItem) ? {replyItem:a.replyItem} : {}),
       channel: a.channel || null, channelId: a.channelId || null, guildId: live ? String(a.guildId) : null, live: live || undefined,
       text: a.text || null, scope: a.scope || null, ...(a.type === 'audit' ? { range: cleanRange(a.range) } : {}), ...(a.type === 'brief' && ['morning', 'evening'].includes(a.mode) ? { mode: a.mode } : {}), status: 'pending', createdAt: new Date().toISOString() });
   }
