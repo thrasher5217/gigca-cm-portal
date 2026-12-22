@@ -670,6 +670,19 @@ const eod=require('./eod').archive({
   load:()=>readJson(EOD_FILE,{}),save:s=>writeJson(EOD_FILE,s),call:transport.call,
   mapping:()=>readJson(COACH_MAP,null),campaigns:auditCampaigns,resolveNames:coachNames
 });
+const {incomplete,attendance,rosterSync}=require('./coach-attendance');
+const STAFF_FILE=path.join(DATA_DIR,'report-staff.json');
+const reportPrograms=lpMcp.programs();
+const refreshStaff=rosterSync({call:transport.call,programs:reportPrograms,campaigns:auditCampaigns,
+  read:transport.workspace(reportPrograms).read,pages:transport.pages,
+  load:()=>readJson(STAFF_FILE,{}),save:s=>writeJson(STAFF_FILE,s)});
+app.get('/api/coach-attendance',(req,res)=>{
+  const inbox=readJson(STATE,null)?.coaches;
+  const rosters=readJson(STAFF_FILE,{}),campaigns=auditCampaigns();
+  const archive=eod.view(true);
+  res.set('Cache-Control','no-store').json(attendance({archive,rosters,campaigns,
+    missing:incomplete(campaigns,inbox,rosters.coverage,Date.now(),readJson(COACH_MAP,null),archive.mapped)}));
+});
 app.get('/api/coach-reports',(req,res)=>{
   const inbox=readJson(STATE,null)?.coaches;
   res.set('Cache-Control','no-store').json({...eod.view(),unmapped:inbox?.unmapped,missing:inbox?.missingCategories,problem:coachesStatus.problem});
@@ -742,6 +755,9 @@ if (lpMcp.enabled()) {
   const tick = () => messages.poll().catch(() => console.error('Campaign message sync failed'));
   setTimeout(videos.poll, 1000);
   setInterval(videos.poll, INTERVAL);
+  const staffTick=()=>{if(transport.direct())refreshStaff().catch(()=>console.error('Staff sync delayed'))};
+  setTimeout(staffTick,30000);
+  setInterval(staffTick,INTERVAL);
   setTimeout(tickCoaches, 2000);
   setInterval(tickCoaches, INTERVAL);
   setInterval(()=>{

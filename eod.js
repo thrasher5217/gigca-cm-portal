@@ -51,7 +51,7 @@ function reports(rows,authors){
       prev.row.partTimes.push(time);
       prev.time=time;
     }else if(header){
-      const row={id:m.messageId,author,coach:m.from,campaign:m.category,channelId:m.channelId,at:m.lastAt,text:m.text,parts:[m.messageId],partTimes:[time]};
+      const row={id:m.messageId,author,coach:m.from,campaign:m.category,channelId:m.channelId,channel:m.channel,at:m.lastAt,text:m.text,parts:[m.messageId],partTimes:[time]};
       groups.set(m.channelId,{author,time,row});
       found.push(row);
     }else groups.delete(m.channelId);
@@ -67,9 +67,11 @@ function archive({load,save,call,mapping,campaigns,resolveNames,now=Date.now,pau
     const inside=new Set(items.filter(m=>Date.parse(m.lastAt)>=from&&Date.parse(m.lastAt)<to).map(m=>m.messageId));
     // Rebuild a report even if the only in-window part was deleted.
     const affected=new Set((state.rows||[]).filter(r=>r.partTimes?.some(t=>t>=from&&t<to)).map(r=>r.id));
-    const changed=rows.filter(r=>affected.has(r.id)||r.parts.some(id=>inside.has(id)));
+    const existing=new Set((state.rows||[]).flatMap(r=>r.parts));
+    const changed=rows.filter(r=>affected.has(r.id)||r.parts.some(id=>inside.has(id))||
+      (extra.seed&&Date.parse(r.at)<extra.cursor&&!existing.has(r.id)));
     const replaced=new Set(changed.flatMap(r=>r.parts));
-    const keep=(state.rows||[]).filter(r=>!replaced.has(r.id)&&(Date.parse(r.at)<from||Date.parse(r.at)>=to));
+    const keep=(state.rows||[]).filter(r=>(!extra.scope||extra.scope===state.scope||extra.mapped.includes(r.channelId+':'+r.campaign))&&!replaced.has(r.id)&&(Date.parse(r.at)<from||Date.parse(r.at)>=to));
     const names=new Map([...(state.rows||[]).map(r=>[r.author,r.coach]),...items.map(m=>[ids[m.messageId],m.from])].filter(([,name])=>name&&!name.startsWith('Discord · ')));
     for(const r of [...keep,...rows])r.coach=names.get(r.author)||r.coach;
     save({...state,...extra,rows:keep.concat(changed)});
@@ -84,7 +86,7 @@ function archive({load,save,call,mapping,campaigns,resolveNames,now=Date.now,pau
     const gapEnd=last<from?(state.through<from?from:state.gapEnd||from):null;
     const scope=JSON.stringify([campaigns().map(c=>c.id).sort(),channels]);
     const cursor=state.scope===scope?state.cursor:from;
-    ingest(snapshot.items,snapshot.authorIds,from,end,{scope,cursor,gapEnd,latest:last<from?last:end,through:end});
+    ingest(snapshot.items,snapshot.authorIds,from,end,{scope,mapped:channels,seed:!state.mapped,cursor,gapEnd,latest:last<from?last:end,through:end});
   }
   async function step(){
     if(busy||now()<retry)return;
@@ -93,10 +95,12 @@ function archive({load,save,call,mapping,campaigns,resolveNames,now=Date.now,pau
     const gap=state.latest<state.through;
     if(!gap&&state.cursor<=first)return;
     busy=true;
-    const start=gap?state.latest:Math.max(first,state.cursor-day),end=gap?Math.min(start+day,state.gapEnd||state.through):state.cursor;
+    const span=state.span||(state.delayed?day/8:day);
+    const start=gap?state.latest:Math.max(first,state.cursor-span),end=gap?Math.min(start+span,state.gapEnd||state.through):state.cursor;
+    let offset=0;
     try{
       const rows=[],ids={};
-      let offset=0,dir,channels;
+      let dir,channels;
       do{
         const from=Math.max(first,start-300000), to=Math.min(state.through,end+300000);
         const p=await readPage(call,{server:'coaches',view:'messages',from:iso(from),to:iso(to),limit:50,offset},channels);
@@ -121,14 +125,18 @@ function archive({load,save,call,mapping,campaigns,resolveNames,now=Date.now,pau
       const current=load();
       if(current.scope!==state.scope)return;
       const closed=gap&&end===current.gapEnd;
-      ingest(rows,ids,start,end,{...(gap?{latest:closed?current.through:end,gapEnd:closed?null:current.gapEnd}:{cursor:start}),delayed:false});
-    }catch{retry=now()+300000;save({...load(),delayed:true});}
+      ingest(rows,ids,start,end,{...(gap?{latest:closed?current.through:end,gapEnd:closed?null:current.gapEnd}:{cursor:start}),delayed:false,issue:null,span:offset<100?Math.min(day,span*2):span});
+     }catch(error){
+      retry=now()+(error.status===429?300000:65000);
+      const reason=['page','record','pagination','scope','Ops channel missing','Incomplete Coaches page','Invalid Coaches page'].includes(error.message)?error.message:'MCP read';
+      save({...load(),delayed:true,issue:reason+' · '+offset+' messages read before retry',span:Math.max(1800000,span/2)});
+    }
     finally{busy=false;}
   }
-  function view(){
+  function view(includeMapping=false){
     const s=load(),active=campaigns().map(c=>c.name);
     const rows=(s.rows||[]).filter(r=>active.includes(r.campaign)).sort((a,b)=>b.at.localeCompare(a.at));
-    return {campaigns:active,through:s.through,cursor:s.cursor,complete:s.cursor===first,delayed:!!s.delayed,gap:s.latest<s.through,
+    return {campaigns:active,mapped:includeMapping?s.mapped:undefined,through:s.through,cursor:s.cursor,complete:s.cursor===first,delayed:!!s.delayed,issue:s.issue,gap:s.latest<s.through,
       rows:rows.map(({author,partTimes,...r})=>({...r,key:require("node:crypto").createHash("sha256").update(author).digest("hex").slice(0,16),notes:notes(r.text)}))};
   }
   return {live,step,view};

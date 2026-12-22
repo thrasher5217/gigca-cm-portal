@@ -446,6 +446,9 @@ main{padding-bottom:110px}
 #chatpanel .chatfab{bottom:36px!important}
 #toast{bottom:40px!important}
 .mmsend{bottom:22px!important}
+.att{margin:14px 0}.att .ihead{flex-wrap:wrap}.att summary{cursor:pointer;color:var(--acc);padding:10px 0}
+.attrow{display:grid;grid-template-columns:minmax(0,1fr) 100px 145px;gap:8px;align-items:center;margin:8px 0;padding-top:8px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+@media(max-width:580px){.attrow{grid-template-columns:minmax(0,1fr) auto;font-size:12px}.attrow>div{grid-row:span 2}.attrow>*:not(div){text-align:right}}
 .eodbar{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0 10px}
 .eodbar>*{max-width:100%;min-width:0}
 .eodgroup,.eodcard{overflow-wrap:anywhere}
@@ -1443,7 +1446,7 @@ function vReports(){
   const groups=[['actions','Possible asks for you','blu'],['flags','Red flags','red'],['highlights','Highlights','grn']];
   const status=!data.cursor?'Waiting for the first Coaches sync':(data.complete?'Archive checked':'Importing older reports')+' · '+etDay(data.cursor)+' to '+etDay(data.through)+' ET';
   let html=`<div class="hint">Coaches Discord · ${status} · Visible messages outside threads</div>
-    ${EOD.error||data.delayed||data.problem||data.gap?'<p class="red">Coverage incomplete. Retrying automatically.</p>':''}
+    ${EOD.error||data.delayed||data.problem||data.gap?'<p class="red">Coverage incomplete. Retrying automatically. '+esc(data.issue||'')+'</p>':''}
     ${data.missing?.length||data.unmapped?`<p class="hint">Some channels are unmapped. ${data.missing?.length?'Missing categories · '+esc(data.missing.join(', ')):''}</p>`:''}
     <div class="eodbar">${select('campaign','All campaigns',data.campaigns.slice().sort().map(c=>[c,c]))}
     ${select('coach','All coaches',[...coaches].sort((a,b)=>a[1].localeCompare(b[1])))}
@@ -1480,6 +1483,40 @@ document.addEventListener('click',e=>{
   if(e.target.hasAttribute('data-report-reset')){Object.assign(EOD,{campaign:'',coach:'',date:'',focus:'',limit:24});render()}
   if(e.target.hasAttribute('data-report-more')){EOD.limit+=24;render()}
 });
+const ATT={data:null,at:0,busy:false,error:false,open:true};
+async function loadAttendance(){
+  if(ATT.busy||Date.now()-ATT.at<25000)return;
+  ATT.busy=true;
+  try{
+    const res=await fetch('api/coach-attendance',{cache:'no-store'});
+    if(!res.ok)throw Error();
+    ATT.data=await res.json();ATT.error=false;
+  }catch{ATT.error=true}
+  finally{ATT.at=Date.now();ATT.busy=false;if(route().v==='coaches'&&!typing())render()}
+}
+function attendancePanel(){
+  loadAttendance();
+  const a=ATT.data;
+  if(!a||ATT.error)return '<p class="hint">'+(ATT.error?'EOD attendance unavailable · retrying':'Checking EOD attendance…')+'</p>';
+  const rows=a.rows.filter(r=>COF==='all'||r.campaign===COF);
+  if(!rows.length&&!a.unavailable.length)return '';
+  const status={missing:['Missing yesterday','red'],review:['Check sender','amb'],pending:['Importing','hint'],received:['Received','grn']};
+  const order=Object.keys(status);
+  rows.sort((x,y)=>order.indexOf(x.status)-order.indexOf(y.status)||x.campaign.localeCompare(y.campaign)||x.name.localeCompare(y.name));
+  const missing=rows.filter(r=>r.status==='missing');
+  const label=d=>new Date(d+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'America/New_York',month:'short',day:'numeric'});
+  const row=r=>`<div class="attrow"><div><b>${esc(r.name)}</b><div class="hint">${esc(r.campaign)} · ${esc(r.role)}</div></div>
+    <span class="num">${r.total}${r.partial?'*':''} ${r.total===1?'report':'reports'}</span>
+    <b class="${status[r.status][1]}">${status[r.status][0]}</b></div>`;
+  return `<section class="card att"><div class="ihead"><b>EOD reports</b><span class="hint">${label(a.days[0])} – ${label(a.days[6])} ET</span><span class="sp"></span><a class="lk" href="#reports">Open archive ↗</a></div>
+    <div class="hint">Coaches and CMs · Seven completed days · Yesterday was ${label(a.days[6])}</div>
+    ${missing.map(row).join('')}
+    ${!missing.length&&rows.length&&rows.every(r=>r.status==='received')?'<p class="grn">All listed coaches and CMs reported yesterday.</p>':''}
+    ${rows.length>missing.length?`<details id="attmore" ${ATT.open?'open':''}><summary>Coaches and CMs · ${rows.length-missing.length}</summary>${rows.filter(r=>r.status!=='missing').map(row).join('')}</details>`:''}
+    ${rows.some(r=>r.partial)?'<div class="hint">* Confirmed count so far. Importing means coverage is incomplete. Check sender means a report could not be matched to one person.</div>':''}
+    ${a.unavailable.length?`<div class="hint">Waiting for staff roster · ${esc(a.unavailable.join(', '))}</div>`:''}</section>`;
+}
+document.addEventListener('toggle',e=>{if(e.target.id==='attmore'&&e.target.isConnected)ATT.open=e.target.open},true);
 function vCoaches(){
   const C=S.coaches, all=S.coachItems||[], G=(C&&C.guildId)||'1552479657566142566';
   const synced=C?.source==='mcp', late=synced&&Date.now()-Date.parse(C.scannedAt)>600000;
@@ -1502,6 +1539,7 @@ function vCoaches(){
       <div class="hint">${plural(x.count,'message')} · ${x.mentions} @ you</div>
       <div class="quote">${!x.channels?'No mapped channels':x.count?esc(x.channel)+' · '+esc(x.latest):'No new messages in mapped channels'}</div></div>`).join('')}</div>`;
   }else head+='<p class="hint">Previous browser results · '+ago(C.scannedAt)+'</p>';
+  head+=attendancePanel();
   const visible=new Set(all.filter(m=>COF==='all'||coGroup(m)===COF).map(m=>m.messageId));
   const tracked=Object.keys(S.support?.devin||{}).filter(id=>!visible.has(id)&&S.support.devin[id].status!=='skipped');
   if(tracked.length&&COF==='all')head+=`<h2>Devin updates <span class="sub">From marked read or older messages</span></h2>${tracked.map(id=>devinInfo(id,true)).join('')}`;

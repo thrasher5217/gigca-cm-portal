@@ -38,7 +38,9 @@ test('do not advance or publish partial history on failed pages, resume to guild
   const {app,page,pages,advance}=setup();
   pages.push({...page,nextOffset:1},null);
   await app.step();assert.equal(app.view().cursor,start+day);assert.equal(app.view().rows.length,0);
-  advance();pages.push({...page,nextOffset:1},{...page,messages:[]});await app.step();
+  advance();pages.push({...page,messages:[]});await app.step();
+  assert.equal(app.view().cursor,start+day/2);
+  pages.push({...page,nextOffset:1},{...page,messages:[]});await app.step();
   assert.ok(app.view().complete);assert.equal(app.view().rows.length,1);assert.equal(app.view().rows[0].author,undefined);
 });
 test('only mapped campaign reports, never Ops, deleted messages or own posts',async()=>{
@@ -105,4 +107,21 @@ test('truncated MCP pages split directory and messages and retry the same offset
   assert.deepEqual(p.channels,channels);assert.deepEqual(p.messages,[row]);
   assert.deepEqual(requests.map(r=>[r.offset,r.limit]),[[0,50],[0,1],[0,50],[0,25]]);
   await assert.rejects(readPage(async()=>({...base,answerLimit:{}}),{limit:50,offset:0}),/Incomplete/);
+});
+test('recent inbox reports show while historical coverage remains pending',()=>{
+  const {app,snap}=setup();
+  const fresh=archive({load:()=>s0,save:v=>s0=v,campaigns:()=>[{id:'stash',name:'Stash'}]});
+  let s0={};
+  fresh.live({...snap,items:[row],authorIds:{[messageId]:author}});
+  fresh.live({...snap,items:[row],authorIds:{[messageId]:author}});
+  const s=fresh.view();
+  assert.equal(s.rows.length,1);assert.equal(s.cursor,start+day);
+  assert.equal(s.complete,false);
+});
+test('removing a campaign channel drops its prior credit immediately',()=>{
+  const {app,snap}=setup();
+  app.live({...snap,items:[{...row,lastAt:iso(start+day+10000)}],authorIds:{[messageId]:author}},[channel+':Stash']);
+  assert.equal(app.view().rows.length,1);
+  app.live({...snap,windowStart:iso(start+day+20000),items:[{...row,channelId:another}],authorIds:{[messageId]:author}},[another+':Stash']);
+  assert.equal(app.view().rows.length,0);
 });
