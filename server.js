@@ -988,7 +988,7 @@ app.use(express.static(path.join(__dirname, 'public')));
 async function syncLp() {
   if (!lpMcp.enabled()) return {ok:false};
   try {
-    const result = await lpMcp.sync({ readState: () => readJson(STATE, null), mergeState });
+    const result = await lpMcp.sync({ dataDir: DATA_DIR, readState: () => readJson(STATE, null), mergeState });
     if (result.errs && !result.errs.capcut) await autoApproveWarmups();
     await syncApps();
     return result;

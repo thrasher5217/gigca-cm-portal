@@ -51,7 +51,8 @@ function clean(name,raw,args={}) {
       default:throw Error('Unsupported read');
     }
   });
-  return {data,total:r.total,page:r.page,totalPages:r.totalPages};
+  return {data,total:r.total,page:r.page,totalPages:r.totalPages,
+    ...(name==='list_posts' && typeof r.nextChangedSince==='string' ? {nextChangedSince:r.nextChangedSince} : {})};
 }
 
 // Only exact tool events count. Never parse a model-written answer as a portal result.
