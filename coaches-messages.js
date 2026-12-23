@@ -58,16 +58,16 @@ function inboxCampaigns(settings){
     .map(({id,name,role})=>role==='GigaCM'?{id,name}:{id,name,notificationsOnly:true});
 }
 
-function coachesMessages({call,load,save,mapping,campaigns,resolveNames,onRead=()=>{},now=Date.now}) {
+function coachesMessages({call,load,save,mapping,campaigns,resolveNames,answered=()=>{},onDirectory=()=>{},onRead=()=>{},now=Date.now}) {
   let running;
-  async function sync() {
-    const map=mapping(), end=now(), old=load()||{}, active=campaigns();
+  async function sync(until) {
+    const map=mapping(), end=until??now(), old=load()||{}, active=campaigns();
     if(map?.guildId!==GUILD||!map.parents||!(Date.parse(map.at)>end-DAY)) throw Error('Sidebar needed');
     const scope=JSON.stringify([active,map.parents]);
     const key=require('node:crypto').createHash('sha256').update(scope).digest('hex');
     const since=old.mapKey===key && (!resolveNames||old.authorIds)?Date.parse(old.scannedAt):0;
-    const start=since?Math.max(end-7*DAY,since-15*60000):end-DAY;
-    const rows=new Map(), authorIds={};
+    const start=since?Math.max(end-7*DAY,since-(until?10000:15*60000)):end-DAY;
+    const rows=new Map(), authorIds={}, replies=[];
     let dir,channels,readAt,offset=0;
     for(;;) {
       const page=await readPage(call,{server:'coaches',view:'messages',from:iso(start),to:iso(end),limit:50,offset},channels);
@@ -82,6 +82,7 @@ function coachesMessages({call,load,save,mapping,campaigns,resolveNames,onRead=(
         if(!valid(m.messageId)||!valid(m.channelId)||!valid(m.authorId)||!(time>=start&&time<end)) throw Error('Invalid message');
         if(!dir.known.has(m.channelId)) dir.missing.add(m.channelId);
         const c=dir.allowed.get(m.channelId);
+        if(c&&m.authorId===TY&&m.replyToMessageId&&!m.deletedAt)replies.push(m);
         if(!c||m.authorId===TY||m.deletedAt) continue;
         const body=String(m.content||''), mention=tag.test(body);
         if(!c.watch&&!mention) continue;
@@ -90,7 +91,7 @@ function coachesMessages({call,load,save,mapping,campaigns,resolveNames,onRead=(
           lastAt:iso(time),kind:mention?'mention':'update',from:'Discord · '+m.authorId.slice(-4),
           text:body.replace(new RegExp(tag.source,'g'),'@Ty')||'Open attachment in Discord'});
       }
-      if(page.nextOffset===null) break;
+      if(page.nextOffset==null) break;
       if(!page.messages.length||page.nextOffset!==offset+page.messages.length||page.nextOffset>10000) throw Error('Incomplete Coaches page');
       offset=page.nextOffset;
     }
@@ -115,6 +116,8 @@ function coachesMessages({call,load,save,mapping,campaigns,resolveNames,onRead=(
       await resolveNames(items,authorIds,active);
       if(mapping()?.at!==map.at || JSON.stringify(campaigns())!==JSON.stringify(active)) throw Error('Scope changed');
     }
+    onDirectory(dir.allowed);
+    for(const m of replies)answered(GUILD,m.channelId,m.replyToMessageId);
     const recent=items.filter(m=>Date.parse(m.lastAt)>=end-DAY);
     const summaries=[...active,{name:'Ops'}].map(p=>{
       const group=recent.filter(m=>m.category===p.name);
@@ -133,6 +136,6 @@ function coachesMessages({call,load,save,mapping,campaigns,resolveNames,onRead=(
       missingCategories:summaries.filter(p=>!p.channels).map(p=>p.name)},support,[...dir.allowed.values()].filter(c=>c.watch&&auditNames.has(c.category)).map(c=>c.channelId+':'+c.category).sort());
     return true;
   }
-  return {poll:()=>running ||= sync().finally(()=>{running=null;})};
+  return {poll:until=>running ||= sync(until).finally(()=>{running=null;})};
 }
 module.exports={inboxCampaigns,coachesMessages,directory,GUILD,TY,readPage};

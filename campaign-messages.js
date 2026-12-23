@@ -9,15 +9,15 @@ const launchpointBot='1516872874512613446';
 const tyDiscord='582823252120829958';
 const validId = id => typeof id === 'string' && /^\d{15,22}$/.test(id);
 
-async function activity(call, campaignId, from, to, limit) {
+async function activity(call, campaignId, from, to, limit, first) {
   const messages = new Map();
   let guild, offset = 0;
   for (let page = 0; page < 300; page++) {
-    const r = await call('internal_dashboard_list_discord_activity', {
+    const r = page===0 && first ? first : await call('internal_dashboard_list_discord_activity', {
       campaignId, activity:'messages', from:new Date(from).toISOString(),
       to:new Date(to).toISOString(), limit, offset
     });
-    if (!r.connected || r.campaignId !== campaignId || !validId(r.guildId) ||
+    if (r.answerLimit || !r.connected || r.campaignId !== campaignId || !validId(r.guildId) ||
         (guild && guild !== r.guildId) || !Array.isArray(r.rows)) throw Error('Invalid campaign response');
     guild = r.guildId;
     for (const m of r.rows) {
@@ -25,19 +25,54 @@ async function activity(call, campaignId, from, to, limit) {
       if (!validId(m.messageId) || !validId(m.channelId) || !Number.isFinite(t) || t < from || t > to)
         throw Error('Invalid Discord message');
       messages.set(m.messageId, { id:m.messageId, channel:m.channelId, t, author:m.authorUid,
-        discord:m.discordUserId, bot:m.authorIsBot===true, deleted:!!m.deletedAt, text:m.deletedAt ? '' : String(m.content || '').slice(0, 2000) });
+        discord:m.discordUserId, replyTo:m.replyToMessageId, bot:m.authorIsBot===true, deleted:!!m.deletedAt, text:m.deletedAt ? '' : String(m.content || '').slice(0, 2000) });
     }
-    if (r.nextOffset === null) return { guild, messages };
-    if (!Number.isInteger(r.nextOffset) || r.nextOffset <= offset) throw Error('Invalid Discord page');
+    if (r.nextOffset == null) return { guild, messages };
+    if (!Number.isInteger(r.nextOffset) || !r.rows.length || r.nextOffset !== offset+r.rows.length) throw Error('Invalid Discord page');
     offset = r.nextOffset;
   }
   throw Error('Incomplete Discord window');
 }
 
-function campaignMessages({ call, programs, active, pageSize=100, auditAt = () => 0, now = Date.now }) {
+function campaignMessages({ call, programs, active, batch=()=>false, answered=()=>{}, pageSize=100, auditAt = () => 0, now = Date.now }) {
   const cache = new Map(), failures = new Set();
   const running = new Map();
-  async function poll(only) {
+  let scheduled;
+  function poll(only,end=now()) {
+    if(!only&&batch())return scheduled ||= grouped(end).finally(()=>{scheduled=null});
+    return single(only);
+  }
+  async function grouped(to){
+    const targets=programs.filter(({cid})=>{
+      if(active(cid))return true;
+      cache.delete(cid); failures.delete(cid); return false;
+    });
+    for(let i=0;i<targets.length;i+=20){
+      const group=targets.slice(i,i+20);
+      const from=Math.max(to-30*86400000,Math.min(...group.map(({cid})=>cache.has(cid)?cache.get(cid).to-10000:to-activityWindow)));
+      const args={campaignIds:group.map(p=>p.id),activity:'messages',from:new Date(from).toISOString(),to:new Date(to).toISOString(),limit:to-from>2*INTERVAL?4:Math.min(20,pageSize),offset:0};
+      // Share the initial request. Each campaign owns its own pagination and checkpoint.
+      const base=call('internal_dashboard_list_discord_activity',args).then(result=>{
+        if(result.answerLimit&&args.limit>4)return call('internal_dashboard_list_discord_activity',{...args,limit:4});
+        return result;
+      });
+      const tasks=group.map(({cid,id})=>{
+        const task=(async()=>{
+          try{
+            const result=await base;
+            const hits=result.items?.filter(x=>x.id===id);
+            if(result.answerLimit||hits?.length!==1||hits[0].state!=='available'||!hits[0].value)throw Error('Missing campaign');
+            await refresh(cid,id,{to,from,first:hits[0].value});
+          }catch{failures.add(cid)}
+          return !failures.has(cid);
+        })();
+        running.set(cid,task);
+        return task.finally(()=>{if(running.get(cid)===task)running.delete(cid)});
+      });
+      await Promise.all(tasks);
+    }
+  }
+  async function single(only) {
     let ok = false;
     for (const {cid,id} of programs) {
       if (only && cid !== only) continue;
@@ -47,18 +82,21 @@ function campaignMessages({ call, programs, active, pageSize=100, auditAt = () =
     }
     return only ? ok : undefined;
   }
-  async function refresh(cid,id) {
-    const to = now(), old = cache.get(cid);
+  async function refresh(cid,id,window) {
+    const to = window?.to??now(), old = cache.get(cid);
     const overlap = Math.max(0,auditAt(cid)-AUDIT_OVERLAP);
     const audit = activityCampaigns.has(cid) ? Math.min(overlap,to-activityWindow) : overlap;
-    const from = Math.max(audit || to-24*3600000, old ? old.to-INTERVAL : 0, to-30*86400000);
+    const from = window?.from??Math.max(audit || to-24*3600000, old ? old.to-INTERVAL : 0, to-30*86400000);
     try {
-      const next = await activity(call, id, from, to, pageSize);
+      const next = await activity(call, id, from, to, pageSize,window?.first);
+      if(cache.get(cid)?.to>to||!active(cid))return false;
       if (old && old.guild !== next.guild) throw Error('Server changed');
       // Replace the overlap, including edits and deletions. Retain unanswered threads and staff replies until the next audit.
       for (const [k,m] of old?.messages || []) {
         if (m.t < from && m.t > Math.max(audit,to-30*86400000)) next.messages.set(k,m);
       }
+      for(const m of next.messages.values())if(m.t>=from&&m.discord===tyDiscord&&!m.deleted&&m.replyTo)
+        answered(next.guild,m.channel,m.replyTo);
       cache.set(cid, {...next, id, to});
       failures.delete(cid);
     } catch { failures.add(cid); }

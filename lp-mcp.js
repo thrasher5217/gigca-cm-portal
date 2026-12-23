@@ -1,5 +1,6 @@
 const { enabled, writes, workspace, pages, mini } = require('./launchpoint-mcp');
 
+const { syncPosts } = require('./post-sync');
 const TZ = 'America/Chicago';
 // Pin exact program identities. YRI stays on Discord pending a verified program match.
 const CAMPAIGNS = [
@@ -112,18 +113,18 @@ function build(camp, programId, creators, posts, prev) {
 
 let running = null;
 // Pull every campaign and merge it into the portal's state. Returns a short summary; never throws.
-async function sync({ readState, mergeState, log = console.log } = {}) {
+async function sync({ readState, mergeState, dataDir, log = console.log } = {}) {
   if (!enabled()) return { ok: false, error: 'Launchpoint MCP not configured' };
   if (running) return running;
   running = (async () => {
-    const t0 = Date.now(), cur = readState() || { campaigns: [] }, done = [], errs = {}, notes = {};
+    const t0 = Date.now(), cur = readState() || { campaigns: [] }, done = [], checkpoints = [], errs = {}, notes = {};
     for (const camp of CAMPAIGNS) {
       try {
         const pid = camp.id;
         if (!pid) { notes[camp.cid] = 'No verified MCP program'; continue; }
         const creators = await pages(p => read('list_creators', pid, { ...p, compact: false }), mini ? 40 : 100);
-        const posts = await pages(p => read('list_posts', pid, p), mini ? 100 : 500);
-        if (posts.some(p => p.programId !== pid) || creators.some(x => !Array.isArray(x.campaigns)))
+        const { posts, save } = await syncPosts(read, pid, dataDir, t0);
+        if (creators.some(x => !Array.isArray(x.campaigns)))
           throw Error('Unexpected MCP campaign data');
         const prevC = (cur.campaigns || []).find(c => c.id === camp.cid), briefs = await programFormats(pid), built = build(camp, pid, creators, posts, prevC);
         if (briefs) { const seen = { ...((prevC && prevC.formatSeen) || {}) }, start = (prevC && prevC.formatSeenStart) || new Date().toISOString(), first = !(prevC && prevC.formatSeenStart);
@@ -131,11 +132,13 @@ async function sync({ readState, mergeState, log = console.log } = {}) {
           Object.assign(built, { formatCatalog: briefs.map(b => ({ ...b, seen: seen[b.id] })), formatSeen: seen, formatSeenStart: start }); }
         else if (prevC && prevC.formatCatalog) Object.assign(built, { formatCatalog: prevC.formatCatalog, formatSeen: prevC.formatSeen, formatSeenStart: prevC.formatSeenStart });
         done.push(built);
+        checkpoints.push(save);
       } catch (e) { errs[camp.cid] = String(e.message || e).slice(0, 200); }
     }
     const status = Object.keys(errs).length ? 'partial: ' + Object.entries(errs).map(([k, v]) => `${k} ${v}`).join('; ') : 'ok';
     if (done.length) mergeState({ campaigns: done, scanStatus: { lp: status, lpAt: new Date().toISOString(), lpSource: 'mcp' } });
     else mergeState({ scanStatus: { lp: status, lpSource: 'mcp', lpError: new Date().toISOString() } });
+    for (const save of checkpoints) save();
     const r = { ok: !Object.keys(errs).length, campaigns: done.map(c => `${c.name} ${c.creators.length}`), errs, notes, ms: Date.now() - t0 };
     log('launchpoint mcp sync', JSON.stringify(r));
     return r;

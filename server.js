@@ -690,7 +690,12 @@ app.get('/api/coach-reports',(req,res)=>{
   res.set('Cache-Control','no-store').json({...reports,unmapped:inbox?.unmapped,missing,problem:coachesStatus.problem});
 });
 const {coachesMessages,inboxCampaigns}=require('./coaches-messages');
+const INBOX=path.join(DATA_DIR,'discord-inbox.json');
+const personal=require('./discord-inbox').discordInbox({
+  call:transport.call,load:()=>readJson(INBOX,null),save:s=>writeJson(INBOX,s)
+});
 const coachesSync=coachesMessages({
+  onDirectory:personal.onDirectory,answered:personal.answered,
   resolveNames:coachNames,
   onRead:at=>{coachesStatus.readAt=at; coachesStatus.pages++;},
   call:async(name,args)=>{
@@ -716,12 +721,12 @@ const coachesSync=coachesMessages({
     try { queueSupport(support); } catch { console.error('Coaches support queue failed'); }
   }
 });
-async function tickCoaches(){
+async function tickCoaches(until){
   if(coachesStatus.running) return;
   Object.assign(coachesStatus,{running:true,pages:0,retried:false,retryAt:null,problem:null,startedAt:new Date().toISOString()});
   try {
     if(!transport.direct()) throw Error('OAuth required');
-    await coachesSync.poll();
+    await coachesSync.poll(until);
   } catch (e) {
     // Expose only fixed labels, never MCP error bodies or channel content.
     coachesStatus.problem=coachProblems.get(e.message) ||
@@ -746,6 +751,7 @@ app.post('/api/coaches/refresh', (req,res)=>{
   return res.status(202).json({startedAt:coachesStatus.startedAt});
 });
 const messages = campaignMessages({
+  batch:transport.direct,answered:personal.answered,
   call: require('./launchpoint-mcp').call, programs: lpMcp.programs(), pageSize:mini ? 40 : 100,
   auditAt: id => Date.parse(readJson(STATE,null)?.campaigns?.find(c=>c.id===id)?.discordScannedAt) || 0,
   active: id => !(id === 'capcut' && ccPaused()) && getSettings().campaigns.some(c => c.id === id && c.active)
@@ -755,14 +761,20 @@ const videos=require('./capcut-videos').videoInbox({
   active:()=>transport.direct() && !ccPaused() && getSettings().campaigns.some(c=>c.id==='capcut'&&c.active)
 });
 if (lpMcp.enabled()) {
-  const tick = () => messages.poll().catch(() => console.error('Campaign message sync failed'));
+  const tick = () => {
+    const until=Date.now();
+    tickCoaches(until);
+    messages.poll(undefined,until).catch(()=>console.error('Campaign message sync failed'));
+  };
+  const mentions=()=>{if(transport.direct())personal.poll()};
+  setTimeout(mentions,1000);
+  setInterval(mentions,60000);
   setTimeout(videos.poll, 1000);
   setInterval(videos.poll, INTERVAL);
   const staffTick=()=>{if(transport.direct())refreshStaff().catch(()=>console.error('Staff sync delayed'))};
   setTimeout(staffTick,30000);
   setInterval(staffTick,INTERVAL);
-  setTimeout(tickCoaches, 2000);
-  setInterval(tickCoaches, INTERVAL);
+
   setInterval(()=>{
     if(transport.direct()&&!coachesStatus.running&&!coachesStatus.problem)
       eod.step().catch(()=>console.error('Coach report history delayed'));
@@ -771,7 +783,7 @@ if (lpMcp.enabled()) {
   setInterval(tick, INTERVAL);
 }
 function portalState(){
-  const state=messages.view(getState());
+  const state=personal.view(messages.view(getState()));
   if(state.coaches) delete state.coaches.authorIds;
   return state;
 }
@@ -991,7 +1003,7 @@ app.use(express.static(path.join(__dirname, 'public')));
 async function syncLp() {
   if (!lpMcp.enabled()) return {ok:false};
   try {
-    const result = await lpMcp.sync({ readState: () => readJson(STATE, null), mergeState });
+    const result = await lpMcp.sync({ dataDir: DATA_DIR, readState: () => readJson(STATE, null), mergeState });
     if (result.errs && !result.errs.capcut) await autoApproveWarmups();
     await syncApps();
     return result;

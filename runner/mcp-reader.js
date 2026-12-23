@@ -51,7 +51,12 @@ function clean(name,raw,args={}) {
       default:throw Error('Unsupported read');
     }
   });
-  return {data,total:r.total,page:r.page,totalPages:r.totalPages};
+  const next=name==='list_posts'&&r.answerLimit?.next;
+  if(next&&(!Number.isInteger(next.page)||!Number.isInteger(next.limit)||next.limit<1||next.limit>500))
+    throw Error('Invalid post continuation');
+  return {data,total:r.total,page:r.page,totalPages:r.totalPages,
+    ...(next?{answerLimit:{next:{limit:next.limit,page:next.page}}}:{}),
+    ...(name==='list_posts' && typeof r.nextChangedSince==='string' ? {nextChangedSince:r.nextChangedSince} : {})};
 }
 
 // Only exact tool events count. Never parse a model-written answer as a portal result.

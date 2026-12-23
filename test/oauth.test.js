@@ -44,6 +44,7 @@ function fixture(t) {
       assert.equal(method,'tools/call');
       stats.calls++;
       const args=params.arguments;
+      if (params.name==='list_posts') assert.equal(args.limit,500);
       if (stats.deny && params.name==='list_posts' && args.program_ids[0]==='second')
         return Response.json({jsonrpc:'2.0',id,result:{isError:true,content:[]}});
       const data=params.name===discord ? {campaignId:args.campaignId,connected:true,guildId:stats.wrongGuild?'wrong':'1569756845319520387',rows:[]} :

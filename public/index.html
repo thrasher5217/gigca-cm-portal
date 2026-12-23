@@ -526,7 +526,11 @@ const slKey=m=>'s:'+m.channel+':'+(m.lastAt||'')+':'+hh(m.text);
 const coKey=m=>m.watch!==undefined?'co:'+m.channelId+':'+m.messageId:'co:'+m.channelId+':'+(m.lastAt||'')+':'+hh(m.text);
 const isRead=k=>!!(S.read&&S.read[k]);
 function applyRead(){
-  S.campaigns.forEach(c=>{const a=c.allUn||c.unanswered;c.unanswered=a.filter(u=>!isRead(unKey(u)));c.readUn=a.filter(u=>isRead(unKey(u)));const t=c.allTag||c.tagged||[];c.tagged=t.filter(u=>!isRead(unKey(u)));c.readUn=c.readUn.concat(t.filter(u=>isRead(unKey(u))))});
+  for(const m of S.discordInbox?.items||[]){
+    const linked=S.campaigns.flatMap(c=>[...(c.allUn||[]),...(c.allTag||[])]).find(u=>u.messageId===m.messageId);
+    m.key=m.guild==='1552479657566142566'?coKey({...m,watch:true}):linked?unKey(linked):'discord:'+m.messageId;
+  }
+  S.campaigns.forEach(c=>{const a=c.allUn||c.unanswered;c.unanswered=a.filter(u=>!isRead(unKey(u))&&!isRead('discord:'+u.messageId));c.readUn=a.filter(u=>isRead(unKey(u)));const t=c.allTag||c.tagged||[];c.tagged=t.filter(u=>!isRead(unKey(u))&&!isRead('discord:'+u.messageId));c.readUn=c.readUn.concat(t.filter(u=>isRead(unKey(u))))});
   if(S.allDms){S.dms=S.allDms.filter(m=>!isRead(dmKey(m)));S.readDms=S.allDms.filter(m=>isRead(dmKey(m)))}else S.readDms=[];
   const sl=S.allSlack||[];S.slack=sl.filter(m=>!isRead(slKey(m)));S.readSlack=sl.filter(m=>isRead(slKey(m)));
   const co=(S.coaches&&S.coaches.items)||[];if(S.coaches?.source==="mcp")for(const m of co)m.waitingMin=Math.max(0,Math.floor((Date.now()-Date.parse(m.lastAt))/60000));S.coachItems=co.filter(m=>!isRead(coKey(m)));S.readCoach=co.filter(m=>isRead(coKey(m)));
@@ -1059,6 +1063,19 @@ function channelActivity(){
   const row=m=>`<div class="card" style="overflow-wrap:anywhere"><a class="lk" target="_blank" rel="noopener" href="${m.url}">${esc(m.label)} ↗</a> <span class="meta">${ago(m.at)}</span><div class="quote">${esc(m.text||'Open message in Discord')}</div>${readBtn(m.key,m.label)}</div>`;
   return `<h2>Channel activity <span class="sub">${rows.length} unread</span></h2><p class="hint">Latest message per channel in the past 24 hours, including messages without a tag. Open Discord for the full thread.</p>${rows.slice(0,3).map(row).join('')}${rows.length>3?`<details><summary>Show ${rows.length-3} more channels</summary>${rows.slice(3).map(row).join('')}</details>`:''}`;
 }
+function discordMentions(){
+  const inbox=S.discordInbox;
+  if(!inbox)return '';
+  const listed=new Set([...(S.coachItems||[]),...S.campaigns.flatMap(c=>[...c.unanswered,...c.tagged])].map(m=>m.messageId));
+  const rows=inbox.items.filter(m=>!listed.has(m.messageId)&&!isRead(m.key)&&!isRead('discord:'+m.messageId));
+  const line=m=>`<div class="item" style="overflow-wrap:anywhere">${av(m.sender)}<div style="min-width:0">
+    <div class="ihead"><b>${esc(m.sender)}</b><span class="meta">${esc(m.server)} · ${esc(m.channel)}</span><span class="sp"></span><span class="hint">${ago(m.at)}</span></div>
+    <div class="quote">${esc(m.text||'Open attachment in Discord')}</div>
+    <div class="actions"><a class="lk" target="_blank" rel="noopener" href="${esc(m.url)}">Open in Discord ↗</a>${readBtn(m.key,m.sender+' '+m.channel)}</div>
+  </div></div>`;
+  return `<h2>Other Discord mentions &amp; replies <span class="sub">${rows.length} unanswered · ${inbox.failed?'Sync delayed':inbox.gap?'Some older mentions may be missing':inbox.at?'Checked '+ago(inbox.at):'Waiting for first check'}</span></h2>
+    ${rows.length?'<div class="card">'+rows.slice(0,4).map(line).join('')+(rows.length>4?'<details><summary>Show '+(rows.length-4)+' more</summary>'+rows.slice(4).map(line).join('')+'</details>':'')+'</div>':''}`;
+}
 function vToday(){
   const rows=all(), cc=camp('capcut'), mine=rows.filter(r=>r.c.id==='capcut');
   const st=k=>rows.filter(r=>cstat(r.c,r.x).k===k).length;
@@ -1066,7 +1083,7 @@ function vToday(){
   let h=askHome()+`<div class="hero"><a class="hcard main" href="#capcut/reply"><div class="hv">${waitN}</div><div><div class="hl">Waiting on you</div><small>Replies, @ tags and video reviews</small><div class="go">Review replies →</div></div></a>
     <a class="hcard" href="#coaches"><div class="hl">${HI.people}Coaches server</div><div><div class="hv ${co?'red':''}">${co}</div><small>unread messages</small></div></a>
     <a class="hcard" href="#slack"><div class="hl">${HI.chat}Slack &amp; DMs</div><div><div class="hv">${sl}</div><small>to answer</small></div></a></div>`;
-  h+=channelActivity()+campOverview();
+  h+=discordMentions()+channelActivity()+campOverview();
   const off=cc?offList(cc).length:0;
   h+=`<div class="duo">${calendarCard()}<div class="card"><h3>Creator activity</h3>
     <a class="actrow" href="#creators">${HI.cal}<span>Missed yesterday</span><b>${rows.filter(r=>has(r,'missed')).length}</b></a>

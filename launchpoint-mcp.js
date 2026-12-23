@@ -73,7 +73,7 @@ async function pair(body, programs) {
         // Exercise the same scoped calls as a sync. Discard the responses after validation.
         await read('get_program',id);
         for (const name of ['list_creators','list_posts','list_applications','list_relay_formats']) {
-          const args = {limit:1,page:1};
+          const args = {limit:name === 'list_posts' ? 500 : 1,page:1};
           if (name === 'list_applications') args.status = 'pending';
           const page = await read(name,id,args);
           if (!Array.isArray(page.data)) throw Error('Missing campaign access');
@@ -112,6 +112,13 @@ function failure(name, code) {
   const status = Number.isInteger(code) ? code : null;
   return Object.assign(Error('Launchpoint MCP failed: '+name+(status?' ('+status+')':'')), {status});
 }
+// Leave headroom below the 30/min full-history cap, including retries.
+let fullPostSlot=0;
+async function pacePosts(){
+  const now=Date.now(),slot=Math.max(now,fullPostSlot);
+  fullPostSlot=slot+2200;
+  if(slot>now)await new Promise(resolve=>setTimeout(resolve,slot-now));
+}
 async function call(name, args) {
   if (!enabled()) throw Error('Launchpoint MCP not configured');
   if (mini) {
@@ -122,16 +129,21 @@ async function call(name, args) {
       JSON.stringify(args.fields)===JSON.stringify(['connected','messages.authorId','messages.authorName']);
     const videos = direct() && require('./capcut-videos').isVideoRead(name,args);
     const roster = direct() && require('./coach-attendance').isRosterRead(name,args);
-    if (!coaches && !names && !videos && !roster && !reads.has(name)) throw Error('Mini and Railway OAuth only permit reads');
+    const inbox = direct() && require('./discord-inbox').isDiscordInboxRead(name,args);
+    if (!coaches && !names && !videos && !roster && !inbox && !reads.has(name)) throw Error('Mini and Railway OAuth only permit reads');
     if (oauth?.status() === 'reauthorize') throw Error('Launchpoint pairing required');
-    if (!direct()) return mini.request(name,args);
+    if (!direct()) {
+      if(name==='list_posts'&&!args.changed_since)await pacePosts();
+      return mini.request(name,args);
+    }
   }
   const readOnly = /^(list_|get_|preview_|internal_dashboard_(list_|get_))/.test(name);
   for (let attempt=0; ; attempt++) {
+    if(name==='list_posts'&&!args.changed_since)await pacePosts();
     try { return await request(name,args); }
     catch(e) {
       if (!readOnly || e.status !== 429 || attempt >= 2) throw e;
-      await new Promise(resolve => setTimeout(resolve, 2000 * (attempt+1)));
+      await new Promise(resolve => setTimeout(resolve, name==='list_posts'?61000:2000 * (attempt+1)));
     }
   }
 }
