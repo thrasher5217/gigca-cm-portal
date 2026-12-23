@@ -1,10 +1,10 @@
 const test=require('node:test'), assert=require('node:assert/strict');
-const {coachesMessages}=require('../coaches-messages');
+const {coachesMessages,inboxCampaigns}=require('../coaches-messages');
 const guildId='1552479657566142566', ty='582823252120829958';
 const id=n=>n===20?'1567923552735203449':'1234567890123456'+String(n).padStart(2,'0');
 const active=['Artlist','Creatify','Melius','Stash','Atria','Astrocade'].map(name=>({id:name.toLowerCase(),name}));
-function setup(onRead,resolveNames){
-  let time=Date.now(), state, support, calls=0;
+function setup(onRead,resolveNames,watched=active){
+  let time=Date.now(), state, support, reportChannels, calls=0;
   const iso=()=>new Date(time).toISOString();
   const map={guildId,at:iso(),parents:{}}, channels=[];
   function add(n,name,parent){
@@ -17,13 +17,13 @@ function setup(onRead,resolveNames){
   add(23,'hotline',9);add(24,'other',9);add(25,'personal-channel',6);
   const message=(n,ch,content='Hello',authorId=id(90))=>({messageId:id(n),channelId:id(ch),sentAt:iso(),authorId,content});
   const pages={server:'coaches',guildId,view:'messages',channels,messages:[],nextOffset:null};
-  const sync=coachesMessages({onRead,resolveNames,mapping:()=>map,load:()=>state,now:()=>time,campaigns:()=>active,
-    save:(s,q)=>{state=s;support=q;},call:async(name,args)=>{
+  const sync=coachesMessages({onRead,resolveNames,mapping:()=>map,load:()=>state,now:()=>time,campaigns:()=>watched,
+    save:(s,q,r)=>{state=s;support=q;reportChannels=r;},call:async(name,args)=>{
       calls++;assert.equal(name,'internal_dashboard_get_discord_server_audit');
       assert.equal(args.server,'coaches');assert.equal(args.view,'messages');
       return args.offset?pages.more:pages;
     }});
-  return {message,pages,map,sync,advance:(ms=300000)=>time+=ms,read:()=>({state,support,calls})};
+  return {message,pages,map,sync,advance:(ms=300000)=>time+=ms,read:()=>({state,support,calls,reportChannels})};
 }
 test('all audit children and ops-general, only direct tags elsewhere, exclusions always win',async()=>{
   const {message:m,pages,sync,read,advance}=setup(), ping='<@!'+ty+'>';
@@ -173,4 +173,30 @@ test('sender enrichment stays out of tech support and a later overlap preserves 
     assert.equal(read().support[0].author,'Discord · '+id(90).slice(-4));
     assert.ok(!JSON.stringify(read().support).includes('Sample Sender'));
   }
+});
+
+test('CapCut CM receives all Coaches messages without changing audit and support scope',async()=>{
+  const settings=active.map(c=>({...c,active:true,role:'GigaCM'}));
+  const cap={id:'capcut',name:'CapCut',role:'CM',active:true};
+  const watched=inboxCampaigns([...settings,cap,{...cap,id:'other',name:'Other'}]);
+  assert.deepEqual(inboxCampaigns([...settings,{...cap,active:false}]),active);
+  const {pages,map,message,sync,read,advance}=setup(undefined,undefined,watched);
+  pages.channels.push({id:id(45),type:4,name:'CapCut'});
+  for(const n of [46,47]){
+    pages.channels.push({id:id(n),type:0,name:n===46?'general-capcut':'sample-coach'});
+    map.parents[id(n)]=id(45);
+  }
+  pages.messages=[message(51,46,'Is the dashboard broken?'),message(52,47),message(53,47,'<@'+ty+'> hi'),
+    message(54,24),message(55,46,'my reply',ty),message(56,11,'Is the dashboard broken?')];
+  advance();await sync.poll();
+  const {state,support,reportChannels}=read();
+  const capSummary=state.summaries.find(s=>s.name==='CapCut');
+  assert.equal(capSummary.channels,2);
+  assert.equal(capSummary.count,3);
+  assert.equal(capSummary.mentions,1);
+  assert.deepEqual(state.items.filter(m=>m.category==='CapCut'&&m.watch).map(m=>m.messageId),[51,52,53].map(id));
+  assert.equal(state.items.length,4);
+  assert.deepEqual(support.map(s=>s.id),[id(56)]);
+  assert.ok(!reportChannels.some(c=>c.endsWith(':CapCut')));
+  assert.equal(reportChannels.length,7);
 });

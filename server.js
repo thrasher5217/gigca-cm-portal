@@ -685,9 +685,12 @@ app.get('/api/coach-attendance',(req,res)=>{
 });
 app.get('/api/coach-reports',(req,res)=>{
   const inbox=readJson(STATE,null)?.coaches;
-  res.set('Cache-Control','no-store').json({...eod.view(),unmapped:inbox?.unmapped,missing:inbox?.missingCategories,problem:coachesStatus.problem});
+  const reports=eod.view();
+  const missing=inbox?.missingCategories?.filter(name=>reports.campaigns.includes(name));
+  res.set('Cache-Control','no-store').json({...reports,unmapped:inbox?.unmapped,missing,problem:coachesStatus.problem});
 });
-const coachesSync=require('./coaches-messages').coachesMessages({
+const {coachesMessages,inboxCampaigns}=require('./coaches-messages');
+const coachesSync=coachesMessages({
   resolveNames:coachNames,
   onRead:at=>{coachesStatus.readAt=at; coachesStatus.pages++;},
   call:async(name,args)=>{
@@ -703,7 +706,7 @@ const coachesSync=require('./coaches-messages').coachesMessages({
     }
   }, mapping:()=>readJson(COACH_MAP,null),
   load:()=>readJson(STATE,null)?.coaches,
-  campaigns:auditCampaigns,
+  campaigns:()=>inboxCampaigns(getSettings().campaigns),
   save:(snapshot,support,reportChannels)=>{
     const old=readJson(STATE,null)?.coaches||{};
     const replied=Object.fromEntries(Object.entries(old.replied||{}).filter(([,at])=>Date.parse(at)>Date.now()-8*86400000));

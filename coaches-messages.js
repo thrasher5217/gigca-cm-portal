@@ -52,6 +52,12 @@ async function readPage(call,args,channels){
   throw Error('Incomplete Coaches page');
 }
 
+// CapCut remains a CM campaign. Watching it does not opt it into audit jobs.
+function inboxCampaigns(settings){
+  return settings.filter(c=>c.active&&(c.role==='GigaCM'||c.id==='capcut'))
+    .map(({id,name,role})=>role==='GigaCM'?{id,name}:{id,name,notificationsOnly:true});
+}
+
 function coachesMessages({call,load,save,mapping,campaigns,resolveNames,onRead=()=>{},now=Date.now}) {
   let running;
   async function sync() {
@@ -118,14 +124,15 @@ function coachesMessages({call,load,save,mapping,campaigns,resolveNames,onRead=(
     });
     // Directory names are for the portal. Preserve the relay's original label.
     const relayLabel=m=>authorIds[m.messageId]?'Discord · '+authorIds[m.messageId].slice(-4):m.from;
-    const support=recent.filter(m=>m.watch && end-Date.parse(m.lastAt)<10800000 &&
+    const auditNames=new Set(active.filter(c=>!c.notificationsOnly).map(c=>c.name));
+    const support=recent.filter(m=>m.watch && (m.category==='Ops'||auditNames.has(m.category)) && end-Date.parse(m.lastAt)<10800000 &&
       m.text.length>=15 && SUP_PLAT.test(m.text)&&SUP_PROB.test(m.text)).map(m=>({
         ...m,id:m.messageId,from:relayLabel(m),author:relayLabel(m),at:m.lastAt,url:'https://discord.com/channels/'+GUILD+'/'+m.channelId+'/'+m.messageId}));
     save({windowStart:iso(start),guildId:GUILD,source:'mcp',mapKey:key,authorIds,mappedAt:map.at,scannedAt:iso(end),readAt,completedAt:iso(now()),items,summaries,
       generals:dir.generals,channels:dir.allowed.size,unmapped:dir.missing.size,
-      missingCategories:summaries.filter(p=>!p.channels).map(p=>p.name)},support,[...dir.allowed.values()].filter(c=>c.watch&&c.category!=='Ops').map(c=>c.channelId+':'+c.category).sort());
+      missingCategories:summaries.filter(p=>!p.channels).map(p=>p.name)},support,[...dir.allowed.values()].filter(c=>c.watch&&auditNames.has(c.category)).map(c=>c.channelId+':'+c.category).sort());
     return true;
   }
   return {poll:()=>running ||= sync().finally(()=>{running=null;})};
 }
-module.exports={coachesMessages,directory,GUILD,TY,readPage};
+module.exports={inboxCampaigns,coachesMessages,directory,GUILD,TY,readPage};
