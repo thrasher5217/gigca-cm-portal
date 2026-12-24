@@ -1,5 +1,6 @@
 'use strict';
 const P=require('./portfolio');
+const meetings=require('./campaign-meetings');
 const {GUILD}=require('./coaches-messages');
 const id=x=>typeof x==='string'&&/^\d{15,22}$/.test(x);
 const trim=x=>String(x||'').slice(0,480);
@@ -47,7 +48,7 @@ async function slackRequests(read,channel,now){
 function okMessages(messages){if(!Array.isArray(messages))throw Error('No Slack results')}
 function portfolio({call,extraSync,enabled,audits,programs=audits,signalsInput,clock=Date.now,sleep=pause}){
   const read=P.reader(call),extras=new Map(),crm=new Map(),notes=new Map(),series=new Map(),stats=new Map(),slack=new Map();
-  const periods=new Map();
+  const periods=new Map(),meetingCache=new Map();
   const health={},minute=60000;
   let list=[],accounts,ranking,busy,rankDay,started=false,rankCursor=0,rankRefresh=0;
   async function step(key,ttl,fn){
@@ -60,7 +61,7 @@ function portfolio({call,extraSync,enabled,audits,programs=audits,signalsInput,c
     const asOf=P.date(clock()),end=P.shift(asOf,-1),month=asOf.slice(0,7);
     await step('Accounting',accounts?.month===month?5*minute:0,async()=>{accounts=await P.finance(read,month)});
     await step('Campaigns',5*minute,async()=>{list=await P.directory(read)});
-    const mine=audits(),clients=new Set();
+    const mine=audits(),clients=new Set(),lookups=[];
     for(const p of mine){
       if(!p.id)continue;
       if(list.some(c=>c.id===p.id)){extras.delete(p.id);delete health['Mapping · '+p.name]}
@@ -85,20 +86,32 @@ function portfolio({call,extraSync,enabled,audits,programs=audits,signalsInput,c
         if(r.clientId!==clientId)throw Error('Wrong client');
         crm.set(clientId,P.clientTargets(r,asOf));
       });
-      if(!auditedClients.has(clientId))continue;
-      if(crm.get(clientId)?.channel)await step('Slack · '+name,5*minute,async()=>{
+      if(auditedClients.has(clientId)&&crm.get(clientId)?.channel)await step('Slack · '+name,5*minute,async()=>{
         slack.set(clientId,await slackRequests(read,normal(crm.get(clientId).channel),clock()));
       });
       await step('Granola · '+name,15*minute,async()=>{
         const events=[];
-        let before;
+        let before,limited=false;
         for(let page=0;page<5;page++){
           const r=await read('get_crm_client_timeline',{clientId,limit:8,...(before?{before}:{}),
             fields:['events.id','events.kind','events.source','events.title','events.body','events.occurredAt','nextCursor']});
           events.push(...r.events.filter(e=>e.kind==='granola_note'||e.source==='granola'));
-          if(events.length>=4||!r.nextCursor||before===r.nextCursor)break;
-          before=r.nextCursor;
+          if(!r.nextCursor)break;
+          if(before===r.nextCursor){limited=true;break}
+          before=r.nextCursor;limited=page===4;
         }
+        const mapped=[...list,...extras.values()].filter(x=>x.clientId===clientId);
+        const relevant=programs().filter(p=>p.id&&mapped.some(x=>x.id===p.id));
+        const selected=relevant.map(p=>[p.cid,meetings.candidates(events,p,mapped.length>1||crm.get(clientId)?.related?.length>1)]);
+        const unique=[...new Set(selected.flatMap(([,rows])=>rows))];
+        const old=meetingCache.get(clientId);
+        const update=links=>new Map(selected.map(([cid,rows])=>[cid,meetings.cards(rows,links)]));
+        const cache={rows:update(old?.links||new Map()),limited,retry:old?.retry};
+        meetingCache.set(clientId,cache);
+        lookups.push(async()=>{
+          cache.links=await meetings.resolve(read,clientId,unique,old?.links,cache,clock());
+          cache.rows=update(cache.links);
+        });
         notes.set(clientId,{at:events[0]?.occurredAt,requests:P.requests(events).slice(0,24)});
       });
     }
@@ -111,6 +124,7 @@ function portfolio({call,extraSync,enabled,audits,programs=audits,signalsInput,c
       });
     }
     if(extraSync)await step('Campaign details',0,()=>extraSync({list,extras,healthy:!!list.length&&!health.Campaigns.failed}));
+    for(const lookup of lookups)await lookup();
     if(!list.length||health.Campaigns.failed){ranking=null;return}
     if(rankDay!==end){stats.clear();rankDay=end;ranking=null;rankRefresh=clock()}
     else if(clock()-rankRefresh>3600000){stats.clear();rankRefresh=clock()}
@@ -159,7 +173,17 @@ function portfolio({call,extraSync,enabled,audits,programs=audits,signalsInput,c
       return [r.cid,{...card,programId:r.id,periods:current,cpmAt:h?.at}];
     }));
   }
-  return {refresh,view,financials,started:()=>started};
+  function meetingHistory(){
+    return Object.fromEntries(programs().map(p=>{
+      const c=list.find(x=>x.id===p.id)||extras.get(p.id);
+      if(!c?.clientId)return [p.cid,{unmapped:true}];
+      const cache=meetingCache.get(c.clientId);
+      const name=[...list,...extras.values()].find(x=>x.clientId===c.clientId).name;
+      const state=health['Granola · '+name];
+      return [p.cid,{rows:cache?.rows.get(p.cid),limited:cache?.limited,linkError:cache?.failed,at:state?.at,failed:state?.failed}];
+    }));
+  }
+  return {refresh,view,financials,meetingHistory,started:()=>started};
 }
 // Performance spend is campaign-level. Accounting represents client charges.
 function financialCard(r,month,at,delayed,asOf,spend){

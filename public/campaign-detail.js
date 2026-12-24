@@ -71,6 +71,27 @@ const campaignDetail=(()=>{
     button.setAttribute('aria-expanded',String(open));
     button.nextElementSibling.hidden=!open;
   });
+  const openMeetings=new Set();
+  document.addEventListener('toggle',event=>{
+    const el=event.target,key=el.dataset?.meeting;
+    if(!key||!el.isConnected)return;
+    if(el.open)openMeetings.add(key);else openMeetings.delete(key);
+  },true);
+  function meetings(m){
+    const rows=m?.rows||[];
+    const bullets=(label,items)=>items?.length?'<b>'+label+'</b><ul>'+items.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':'';
+    const status=m?.failed?'Refresh failed. Showing any previously loaded meetings.':
+      m?.unmapped?'No verified CRM campaign yet.':!m?.rows?'Waiting for CRM meeting history.':
+      'Launchpoint CRM · Updated '+stamp(m.at)+(m.limited?' · Partial timeline':'')+
+      (m.linkError?' · Some links could not be checked. Retrying automatically.':'');
+    return '<h3>Granola meetings'+(rows.length?' · '+rows.length:'')+'</h3><p class="hint">'+status+'</p>'+
+      (m?.rows&&!rows.length&&!m.failed?'<p>No matching meetings in the CRM timeline.</p>':'')+
+      rows.map(x=>`<details class="meetingRow" data-meeting="${esc(x.key)}" ${openMeetings.has(x.key)?'open':''}>
+        <summary><strong>${esc(x.title)}</strong><small>${stamp(x.at)}</small></summary>
+        <div>${bullets('Discussion',x.points)}${bullets('Follow-ups mentioned',x.actions)}
+        ${!x.points.length&&!x.actions.length?'<p>No preview available.</p>':''}
+        ${link(x.url,'Open in Granola')||'<small>Original link unverified</small>'}</div></details>`).join('');
+  }
   function renderDetails(d={},r){
     const p=d.pay,f=d.formats;
     const partial=f&&f.at-f.start<7*86400000;
@@ -82,11 +103,12 @@ const campaignDetail=(()=>{
       ${d.payError?'<p class="red">Pay refresh failed. Check dates before use.</p>':''}
       ${p?.people?.length?`${coachPay(p,d.finance?.programId||r?.cid)}
       <p class="hint">Launchpoint Pay totals include campaign managers and archived coaches. Totals require all listed values. ${p.mixed?'* Estimated from the 30-day scorecard ratio × pod size when Pay omits units.':''}</p>`:'<p>Team statements not found yet.</p>'}
+      ${meetings(d.meetings)}
       <h3>Notion · campaign Discord</h3>
       ${(d.links||[]).map(l=>'<p>'+link(l.url,l.title)+' <small>'+stamp(l.at)+(l.branded?'':' · check relevance')+'</small></p>').join('')||'<p>No matching page found yet.</p>'}
       <small>${d.discordError?'Discord search incomplete.':d.searching?'Checking earlier messages…':''}</small>
       <h3>Previous audits & next call</h3>
-      ${(d.calls||[]).map(c=>`<p>${link(c.url,c.day+' · Granola')} · ${esc(c.summary)}</p>${c.tasks.map(t=>`<p><b>${esc(t.owner||'Confirm owner')} · ${esc(t.state)}</b> ${esc(t.task)} ${esc(t.due)}<br><small>${t.state==='verify'?'Ask for the result and a link. ':''}${esc(t.proof)} ${link(t.url,'Evidence')}</small></p>`).join('')}`).join('')||'<p>No linked Granola audit found in the daily brief yet.</p>'}
+      ${(d.calls||[]).map(c=>`<p>${link(c.url,c.day+' · Granola')} · ${esc(c.summary)}</p>${c.tasks.map(t=>`<p><b>${esc(t.owner||'Confirm owner')} · ${esc(t.state)}</b> ${esc(t.task)} ${esc(t.due)}<br><small>${t.state==='verify'?'Ask for the result and a link. ':''}${esc(t.proof)} ${link(t.url,'Evidence')}</small></p>`).join('')}`).join('')||'<p>No audit follow-ups in the daily brief yet.</p>'}
       ${accountability(d,r)}</section>`;
   }
   document.addEventListener('click',async event=>{

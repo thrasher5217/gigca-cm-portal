@@ -120,3 +120,10 @@ a.coachTile:hover{border-color:var(--acc);background:var(--s2);color:var(--text)
 .payArchive button[aria-expanded=true]::before{content:'▾'}
 .payArchive button:hover{border-color:var(--acc)}
 .payArchive>div{margin-top:10px}
+.meetingRow{margin:8px 0;border:1px solid var(--line);border-radius:12px;background:var(--s2)}
+.meetingRow summary{cursor:pointer;padding:14px 16px;line-height:1.55}
+.meetingRow summary::marker,.meetingRow[open] strong{color:var(--acc)}
+.meetingRow summary small{display:block;margin-left:18px}
+.meetingRow>div{border-top:1px solid var(--line);padding:16px;line-height:1.6}
+.meetingRow ul{margin:5px 0 14px;padding-left:20px}
+.meetingRow li+li{margin-top:5px}

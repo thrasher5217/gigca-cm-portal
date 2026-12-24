@@ -851,10 +851,11 @@ const intelligence=detailEngine.details({call:transport.call,programs:reportProg
   load:()=>readJson(detailFile,{}),save:x=>writeJson(detailFile,x)});
 function campaignDetails(){
   const result=intelligence.view();
-  const cards=portfolio.financials();
+  const cards=portfolio.financials(),meetings=portfolio.meetingHistory();
   for(const [cid,row] of Object.entries(result)){
     row.sentiment=sentiment.view(cid);
     row.finance=cards[cid];
+    row.meetings=meetings[cid];
   }
   const history=detailEngine.mergeHistory(readJson(reviewFile,{}),{},reviewIds());
   for(const [cid,h] of Object.entries(history))result[cid]={...result[cid],...h};
