@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GigaCM</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <script>try{const t=localStorage.getItem('gk_theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>
 <style>
 :root{
@@ -459,6 +459,90 @@ main{padding-bottom:110px}
 .eodnote{display:grid;grid-template-columns:155px 1fr;gap:12px;margin:10px 0}
 .eodnote ul{margin:0;padding-left:16px}.eodnote li+li{margin-top:4px}
 @media(max-width:640px){.eodnote{display:block}.eodnote ul{margin-top:5px}.eodbar>*{flex:1 1 42%}}
+/* Afterglow */
+:root[data-theme=dark]{
+ --bg:#09120f;--side:#101f1a;--s1:#13231e;--s2:#192e27;--s3:#243d33;
+ --text:#f1fcf6;--t2:#b4cdc1;--t3:#94afa2;--acc:#84f3bd;--accbg:#78ffc119;
+ --line:#c7ffe416;--line2:#c7ffe42c;--shadow:0 8px 32px #020c081c
+}
+body{display:block;font-family:Manrope,Inter,system-ui,sans-serif;background:radial-gradient(ellipse 75% 560px at 19% 0,var(--accbg),transparent),var(--bg)}
+nav{position:fixed;inset:0 auto 0 0;z-index:90;width:min(298px,86vw);height:100dvh;transform:translateX(-105%);visibility:hidden;padding:20px 14px}
+body.navopen nav{visibility:visible;transform:none}
+body.navopen #navshade{display:block;position:fixed;inset:0;background:#01090599;z-index:85}
+.menubtn{display:grid;place-items:center;width:36px;height:36px;padding:0;font-size:17px;border-radius:12px}
+.top{background:color-mix(in srgb,var(--bg) 94%,transparent);flex-wrap:nowrap}
+.glowBrand,#quicknav,#quicknav a,.glowRow,.glowGoal,.glowHead{display:flex;align-items:center;gap:10px}
+.glowBrand,#quicknav a,.glowRow,.paceCard{text-decoration:none}
+.glowBrand{font-weight:800;font-size:23px;letter-spacing:-1px}
+.glowBrand svg{width:28px;color:var(--acc)}
+#quicknav{margin:auto;gap:4px}
+#quicknav a{color:var(--t2);font-weight:600;padding:10px 13px;border-radius:32px;white-space:nowrap;gap:7px}
+#quicknav svg{width:17px;height:17px}
+#quicknav a:hover,.glowRow:hover,.paceCard:hover{color:var(--acc)}
+#quicknav [aria-current],button.pri,:root[data-theme=dark] button.pri:hover{background:var(--acc);color:var(--bg);border-radius:30px;box-shadow:none}
+button.pri:hover{filter:brightness(.91)}
+.crumb{display:none}
+.wrap{margin:auto;padding-top:16px}
+.scanline{margin-bottom:12px}
+.mstatus{display:flex}
+@media(min-width:861px){
+ .mstatus{flex-direction:row;flex-wrap:wrap;gap:12px 24px}
+ .replyView .list>.item>div:has(>textarea){display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:10px 24px;align-items:start}
+ .replyView .item .ihead{grid-column:1/-1}
+ .replyView .item :is(.quote,.ctx){grid-column:1}
+ .replyView .item textarea{grid-area:2/2/4/3;margin-top:0!important;min-height:100px}
+ .replyView .item .actions{grid-column:2}
+}
+.glowHead{margin:12px 0 24px;justify-content:space-between;color:var(--t2)}
+.glowHead h1,.ptitle h1{color:var(--text);font-size:clamp(28px,3.2vw,44px);letter-spacing:-.045em;font-weight:800;margin:0}
+.glowGrid,.paceCards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-bottom:30px}
+.glowGrid>div,.paceCard,.card,.tw,.list,.ask .abox{background:var(--s1);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow)}
+.glowGrid>div,.paceCard{padding:22px 26px;min-width:0}
+.glowGrid h3,.paceCard>.glowRow:first-child{font-size:19px;font-weight:750;letter-spacing:-.03em;display:flex;justify-content:space-between;align-items:center;margin:0 0 10px}
+.glowGrid .glowGoal{justify-content:space-evenly;background:linear-gradient(120deg,#195f49,#102f26);color:#d3f9e7}
+.glowGoal h3,.glowGoal strong{color:white}
+.glowGoal strong{font-size:44px;letter-spacing:-.05em}
+.glowGoal small{opacity:.78}
+.glowRing{width:41%;max-width:188px;aspect-ratio:1;position:relative;display:grid;place-items:center;color:#98ffca;font-size:clamp(26px,3vw,40px);font-weight:750;letter-spacing:-.05em}
+.glowRing svg{position:absolute;inset:0;transform:rotate(-90deg);fill:none;stroke:currentColor;stroke-width:9;filter:drop-shadow(0 0 7px #65ffae55)}
+.glowRow{color:var(--t2);justify-content:space-between;font-size:14px;gap:14px}
+.glowGrid .glowRow{min-height:62px}
+.glowRow+.glowRow{border-top:1px solid var(--line)}
+.glowRow b,.glowRow em{color:var(--text)}
+.glowRow em{font-size:25px;font-weight:700;margin-left:auto;font-style:normal}
+.glowRow svg{width:40px;height:40px;padding:10px;border-radius:12px;color:var(--acc);background:var(--accbg);flex:none}
+.glowTasks small{color:var(--t3)}
+.glowOld .glowRow>div:nth-child(2){min-width:0;flex:1}
+.glowOld small{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:13px}
+.glowOld .av{flex:none}
+.glowPace b{width:24%;overflow-wrap:anywhere}
+.glowPace span{min-width:76px;text-align:right}
+.paceTrack{height:7px;background:var(--s3);border-radius:10px;flex:1}
+.paceTrack i{display:block;background:var(--acc);height:100%;border-radius:inherit}
+.paceCard .paceTrack{margin:16px 0}
+.tabs{gap:6px;border:none;padding:4px 0;scrollbar-width:thin}
+.tabs a{border:1px solid var(--line);background:var(--s1);border-radius:30px;margin:0}
+.tabs a.on{color:var(--acc);background:var(--accbg);border-color:var(--acc)}
+.replyView .list{display:grid;gap:16px;background:none;border:none;box-shadow:none}
+.replyView .list>.item{border-radius:18px;background:var(--s1);border:1px solid var(--line);padding:22px}
+.replyView .quote{background:var(--accbg);padding:14px;border-radius:4px 16px 16px 16px;width:fit-content;max-width:100%;overflow-wrap:anywhere}
+.replyView textarea{background:var(--bg);border-radius:14px;padding:14px}
+.item>div{min-width:0}
+@media(min-width:861px) and (max-width:1300px){
+ #quicknav svg,#quicknav a:nth-last-child(-n+2){display:none}
+ .top{padding-inline:16px;gap:8px}
+ #quicknav a{padding-inline:9px}
+}
+@media(max-width:860px){
+ #quicknav,.glowBrand{display:none}.crumb{display:flex}
+ .glowGrid,.paceCards{grid-template-columns:minmax(0,1fr);gap:14px}
+ .glowHead{align-items:start;flex-direction:column;gap:4px;margin-bottom:18px}
+ .glowGrid>div,.paceCard,.replyView .list>.item{padding:16px}
+ .glowRow{font-size:13px;gap:9px}
+ .glowGoal strong{font-size:32px}
+ .glowGoal{font-size:12px}
+ .glowGoal h3{font-size:16px}
+}
 </style>
 <link rel="stylesheet" href="ops-queue.css">
 <link rel="stylesheet" href="portfolio.css">
@@ -467,15 +551,17 @@ main{padding-bottom:110px}
 <nav id="nav"></nav><div id="navshade"></div>
 <main>
   <div class="top">
-    <button class="menubtn" id="menubtn" aria-label="Open menu">☰</button>
+    <button class="menubtn" id="menubtn" aria-controls="nav" aria-expanded="false" aria-label="Open menu">☰</button>
+    <a class="glowBrand" href="#today"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>GigaCM</a>
+    <div id="quicknav"></div>
     <div class="crumb"><span class="ws">Workspace</span> <span>/</span> <b id="title"></b></div>
-    <div class="scanline" id="stamp"></div>
+
     <button class="ccp" id="ccpause" data-ccpause="1" hidden></button>
     <button class="themebtn" id="themebtn" title="Switch light / dark mode" aria-label="Switch light or dark mode"></button>
     <div class="menuwrap"><button class="pri" id="scanbtn">↻ Rescan <span style="opacity:.7">▾</span></button><div class="menu" id="menu"></div></div>
   </div>
   <div id="progress"></div>
-  <div class="wrap"><div id="banner"></div><div class="ptitle"><h1 id="ptitle"></h1><span class="pdate" id="pdate"></span></div><div id="view"></div></div>
+  <div class="wrap"><div class="scanline" id="stamp"></div><div id="banner"></div><div class="ptitle"><h1 id="ptitle"></h1><span class="pdate" id="pdate"></span></div><div id="view"></div></div>
 </main>
 <div id="toast"></div>
 <div id="tipbox" role="tooltip"></div>
@@ -499,7 +585,7 @@ const ICON={
   shield:'<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
   gear:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'};
 const svg=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICON[k]}</svg>`;
-const VIEWS=[['today','Today','today'],['capcut','CapCut','camp'],['artlist','Artlist','camp'],['creatify','Creatify','camp'],['melius','Melius','camp'],['stash','Stash','camp'],['atria','Atria','camp'],['astrocade','Astrocade','camp'],['yri','YRI','camp'],['calendar','Calendar','today'],['formats','Relay formats','film'],['coaches','Coaches server','chat'],['reports','End-of-day reports','doc'],['creators','Creators & flags','people'],['slack','Slack & DMs','chat'],['audits','Weekly audits','doc'],['brief','Daily brief','sun'],['ops','Ops POC','shield'],['portfolio','Portfolio','shield'],['ops-queue','Ops Queue','doc'],['settings','Settings','gear']];
+const VIEWS=[['today','Today','today'],['capcut','CapCut','camp'],['artlist','Artlist','camp'],['creatify','Creatify','camp'],['melius','Melius','camp'],['stash','Stash','camp'],['atria','Atria','camp'],['astrocade','Astrocade','camp'],['yri','YRI','camp'],['calendar','Calendar','today'],['formats','Relay formats','film'],['coaches','Coaches server','chat'],['reports','End-of-day reports','doc'],['creators','Creators & flags','people'],['slack','Slack & DMs','chat'],['audits','Weekly audits','doc'],['brief','Daily brief','sun'],['ops','Ops POC','shield'],['portfolio','Portfolio','shield'],['ops-queue','Ops Queue','doc'],['settings','Settings','gear'],['campaigns','Campaigns','camp']];
 // CapCut Discord channels used in the welcome message (<#id> renders as a channel link in Discord).
 const CH={startHere:'1569757043642867835',tyAnn:'1570964214728630322'};
 const CHNAME={[CH.startHere]:'🏁-start-here',[CH.tyAnn]:'team-ty-announcements'};
@@ -990,12 +1076,24 @@ const stLine=l=>{const inner=`<span class="dot ${l.k}"></span><span>${esc(l.t)}$
 function ccPauseUi(){const b=$('#ccpause');if(!b)return;const p=(S.capcutPause||{}).paused;b.hidden=false;b.classList.toggle('paused',!!p);
   b.innerHTML=p?'▶ <span class="ccl">CapCut paused</span><span class="ccs">Paused</span>':'⏸ <span class="ccl">CapCut</span>';b.title=p?'CapCut automations are paused'+(S.capcutPause.at?' since '+new Date(S.capcutPause.at).toLocaleString():'')+'. Click to resume scans, auto welcomes, nudges and approvals.':'Pause CapCut automations: channel scans, auto welcomes, check-in nudges, video approvals, warm-up approvals'}
 function ccBanner(){const P=S.capcutPause||{};return P.paused?`<div class="ccbanner"><b>⏸ CapCut automations are paused</b><span class="hint">since ${P.at?ago(P.at):'now'}: no automatic CapCut scans, auto welcomes, check-in nudges, video approvals or warm-up approvals. Messages you send yourself still go out.</span><span class="sp"></span><button class="pri sm" data-ccpause="1">▶ Resume</button></div>`:''}
+function setDrawer(open){
+  const button=$('#menubtn'), wasOpen=document.body.classList.contains('navopen');
+  document.body.classList.toggle('navopen',open);
+  button.setAttribute('aria-expanded',String(open));
+  if(open)$('#nav a')?.focus();
+  else if(wasOpen)button.focus();
+}
+document.addEventListener('keydown',e=>{if(e.key==='Escape')setDrawer(false)});
 function render(){
   const {v,sub}=route(), cc=camp('capcut'); try{ccPauseUi()}catch(e){}
   const badges={slack:S.slack.length+(S.dms||[]).length,coaches:(S.coachItems||[]).length};CAMPS.forEach(k=>badges[k]=waitingOn(camp(k)).length);badges.ops=opsBadge();badges.portfolio=portfolioPage.count();
   const link=([k,l,i])=>`<a href="#${k}" class="${k===v?'on':''}">${svg(i)}${l}${badges[k]?`<span class="cnt ${(k==='ops'&&opsHot())||MINE.includes(k)||k==='slack'||k==='coaches'||(CAMPS.includes(k)&&tagsOf(camp(k)).length)?'hot':''}" ${CAMPS.includes(k)&&!MINE.includes(k)&&tagsOf(camp(k)).length?`title="${tagsOf(camp(k)).length} tagged you"`:''}>${badges[k]}</span>`:''}</a>`;
   const nC=1+CAMPS.length;
-  $('#nav').innerHTML=`<div class="brand"><div class="logo">G</div>GigaCM</div>`+link(VIEWS[0])+link(VIEWS.find(x=>x[0]==='ops'))+link(VIEWS.find(x=>x[0]==='portfolio'))+link(VIEWS.find(x=>x[0]==='ops-queue'))+'<div class="navsec">Campaigns</div>'+VIEWS.slice(1,nC).map(link).join('')+'<div class="navsec">Everything else</div>'+VIEWS.slice(nC).filter(x=>x[0]!=='ops'&&x[0]!=='ops-queue'&&x[0]!=='portfolio').map(link).join('')+
+  const quick=[['today','Overview','today'],['campaigns','Campaigns','camp'],['capcut/reply','Needs reply','chat'],['capcut/videos','Reviews','film'],['brief','Daily brief','sun'],['ops','Operations','shield']];
+  const current=CAMPS.includes(v)?(v==='capcut'&&(!sub||sub==='reply'||sub==='videos')?'capcut/'+(sub||'reply'):'campaigns'):v;
+  $('#quicknav').innerHTML=quick.map(([url,label,i])=>`<a href="#${url}" ${current===url?'aria-current="page"':''}>${svg(i)}${label}</a>`).join('');
+  $('#view').classList.toggle('replyView',MINE.includes(v)&&(!sub||sub==='reply'));
+  $('#nav').innerHTML=`<div class="brand"><div class="logo">G</div>GigaCM</div>`+link(VIEWS[0])+link(VIEWS.find(x=>x[0]==='ops'))+link(VIEWS.find(x=>x[0]==='portfolio'))+link(VIEWS.find(x=>x[0]==='ops-queue'))+link(VIEWS.find(x=>x[0]==='campaigns'))+VIEWS.slice(1,nC).map(link).join('')+'<div class="navsec">Everything else</div>'+VIEWS.slice(nC).filter(x=>x[0]!=='ops'&&x[0]!=='ops-queue'&&x[0]!=='portfolio'&&x[0]!=='campaigns').map(link).join('')+
     `<div class="foot">${statusLines().map(stLine).join('')}<span>Full check every 3 hours</span><div class="me"><i>TM</i>Ty McGuire</div></div>`;
   const ttl=CAMPS.includes(v)?(camp(v)||{}).name||NAMES[v]:(VIEWS.find(x=>x[0]===v)||VIEWS[0])[1];
   $('#title').textContent=ttl;$('#ptitle').textContent=ttl;$('.ptitle').style.display=v==='today'?'none':'';
@@ -1008,7 +1106,7 @@ function render(){
   const probs=statusLines().filter(l=>l.k!=='on');
   $('#banner').innerHTML=(probs.length?`<div class="mstatus ${probs.some(l=>l.k==='bad')?'':probs.some(l=>l.k==='off')?'warn':'info'}">${probs.map(stLine).join('')}</div>`:'')+(offline?'<div class="sample"><b>Can\'t reach the portal server right now</b> (it may be restarting). Showing the last data loaded; retrying every few seconds.</div>':S.sample?'<div class="sample"><b>Sample data.</b> Names and numbers are made up to show the layout.</div>':'');
   try{opsVisit(v,sub)}catch(e){}
-  $('#view').innerHTML=CAMPS.includes(v)?vCampaign(v,sub):({today:vToday,calendar:vCalendar,formats:vFormats,coaches:vCoaches,reports:vReports,creators:vCreators,slack:vSlack,audits:vAudits,brief:vBrief,ops:()=>vOps(sub),'ops-queue':opsQueueView,portfolio:portfolioPage.render,settings:vSettings}[v]||vToday)();
+  $('#view').innerHTML=CAMPS.includes(v)?vCampaign(v,sub):({today:vToday,campaigns:()=>`<div class="paceCards">${paceCards(activePacing())}</div>`+campOverview(),calendar:vCalendar,formats:vFormats,coaches:vCoaches,reports:vReports,creators:vCreators,slack:vSlack,audits:vAudits,brief:vBrief,ops:()=>vOps(sub),'ops-queue':opsQueueView,portfolio:portfolioPage.render,settings:vSettings}[v]||vToday)();
   if($('#menu').classList.contains('on'))renderMenu();
   renderProgress();renderJob();if(!$('#chatpanel'))renderChat();renderRespBar();
 }
@@ -1080,13 +1178,44 @@ function discordMentions(){
   return `<h2>Other Discord mentions &amp; replies <span class="sub">${rows.length} unanswered · ${inbox.failed?'Sync delayed':inbox.gap?'Some older mentions may be missing':inbox.at?'Checked '+ago(inbox.at):'Waiting for first check'}</span></h2>
     ${rows.length?'<div class="card">'+rows.slice(0,4).map(line).join('')+(rows.length>4?'<details><summary>Show '+(rows.length-4)+' more</summary>'+rows.slice(4).map(line).join('')+'</details>':'')+'</div>':''}`;
 }
+function pacing(c){
+  const posts=c.creators.reduce((sum,x)=>sum+(x.postsToday||0),0);
+  const goal=c.creators.filter(x=>['posting','idle'].includes(cstat(c,x).k)).length*c.expectedPerDay;
+  return {c,posts,goal:goal||0};
+}
+function paceCards(data){
+  return data.map(({c,posts,goal})=>`<a class="paceCard" href="#${esc(c.id)}">
+    <div class="glowRow"><b>${esc(c.name)}</b><span class="sp"></span>↗</div>
+    <div class="glowRow"><span>Posts today</span><b class="num">${posts} / ${goal||'—'}</b></div>
+    <div class="paceTrack"><i style="width:${goal?Math.min(100,posts/goal*100):0}%"></i></div>
+    <div class="glowRow"><span>${plural(c.creators.length,'creator')}</span><span>${waitingOn(c).length} waiting</span></div></a>`).join('');
+}
+function activePacing(){
+  return oversee().filter(o=>o.active).map(o=>camp(o.id)).filter(Boolean).map(pacing);
+}
+function glowHome(waitN,co,sl,campaignStatus){
+  const data=activePacing(), measured=data.filter(d=>d.goal);
+  const posts=measured.reduce((sum,d)=>sum+d.posts,0), goal=measured.reduce((sum,d)=>sum+d.goal,0);
+  const pct=goal?Math.round(posts*100/goal):null;
+  const oldest=data.flatMap(({c})=>c.unanswered.filter(u=>!sentIds.has(u.id)).map(u=>({c,u})))
+    .sort((a,b)=>b.u.waitingMin-a.u.waitingMin).slice(0,4);
+  const link=(url,icon,label,count)=>`<a class="glowRow" href="#${url}">${icon}<b>${label}</b><em>${count}</em>↗</a>`;
+  return `<div class="glowHead"><h1>${esc(hello())}, ${esc(first(S.settings?.ownerName||'Ty'))}</h1><span>${esc($('#pdate').textContent)}</span></div>
+    <div class="glowGrid">
+      <div class="glowGoal"><div class="glowRing"><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="51" opacity=".14"/><circle cx="60" cy="60" r="51" pathLength="100" stroke-dasharray="${Math.min(100,pct||0)} 100" stroke-linecap="round"/></svg>${pct==null?'—':pct+'%'}</div>
+        <div><h3>Posts today</h3><strong>${goal?posts:'—'}</strong> / ${goal||'—'}<div>${goal?posts>=goal?'Daily goal reached':(goal-posts)+' more to hit goal':'No posting goal available'}</div><small>${plural(measured.length,'campaign')} with targets</small></div></div>
+      <div class="glowTasks">${link('capcut/reply',HI.chat,'Campaign replies &amp; reviews',waitN)}${link('coaches',HI.people,'Coaches server',co)}${link('slack',HI.out,'Slack &amp; DMs',sl)}<small>${esc(campaignStatus)}</small></div>
+      <div class="glowOld"><h3>Longest waiting</h3>${oldest.map(({c,u})=>`<a class="glowRow" href="#${esc(c.id)}/${MINE.includes(c.id)?'reply':'inbox'}">${av(u.creator)}<div><b>${esc(u.creator)}</b><small>${esc(c.name)} · ${esc(u.message||'Attachment')}</small></div><span>${wait(u.waitingMin)}</span></a>`).join('')||'<span>No waiting replies in the latest data.</span>'}</div>
+      <div class="glowPace"><h3>Campaign pacing <a class="lk" href="#campaigns">View all ↗</a></h3>${data.slice(0,4).map(({c,posts,goal})=>`<a class="glowRow" href="#${esc(c.id)}"><b>${esc(c.name)}</b><div class="paceTrack"><i style="width:${goal?Math.min(100,posts/goal*100):0}%"></i></div><span>${posts} / ${goal||'—'}</span></a>`).join('')||'No active campaign data.'}</div>
+    </div>`;
+}
 function vToday(){
   const rows=all(), cc=camp('capcut'), mine=rows.filter(r=>r.c.id==='capcut');
   const st=k=>rows.filter(r=>cstat(r.c,r.x).k===k).length;
   const waitN=MINE.reduce((n,k)=>n+waitingOn(camp(k)).length,0)+CAMPS.filter(k=>!MINE.includes(k)).reduce((n,k)=>n+tagsOf(camp(k)).length,0), co=(S.coachItems||[]).length, sl=S.slack.length+(S.dms||[]).length;
-  let h=askHome()+`<div class="hero"><a class="hcard main" href="#capcut/reply"><div class="hv">${waitN}</div><div><div class="hl">Waiting on you</div><small>Replies, @ tags and video reviews</small><div class="go">Review replies →</div></div></a>
-    <a class="hcard" href="#coaches"><div class="hl">${HI.people}Coaches server</div><div><div class="hv ${co?'red':''}">${co}</div><small>unread messages</small></div></a>
-    <a class="hcard" href="#slack"><div class="hl">${HI.chat}Slack &amp; DMs</div><div><div class="hv">${sl}</div><small>to answer</small></div></a></div>`;
+  const checked=cc?.messageCheckedAt||cc?.discordScannedAt;
+  const campaignStatus=checked?'CapCut checked '+ago(checked):'CapCut needs a manual check';
+  let h=glowHome(waitN,co,sl,campaignStatus)+askHome();
   h+=discordMentions()+channelActivity()+campOverview();
   const off=cc?offList(cc).length:0;
   h+=`<div class="duo">${calendarCard()}<div class="card"><h3>Creator activity</h3>
@@ -1895,7 +2024,7 @@ function askHome(){
   const pick=`<select class="apill" id="askc" title="Focus the answer on one campaign"><option value="">All campaigns</option>${act.map(o=>`<option value="${esc(o.id)}" ${ASKC===o.id?'selected':''}>${esc(o.name)}</option>`).join('')}</select>`;
   const box=(ph,big)=>`<form class="abox" id="askform"><textarea id="askq" rows="${big?2:1}" placeholder="${esc(on?ph:live?'Ask is off: add ANTHROPIC_API_KEY in Railway to turn it on':'Preview: Ask works on the live portal')}" ${on&&!CHATBUSY?'':'disabled'}>${esc(ASKQ)}</textarea>
     <div class="arow">${pick}${da?`<span class="apill age" title="The newest scan the answers can use">↻ Data from ${esc(ago(da))}</span>`:''}<button class="asend" id="asksend" aria-label="Ask" ${on&&!CHATBUSY&&ASKQ.trim()?'':'disabled'}>↑</button></div></form>`;
-  if(!CHAT.length||ASKHIDE)return `<div class="ask"><div class="hello"><span class="spk">✦</span>${esc(hello())}, ${esc(first((S.settings&&S.settings.ownerName)||'Ty'))}</div>
+  if(!CHAT.length||ASKHIDE)return `<div class="ask"><div class="hello"><span class="spk">✦</span>Ask GigaCM</div>
     <div class="asub">Ask anything about your campaigns, coaches, creators or today's schedule.</div>${box('Ask about a campaign, a coach, a creator…',true)}
     <div class="achips">${CHAT.length&&ASKHIDE?`<span class="achip" data-askshow="1">↩ Back to your conversation (${plural(CHAT.filter(m=>m.role==='user').length,'question')})</span>`:''}${askSuggestions().map(q=>`<span class="achip" data-askchip="${esc(q)}">${esc(q)}</span>`).join('')}</div>
     <div class="anote">Answers come from the portal's data: LaunchPoint, Discord scans, audits, your calendar and the daily brief.</div></div>`;
@@ -2721,8 +2850,8 @@ document.addEventListener('click',async e=>{
   if(d.jobstop){if(!confirm('Stop this audit? If the Mac Mini is still writing it, the result is still saved when it finishes, but the Mac Mini is freed for other jobs now.'))return;
     try{const r=await fetch('api/actions/'+d.jobstop,{method:'DELETE'});if(!r.ok)throw new Error((await r.json()).error);toast('Audit stopped');await load()}catch(err){toast('Failed: '+err.message)}return}
   if(d.openmenu){e.preventDefault();const m=$('#menu');m.classList.add('on');renderMenu();scrollTo(0,0);return}
-  if(e.target.closest('#menubtn')){document.body.classList.add('navopen');return}
-  if(e.target.id==='navshade'){document.body.classList.remove('navopen');return}
+  if(e.target.closest('#menubtn')){setDrawer(true);return}
+  if(e.target.closest('#nav a')||e.target.id==='navshade'){setDrawer(false);return}
   if(e.target.closest('#themebtn')){toggleTheme();return}
   if(t.id==='scanbtn'){const m=$('#menu');m.classList.toggle('on');if(m.classList.contains('on'))renderMenu();return}
   if(!e.target.closest('.menuwrap'))$('#menu').classList.remove('on');
@@ -2833,7 +2962,7 @@ document.addEventListener('change',e=>{
 document.addEventListener('submit',e=>{if(e.target.id==='askform'){e.preventDefault();const v=ASKQ.trim();if(v&&!CHATBUSY&&S.chat&&S.chat.enabled){ASKQ='';askChat(v.slice(0,2000),ASKC)}return}if(e.target.id==='chatform'){e.preventDefault();const q=$('#chatq'),v=q&&q.value.trim();if(v&&!CHATBUSY)askChat(v.slice(0,2000))}});
 document.addEventListener('input',e=>{const d=e.target.dataset||{};if(e.target.id==='askq'){ASKQ=e.target.value;e.target.style.height='auto';e.target.style.height=Math.min(220,e.target.scrollHeight)+'px';const b=$('#asksend');if(b)b.disabled=!(ASKQ.trim()&&S.chat&&S.chat.enabled&&!CHATBUSY)}if(d.mmtext!=null)MMD[d.mmtext]=e.target.value;if(d.offtext!=null)OFFD[d.offtext]=e.target.value;if(e.target.id==='tpl_clientCheck')TPLD.clientCheck=e.target.value;if(e.target.id==='tpl_weekly')TPLD.weekly=e.target.value;if(e.target.id==='fmq'){FMQ=e.target.value;clearTimeout(window.__fmq);window.__fmq=setTimeout(()=>{render();const i=$('#fmq');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}},250)}if(d.setname!=null&&SET)SET[+d.setname].name=e.target.value;if(e.target.id==='wl_text'){WLT[e.target.dataset.c]=e.target.value;$('#wl_prev').innerHTML=mentions(fill(e.target.value,'Jordan'))}});
 document.addEventListener('keydown',e=>{if(e.target&&e.target.id==='askq'&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();const f=$('#askform');if(f)f.requestSubmit();return}if(e.key==='Escape'){$('#menu').classList.remove('on');JOB=null;renderJob();DET=null;renderDet()}});
-addEventListener('hashchange',()=>{if(route().v==='capcut'&&route().sub==='videos'){videoFolder='queue';videoScope='mine'}document.body.classList.remove('navopen');if(route().v==='today')CHATOPEN=false;render();renderChat();scrollTo(0,0)});
+addEventListener('hashchange',()=>{if(route().v==='capcut'&&route().sub==='videos'){videoFolder='queue';videoScope='mine'}setDrawer(false);if(route().v==='today')CHATOPEN=false;render();renderChat();scrollTo(0,0)});
 load();
 setInterval(()=>{if(live&&!typing()&&!$('#menu').classList.contains('on'))load()},30000);
 </script>
