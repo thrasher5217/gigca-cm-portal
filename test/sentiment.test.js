@@ -57,7 +57,8 @@ test('negated feedback, hypotheticals and unrelated praise',()=>{
 });
 test('direct complaints survive polite phrasing and reassurance is not a complaint',()=>{
   assert.equal(classify('We are very disappointed. Great work though').kind,'Mixed');
-  for(const text of ['We are unhappy','We are concerned about views and would like a call',
+  assert.equal(classify('I am disappointed, great work though').kind,'Mixed');
+  for(const text of ['We are unhappy with views, can you help?', 'We are concerned but would love a call','We are unhappy','We are concerned about views and would like a call',
     'I am worried. Can you share why views dropped?', 'Views are not looking good']){
     assert.equal(classify(text)?.kind,'Concerned',text);
   }

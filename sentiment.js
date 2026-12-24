@@ -15,13 +15,13 @@ function classify(raw){
     .replace(/<[^>]*>|https?:\/\/\S+|\S+@\S+|\$[\d,.]+[kKmM]?/g,'…').replace(/’/g,"'").replace(/\s+/g,' ').trim();
   if(!s)return;
   const findings=[];
-  for(const [clause] of s.matchAll(/[^.!?]+[.!?]*/g)){
+  for(const clause of s.split(/(?<=[.!?])\s+|,\s+(?=(?:can you|could you|great work|great job|please|would you)\b)/i)){
     const topic=themes.find(([,pattern])=>pattern.test(clause))?.[0];
     const text=clause.toLowerCase().replace(/\b(?:isn|aren|wasn|weren|don|doesn|didn|haven|hasn|wouldn|couldn|can)'t\b/g,'not');
     const request=/\b(any updates?|can (?:you|we)|could (?:you|we)|when (?:can|will|are)|please (?:share|send|confirm)|what's the status|how (?:are|is))\b/.test(text);
     if(/\b(?:competitor'?s?|on our side|new role|promotion|birthday|vacation)\b/.test(text))continue;
     const personal=/\b(?:i|we)(?:(?:'m|'re)| (?:am|are|feel|felt|have been))? (?:very |really |quite |so |not |been )*(?:disappointed|unhappy|worried|frustrated|concerned|happy|satisfied|impressed)\b/.test(text);
-    const uncertain=/\?|\b(once|if|would(?! like)|could|wish|hopefully|hope|not sure|whether|might|maybe|should|want to be|need to be)\b/.test(text);
+    const uncertain=/\?|\b(once|if|would(?! (?:like|love) (?:a |to ))|could|wish|hopefully|hope|not sure|whether|might|maybe|should|want to be|need to be)\b/.test(text);
     const denial=/\b(no (?:more |longer )?(?:issues?|concerns?|problems?|delays?|concerned|worried)|no need to (?:be )?(?:concerned|worry)|not (?:at all |really |very |too )?(?:worried|concerned|bad|unhappy|frustrated|disappointed|worrying|unacceptable|poor|behind|waiting|underperforming|worse|falling short|pause|stop|cancel)|no updates? (?:needed|required|necessary)|no longer (?:disappointed|unhappy|frustrated|waiting)|nothing to worry about)\b/.test(text);
     const negative=/\b(concern\w*|worried|worrying|disappoint\w*|frustrat\w*|unhappy|unacceptable|underperform\w*|behind schedule|still waiting|missed (?:the )?deadline|falling short|too (?:slow|low|expensive)|not (?:been |very |really |so |at all |looking )*(?:great|good|happy|enough|satisfied|working|on track|seeing|impressed|love|like|seen|heard|received)|no (?:progress|results?|response|updates?)|worse|poor|(?:cancel|pause|stop) (?:the |this |our )?campaign)\b/.test(text);
     const positive=/\b(looks? (?:much |a lot |so )?(?:better|good|great|amazing)|great (?:job|work|progress|results?)|well done|love (?:this|these|it|the)|very happy|happy with|exceed\w* (?:our )?expectations|on track|impressed|pleased with|much better|excellent (?:work|results?|progress))\b/.test(text);
