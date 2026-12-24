@@ -1,0 +1,65 @@
+const campaignCards=(()=>{
+  const cash=n=>Number.isFinite(n)?campaignDetail.money(n):'—';
+  function metric(c){
+    const f=campaignDetail.read(c.id).finance||{};
+    const fallback=!Number.isFinite(f.cost)&&Number.isFinite(c.cpm)&&c.views7d>0;
+    const cost=fallback?c.cpm*100:f.cost;
+    const valid=Number.isFinite(cost)&&f.target>0;
+    const ratio=!f.shared&&Number.isFinite(f.spend)&&f.monthly>0?100*f.spend/f.monthly:null;
+    return {...f,c,cost,ratio,cpmAt:fallback?c.scannedAt:f.cpmAt,period:fallback?'7d':'30d',over:valid?cost>f.target:null,
+      gap:valid?cost/f.target-1:null};
+  }
+  function percent(n){
+    if(n==null)return '—';
+    if(n>0&&n<1)return '<1%';
+    if(n>99&&n<100)return '99%';
+    if(n>100&&n<101)return '>100%';
+    return Math.round(n)+'%';
+  }
+  function ring(ratio){
+    const label=percent(ratio);
+    return `<div class="budgetDial ${ratio==null?'unknown':ratio>100?'excess':''}" role="img" aria-label="${ratio==null?'Budget percentage unavailable':esc(label)+' of monthly budget used'}">
+      <svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="43"/><circle cx="50" cy="50" r="43" pathLength="100" stroke-dasharray="${Math.min(100,Math.max(0,ratio||0))} 100"/></svg>
+      <strong class="${label.length>5?'compact':''}">${esc(label)}</strong></div>`;
+  }
+  function card(m,hero=false,detail=false){
+    const {c,cost,over,target,monthly,spend,ratio}=m;
+    const month=m.month?new Date(m.month+'-01T12:00Z').toLocaleString('en-US',{month:'short',timeZone:'UTC'}):'Month';
+    const status=m.state==='paused'?'Paused':over===null?'':over?'Above target':'On target';
+    const note=c.id==='yri'&&!m.month?'No linked Launchpoint campaign':m.note;
+    const stamp=t=>new Date(t).toLocaleString('en-US',{month:'short',day:'numeric',timeZone:'America/New_York'});
+    const dates=[m.cpmAt&&Number.isFinite(cost)?'CPM '+stamp(m.cpmAt):'',m.at?'Accounting '+stamp(m.at):''].filter(Boolean);
+    const legend=[m.delayed?'Refresh delayed':'',note,...dates].filter(Boolean).join(' · ');
+    return `<a class="moneyCard ${hero?'focusCard':''}" href="#${detail?'campaigns':esc(c.id)+'/insights'}">
+      <div class="moneyTop"><b>${esc(c.name)}</b>${status?`<span class="moneyStatus ${status==='Paused'?'':over?'above':'within'}">${status}</span>`:''}<span>${detail?'All campaigns ↗':'↗'}</span></div>
+      <div class="moneyBody">
+        <div class="moneyCpm"><span>${m.period} CPM</span><strong>${cash(cost)}</strong><span>Target <b>${cash(target)}</b></span></div>
+        <div class="moneyBudget">${ring(ratio)}<div><span>${month} · ${m.shared?'Client spend':'Spent'}</span>
+          <b>${cash(spend)}</b><span>${m.shared?'Budget ':'of '}${cash(monthly)}${m.drain?' est.':''}</span></div></div>
+      </div>
+      <div class="moneyFoot"><span>${esc(legend||'Awaiting CRM')}</span><span>${waitingOn(c).length} waiting</span></div>
+    </a>`;
+  }
+  function group(id,tabs,cur){
+    const groups=[['Overview',['insights']],['Inbox',['reply','inbox','videos','tagged','queue']],
+      ['Team',['summary','caudit',...tabs.map(t=>t[0]).filter(k=>k.startsWith('coach:'))]],
+      ['Creators',['apps','new','fmtviews','cuts','posts','warm','approvals','scale','mass','offboard']]];
+    const url=k=>'#'+id+'/'+encodeURIComponent(k);
+    let select='';
+    const links=groups.map(([name,keys])=>{
+      const items=keys.map(k=>tabs.find(t=>t[0]===k)).filter(Boolean);
+      if(!items.length)return '';
+      const active=keys.includes(cur);
+      const alerts=items.filter(t=>t[2]>0);
+      const hot=alerts.some(t=>t[3]);
+      const description=alerts.map(([,l,n])=>l+' ('+n+')').join(', ');
+      const count=alerts.length===1?alerts[0][2]:alerts.length?'•':'';
+      const first=alerts.find(t=>t[3])||alerts[0]||items[0];
+      if(active&&items.length>1)select=`<label class="campaignSwitch">${name} view <select data-campaign-view>${items.map(([k,l,n])=>`<option value="${esc(url(k))}" ${k===cur?'selected':''}>${esc(k.startsWith('coach:')?k.slice(6):l)}${n?' ('+n+')':''}</option>`).join('')}</select></label>`;
+      return `<a href="${esc(url(first[0]))}" ${active?'aria-current="page"':''}>${name}${count?`<small class="${hot?'hot':''}" title="${esc(description)}" aria-label="${esc(description)}">${count}</small>`:''}</a>`;
+    }).join('');
+    return '<div class="campaignBar"><div role="navigation" aria-label="Campaign sections">'+links+'</div>'+select+'</div>';
+  }
+  document.addEventListener('change',e=>{if(e.target.matches('[data-campaign-view]'))location.hash=e.target.value});
+  return {metric,card,group,percent};
+})();

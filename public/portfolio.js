@@ -39,19 +39,21 @@ const portfolioPage=(()=>{
     const w=r.series?.data[days];
     if(!w)return '<p class="hint">Waiting for a complete performance window.</p>';
     const current=w.current,old=w.previous;
-    return `<div class="pfmetrics">${[['posts','Posts'],['views','Views'],['spend','Spend'],['cpm','CPM']].map(([k,label])=>
+    return `<div class="pfmetrics">${[['cpm','CPM'],['spend','Spend'],['views','Views'],['posts','Posts']].map(([k,label])=>
       kpi(label,(k==='spend'||k==='cpm'?cash:nfmt)(current[k]),(change(current[k],old[k],k==='cpm'||k==='spend'))+' vs prior '+days+'d')).join('')}</div>
       <small>Completed days through ${esc(r.series.end)} ET. Changes compare equal periods. Spend is campaign performance spend.</small>`;
   }
   function row(r){
     const t=r.terms,a=r.account,w=r.series?.data[days],p=a?.deliveredGrossProfitCents;
     const amt=a?.deliveredChargedCents;
+    const shared=r.shared||t.shared||t.otherContracts;
+    const outside=t.end<data.asOf||t.start>data.asOf;
+    const comparable=!shared&&!outside&&t.monthly>0&&Number.isFinite(amt);
     return `<tr class="${r.cid===selected?'chosen':''}"><td><button class="pfname" data-pfc="${esc(r.cid)}">${esc(r.name)}</button><small>${r.state==='paused'?'Paused · ':''}${!r.id?'Unmapped':t.drain?'Drain · 1 mo estimate':t.months?t.months.toFixed(2)+' months':'Check terms'}${t.expired?' · expired':''}</small></td>
       <td>${cash(t.monthly)}<small>${t.shared?'Shared budget':t.start?esc(t.start)+' → '+esc(t.end||'open'):'CRM'}</small></td>
-      <td>${cash(amt)}<small>${r.shared?'Client total':t.expired?'Expired term':pct(amt,t.monthly)+' used'}</small>${r.shared||t.expired?'':meter(amt,t.monthly)}</td>
+      <td>${cash(amt)}<small>${shared?'Client total':outside?'Outside term':comparable?pct(amt,t.monthly)+' used':'No comparison'}</small>${comparable?meter(amt,t.monthly):''}</td>
       <td>${cash(r.cost)} / ${cash(t.target)}<small>${pct(r.cost,t.target)} of target · ${esc(t.source)}</small>${meter(r.cost,t.target)}</td>
       <td class="${tone(p)}">${cash(p)}<small>${!Number.isFinite(p)?'Unavailable':r.shared?'Client total':p>0?'Profitable':p<0?'Loss':'Break-even'}</small></td>
-      <td>${nfmt(w?.current.posts)}<small>${change(w?.current.posts,w?.previous.posts)} vs prior</small></td>
       <td>${nfmt(w?.current.views)}<small>${change(w?.current.views,w?.previous.views)} vs prior</small></td>
       <td>${esc(campaignDetail.sentimentLabel(data.details?.[r.cid]?.sentiment))}</td>
       <td><button data-pfq="${esc(r.cid)}" class="pfbell ${pending(r)?'flag':''}" aria-label="Replies for ${esc(r.name)}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 10a7 7 0 0 1 14 0v5l2 3H3l2-3zM10 20q2 4 4 0"/></svg> ${pending(r)}</button></td></tr>`;
@@ -129,7 +131,7 @@ const portfolioPage=(()=>{
       ${kpi('Replies to check',data.discordAt||data.slackAt?data.rows.reduce((n,x)=>n+pending(x),0):'—','Discord & Slack')}</div>
       <div class="bar pfbuttons">${['All','Questions','Losses'].map(x=>`<button data-pff="${x}" class="${filter===x?'pri':''}">${x}</button>`).join('')}<span class="sp"></span>
       ${[1,7,30].map(x=>`<button data-pfd="${x}" class="${days===x?'pri':''}">${x}d</button>`).join('')}</div>
-      <div class="tw"><table><thead><tr><th>Campaign</th><th>Monthly target</th><th>Delivered MTD</th><th>30d CPM / target</th><th>Gross profit</th><th>Posts</th><th>Views</th><th>Client sentiment</th><th>Replies</th></tr></thead><tbody>${rows.map(row).join('')}</tbody></table></div>
+      <div class="tw"><table><thead><tr><th>Campaign</th><th>Monthly target</th><th>Delivered MTD</th><th>30d CPM / target</th><th>Gross profit</th><th>Views</th><th>Client sentiment</th><th>Replies</th></tr></thead><tbody>${rows.map(row).join('')}</tbody></table></div>
       <p class="hint">Click a campaign to inspect it. Monthly target uses signed CRM terms divided by calendar months or 30-day equivalents. Open terms use one month. Client totals can repeat across campaigns and only count once when fully covered. Gross profit excludes company overhead. A dash means unavailable.</p>
       ${data.rows.some(x=>x.shared||!x.account)?no('Excluded from audit subtotal · '+esc(data.rows.filter(x=>!x.account||!x.inSubtotal).map(x=>x.name).join(', ')||'None')):''}
       ${details(r)}${companyImpact.render(data.impact)}${company()}

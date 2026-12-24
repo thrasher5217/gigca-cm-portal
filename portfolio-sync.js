@@ -45,7 +45,7 @@ async function slackRequests(read,channel,now){
       url:m.permalink,title:'Slack · #'+channel})).slice(0,16);
 }
 function okMessages(messages){if(!Array.isArray(messages))throw Error('No Slack results')}
-function portfolio({call,extraSync,enabled,audits,signalsInput,clock=Date.now,sleep=pause}){
+function portfolio({call,extraSync,enabled,audits,programs=audits,signalsInput,clock=Date.now,sleep=pause}){
   const read=P.reader(call),extras=new Map(),crm=new Map(),notes=new Map(),series=new Map(),stats=new Map(),slack=new Map();
   const health={},minute=60000;
   let list=[],accounts,ranking,busy,rankDay,started=false,rankCursor=0,rankRefresh=0;
@@ -75,6 +75,11 @@ function portfolio({call,extraSync,enabled,audits,signalsInput,clock=Date.now,sl
         series.set(p.id,{end,data:await P.performance(read,p.id,end,60)});
       });
     }
+    const auditedClients=new Set(clients);
+    for(const p of programs()){
+      const client=list.find(c=>c.id===p.id)?.clientId;
+      if(client)clients.add(client);
+    }
     for(const clientId of clients){
       const name=[...list,...extras.values()].find(x=>x.clientId===clientId).name;
       await step('CRM · '+name,30*minute,async()=>{
@@ -82,6 +87,7 @@ function portfolio({call,extraSync,enabled,audits,signalsInput,clock=Date.now,sl
         if(r.clientId!==clientId)throw Error('Wrong client');
         crm.set(clientId,P.clientTargets(r,asOf));
       });
+      if(!auditedClients.has(clientId))continue;
       if(crm.get(clientId)?.channel)await step('Slack · '+name,5*minute,async()=>{
         slack.set(clientId,await slackRequests(read,normal(crm.get(clientId).channel),clock()));
       });
@@ -122,14 +128,40 @@ function portfolio({call,extraSync,enabled,audits,signalsInput,clock=Date.now,sl
     if(enabled()&&!busy)busy=sync().catch(()=>{health.Sync={failed:true}}).finally(()=>{busy=null});
     return busy;
   }
+  function crmHealth(clientId){
+    const name=[...list,...extras.values()].find(c=>c.clientId===clientId)?.name;
+    return health['CRM · '+name];
+  }
   function view(){
     const input=signalsInput(),now=clock();
     const data=P.build({list,extras,audits:audits(),accounts,crm,series,notes,ranking,asOf:P.date(now)});
     return {...data,rows:signals(data.rows,{...input,now}).map(r=>({...r,slackRequests:slack.get(r.clientId)||[]})),health,enabled:enabled(),running:!!busy,
       slackStatus:input.slackStatus,clientMappingReady:data.rows.length>0&&data.rows.every(r=>r.id&&r.channel&&
-        !health['Mapping · '+r.name]?.failed)&&Object.entries(health).filter(([k])=>k.startsWith('CRM · ')).every(([,v])=>!v.failed&&now-v.at<40*minute),
+        !health['Mapping · '+r.name]?.failed&&!crmHealth(r.clientId)?.failed&&now-crmHealth(r.clientId)?.at<40*minute),
       discordAt:input.inbox?.scannedAt,reportsAt:input.reports.through,slackAt:input.slackAt};
   }
-  return {refresh,view,started:()=>started};
+  function financials(){
+    const asOf=P.date(clock());
+    const data=P.build({list,extras,audits:programs(),accounts,crm,series,notes,ranking,asOf});
+    return Object.fromEntries(data.rows.map(r=>{
+      const source=health['Mapping · '+r.name]||health.Campaigns;
+      const delayed=[health.Accounting,health.Campaigns,crmHealth(r.clientId),source].some(h=>h?.failed);
+      const card=financialCard(r,data.month,data.summary?.deliveryRefreshedAt,delayed,asOf);
+      return [r.cid,{...card,cpmAt:source?.at}];
+    }));
+  }
+  return {refresh,view,financials,started:()=>started};
 }
-module.exports={portfolio,signals,verifiedReply};
+// Accounting is client-level. Never divide shared spend by a single campaign's budget.
+function financialCard(r,month,at,delayed,asOf){
+  const t=r.terms;
+  const expired=t.end&&t.end<asOf,upcoming=t.start&&t.start>asOf;
+  const shared=!!(r.shared||t.shared||t.otherContracts);
+  const monthly=!upcoming&&!expired&&t.monthly>0?t.monthly:null;
+  const spend=r.account?.deliveredChargedCents;
+  return {month,at,delayed,shared,monthly,drain:t.drain,state:r.state,
+    cost:r.cost,target:upcoming||expired?null:t.target,spend:Number.isFinite(spend)?spend:null,
+    note:upcoming?'Future contract':expired?'Contract ended':t.shared&&monthly?'Shared budget':shared&&monthly?'Campaign budget · client spend':
+      shared?'Allocation unverified':!monthly?'Budget unavailable':!Number.isFinite(spend)?'Spend unavailable':null};
+}
+module.exports={portfolio,signals,verifiedReply,financialCard};

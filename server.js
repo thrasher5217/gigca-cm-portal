@@ -645,7 +645,7 @@ const workConfig={enabled:()=>!!PASS,load:()=>readJson(workFile,{}),save:value=>
     const observed=campaignDetails();
     const coverage=view.rows.map(r=>{
       const d=observed[r.cid];
-      return {team:!!d?.pay?.people.length,formats:!!d?.formats,notion:!!d?.links?.length,audits:!!d?.calls?.length,sentiment:!!d?.sentiment?.label};
+      return {team:!!d?.pay?.people.length,formats:!!d?.formats,notion:!!d?.links?.length,audits:!!d?.calls?.length,sentiment:!!d?.sentiment?.label,cpm:Number.isFinite(d?.finance?.cost),budget:!!d?.finance?.monthly,spend:Number.isFinite(d?.finance?.spend)};
     });
     return {...workLink.summary(view,queue.items),priorities,coverage};
   }};
@@ -850,12 +850,17 @@ const intelligence=detailEngine.details({call:transport.call,programs:reportProg
   load:()=>readJson(detailFile,{}),save:x=>writeJson(detailFile,x)});
 function campaignDetails(){
   const result=intelligence.view();
-  for(const [cid,row] of Object.entries(result))row.sentiment=sentiment.view(cid);
+  const cards=portfolio.financials();
+  for(const [cid,row] of Object.entries(result)){
+    row.sentiment=sentiment.view(cid);
+    row.finance=cards[cid];
+  }
   const history=detailEngine.mergeHistory(readJson(reviewFile,{}),{},reviewIds());
   for(const [cid,h] of Object.entries(history))result[cid]={...result[cid],...h};
   return result;
 }
 const portfolio=require('./portfolio-sync').portfolio({
+  programs:()=>reportPrograms,
   extraSync:async context=>{
     await intelligence.sync();
     await sentiment.sync({...context,programs:reportPrograms});

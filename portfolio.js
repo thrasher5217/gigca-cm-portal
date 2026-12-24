@@ -105,7 +105,10 @@ function clientTargets(r,asOf){
   return {channel:r.slackChannel,related:active.map(x=>x.campaignId),targets:active.map(c=>{
     const contract=r.contracts.find(t=>t.contractId&&t.contractId===c.contractId&&t.signedOn);
     const shared=active.filter(x=>x.contractId&&x.contractId===c.contractId).length>1;
-    return {id:c.campaignId,shared,expired:!!contract?.endsOn&&contract.endsOn<asOf,...target(contract)};
+    // A campaign closed this month can still contribute to the client's MTD total.
+    const otherContracts=r.campaigns.some(x=>x.campaignId!==c.campaignId&&x.state!=='draft'&&
+      !r.contracts.some(t=>t.contractId&&t.contractId===x.contractId&&t.endsOn&&t.endsOn<asOf.slice(0,7)+'-01'));
+    return {id:c.campaignId,shared,otherContracts,expired:!!contract?.endsOn&&contract.endsOn<asOf,...target(contract)};
   })};
 }
 const hash=s=>crypto.createHash('sha256').update(s).digest('hex').slice(0,24);
@@ -156,7 +159,7 @@ function build({list,extras=new Map(),audits,accounts,crm,series,notes,ranking,a
     if(!(rate?.cpmMaxCents>0&&num(cost)&&views>0))return [];
     return [{id:c.id,name:c.name,cost,excess:Math.round((cost-rate.cpmMaxCents)*views/1000)}];
   }).sort((a,b)=>b.excess-a.excess);
-  return {rows,summary:finance?.summary,month,ranking,active:list.length,gaps,clients:finance?.clients||[],opportunities:gaps.filter(x=>x.excess>0).slice(0,6),
+  return {rows,summary:finance?.summary,month,asOf,ranking,active:list.length,gaps,clients:finance?.clients||[],opportunities:gaps.filter(x=>x.excess>0).slice(0,6),
     loss:movers.filter(c=>c.deliveredGrossProfitCents<0).slice(0,6),wins:movers.filter(c=>c.deliveredGrossProfitCents>0).slice(-5).reverse(),
     covered:covered.length,auditProfit:total(covered,'deliveredGrossProfitCents')};
 }

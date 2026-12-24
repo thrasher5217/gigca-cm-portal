@@ -546,6 +546,7 @@ button.pri:hover{filter:brightness(.91)}
 </style>
 <link rel="stylesheet" href="ops-queue.css">
 <link rel="stylesheet" href="portfolio.css">
+<link rel="stylesheet" href="campaign-cards.css">
 </head>
 <body>
 <nav id="nav"></nav><div id="navshade"></div>
@@ -569,6 +570,7 @@ button.pri:hover{filter:brightness(.91)}
 <div id="detpanel"></div>
 <script src="impact.js"></script>
 <script src="campaign-detail.js"></script>
+<script src="campaign-cards.js"></script>
 <script src="portfolio.js"></script>
 <script src="ops-queue.js"></script>
 <script>
@@ -1098,12 +1100,13 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')setDrawer(false)});
 function render(){
   const {v,sub}=route(), cc=camp('capcut'); try{ccPauseUi()}catch(e){}
   const badges={slack:S.slack.length+(S.dms||[]).length,coaches:(S.coachItems||[]).length};CAMPS.forEach(k=>badges[k]=waitingOn(camp(k)).length);badges.ops=opsBadge();badges.portfolio=portfolioPage.count();
-  const link=([k,l,i])=>`<a href="#${k}" class="${k===v?'on':''}">${svg(i)}${l}${badges[k]?`<span class="cnt ${(k==='ops'&&opsHot())||MINE.includes(k)||k==='slack'||k==='coaches'||(CAMPS.includes(k)&&tagsOf(camp(k)).length)?'hot':''}" ${CAMPS.includes(k)&&!MINE.includes(k)&&tagsOf(camp(k)).length?`title="${tagsOf(camp(k)).length} tagged you"`:''}>${badges[k]}</span>`:''}</a>`;
+  const destination=k=>CAMPS.includes(k)&&badges[k]?k+'/'+(MINE.includes(k)?'reply':tagsOf(camp(k)).length?'tagged':'inbox'):k;
+  const link=([k,l,i])=>`<a href="#${destination(k)}" class="${k===v?'on':''}">${svg(i)}${l}${badges[k]?`<span class="cnt ${(k==='ops'&&opsHot())||MINE.includes(k)||k==='slack'||k==='coaches'||(CAMPS.includes(k)&&tagsOf(camp(k)).length)?'hot':''}" ${CAMPS.includes(k)&&!MINE.includes(k)&&tagsOf(camp(k)).length?`title="${tagsOf(camp(k)).length} tagged you"`:''}>${badges[k]}</span>`:''}</a>`;
   const nC=1+CAMPS.length;
   const quick=[['today','Overview','today'],['campaigns','Campaigns','camp'],['capcut/reply','Needs reply','chat'],['capcut/videos','Reviews','film'],['brief','Daily brief','sun'],['ops','Operations','shield']];
-  const current=CAMPS.includes(v)?(v==='capcut'&&(!sub||sub==='reply'||sub==='videos')?'capcut/'+(sub||'reply'):'campaigns'):v;
+  const current=CAMPS.includes(v)?(v==='capcut'&&(sub==='reply'||sub==='videos')?'capcut/'+(sub||'reply'):'campaigns'):v;
   $('#quicknav').innerHTML=quick.map(([url,label,i])=>`<a href="#${url}" ${current===url?'aria-current="page"':''}>${svg(i)}${label}</a>`).join('');
-  $('#view').classList.toggle('replyView',MINE.includes(v)&&(!sub||sub==='reply'));
+  $('#view').classList.toggle('replyView',MINE.includes(v)&&sub==='reply');
   $('#nav').innerHTML=`<div class="brand"><div class="logo">G</div>GigaCM</div>`+link(VIEWS[0])+link(VIEWS.find(x=>x[0]==='ops'))+link(VIEWS.find(x=>x[0]==='portfolio'))+link(VIEWS.find(x=>x[0]==='ops-queue'))+link(VIEWS.find(x=>x[0]==='campaigns'))+VIEWS.slice(1,nC).map(link).join('')+'<div class="navsec">Everything else</div>'+VIEWS.slice(nC).filter(x=>x[0]!=='ops'&&x[0]!=='ops-queue'&&x[0]!=='portfolio'&&x[0]!=='campaigns').map(link).join('')+
     `<div class="foot">${statusLines().map(stLine).join('')}<span>Full check every 3 hours</span><div class="me"><i>TM</i>Ty McGuire</div></div>`;
   const ttl=CAMPS.includes(v)?(camp(v)||{}).name||NAMES[v]:(VIEWS.find(x=>x[0]===v)||VIEWS[0])[1];
@@ -1117,7 +1120,7 @@ function render(){
   const probs=statusLines().filter(l=>l.k!=='on');
   $('#banner').innerHTML=(probs.length?`<div class="mstatus ${probs.some(l=>l.k==='bad')?'':probs.some(l=>l.k==='off')?'warn':'info'}">${probs.map(stLine).join('')}</div>`:'')+(offline?'<div class="sample"><b>Can\'t reach the portal server right now</b> (it may be restarting). Showing the last data loaded; retrying every few seconds.</div>':S.sample?'<div class="sample"><b>Sample data.</b> Names and numbers are made up to show the layout.</div>':'');
   try{opsVisit(v,sub)}catch(e){}
-  $('#view').innerHTML=CAMPS.includes(v)?vCampaign(v,sub):({today:vToday,campaigns:()=>`<div class="paceCards">${paceCards(activePacing())}</div>`+campOverview(),calendar:vCalendar,formats:vFormats,coaches:vCoaches,reports:vReports,creators:vCreators,slack:vSlack,audits:vAudits,brief:vBrief,ops:()=>vOps(sub),'ops-queue':opsQueueView,portfolio:portfolioPage.render,settings:vSettings}[v]||vToday)();
+  $('#view').innerHTML=CAMPS.includes(v)?vCampaign(v,sub):({today:vToday,campaigns:()=>financialGrid()+campOverview(),calendar:vCalendar,formats:vFormats,coaches:vCoaches,reports:vReports,creators:vCreators,slack:vSlack,audits:vAudits,brief:vBrief,ops:()=>vOps(sub),'ops-queue':opsQueueView,portfolio:portfolioPage.render,settings:vSettings}[v]||vToday)();
   if($('#menu').classList.contains('on'))renderMenu();
   renderProgress();renderJob();if(!$('#chatpanel'))renderChat();renderRespBar();
 }
@@ -1189,35 +1192,26 @@ function discordMentions(){
   return `<h2>Other Discord mentions &amp; replies <span class="sub">${rows.length} unanswered · ${inbox.failed?'Sync delayed':inbox.gap?'Some older mentions may be missing':inbox.at?'Checked '+ago(inbox.at):'Waiting for first check'}</span></h2>
     ${rows.length?'<div class="card">'+rows.slice(0,4).map(line).join('')+(rows.length>4?'<details><summary>Show '+(rows.length-4)+' more</summary>'+rows.slice(4).map(line).join('')+'</details>':'')+'</div>':''}`;
 }
-function pacing(c){
-  const posts=c.creators.reduce((sum,x)=>sum+(x.postsToday||0),0);
-  const goal=c.creators.filter(x=>['posting','idle'].includes(cstat(c,x).k)).length*c.expectedPerDay;
-  return {c,posts,goal:goal||0};
+function activeFinancials(){
+  return oversee().filter(o=>o.active).map(o=>camp(o.id)).filter(Boolean).map(campaignCards.metric);
 }
-function paceCards(data){
-  return data.map(({c,posts,goal})=>`<a class="paceCard" href="#${esc(c.id)}">
-    <div class="glowRow"><b>${esc(c.name)}</b><span class="sp"></span>↗</div>
-    <div class="glowRow"><span>Posts today</span><b class="num">${posts} / ${goal||'—'}</b></div>
-    <div class="paceTrack"><i style="width:${goal?Math.min(100,posts/goal*100):0}%"></i></div>
-    <div class="glowRow"><span>${plural(c.creators.length,'creator')}</span><span>${waitingOn(c).length} waiting</span></div></a>`).join('');
-}
-function activePacing(){
-  return oversee().filter(o=>o.active).map(o=>camp(o.id)).filter(Boolean).map(pacing);
+function financialGrid(){
+  const data=activeFinancials().sort((a,b)=>Number(b.ratio!=null)-Number(a.ratio!=null));
+  return '<div class="paceCards">'+data.map(m=>campaignCards.card(m)).join('')+'</div>'+
+    '<p class="financeKey">CPM uses creator costs over the last 30 days unless marked 7d. Spend is delivered client charges this month against the projected monthly CRM budget. An empty ring means no comparable figures.</p>';
 }
 function glowHome(waitN,co,sl,campaignStatus){
-  const data=activePacing(), measured=data.filter(d=>d.goal);
-  const posts=measured.reduce((sum,d)=>sum+d.posts,0), goal=measured.reduce((sum,d)=>sum+d.goal,0);
-  const pct=goal?Math.round(posts*100/goal):null;
+  const data=activeFinancials();
+  const focus=data.filter(m=>m.state!=='paused'&&m.gap!=null).sort((a,b)=>b.gap-a.gap)[0]||data.find(m=>m.ratio!=null)||data[0];
   const oldest=data.flatMap(({c})=>c.unanswered.filter(u=>!sentIds.has(u.id)).map(u=>({c,u})))
     .sort((a,b)=>b.u.waitingMin-a.u.waitingMin).slice(0,4);
   const link=(url,icon,label,count)=>`<a class="glowRow" href="#${url}">${icon}<b>${label}</b><em>${count}</em>↗</a>`;
   return `<div class="glowHead"><h1>${esc(hello())}, ${esc(first(S.settings?.ownerName||'Ty'))}</h1><span>${esc($('#pdate').textContent)}</span></div>
     <div class="glowGrid">
-      <div class="glowGoal"><div class="glowRing"><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="51" opacity=".14"/><circle cx="60" cy="60" r="51" pathLength="100" stroke-dasharray="${Math.min(100,pct||0)} 100" stroke-linecap="round"/></svg>${pct==null?'—':pct+'%'}</div>
-        <div><h3>Posts today</h3><strong>${goal?posts:'—'}</strong> / ${goal||'—'}<div>${goal?posts>=goal?'Daily goal reached':(goal-posts)+' more to hit goal':'No posting goal available'}</div><small>${plural(measured.length,'campaign')} with targets</small></div></div>
+      ${focus?campaignCards.card(focus,true):'<div>No campaign data yet.</div>'}
       <div class="glowTasks">${link('capcut/reply',HI.chat,'Campaign replies &amp; reviews',waitN)}${link('coaches',HI.people,'Coaches server',co)}${link('slack',HI.out,'Slack &amp; DMs',sl)}<small>${esc(campaignStatus)}</small></div>
       <div class="glowOld"><h3>Longest waiting</h3>${oldest.map(({c,u})=>`<a class="glowRow" href="#${esc(c.id)}/${MINE.includes(c.id)?'reply':'inbox'}">${av(u.creator)}<div><b>${esc(u.creator)}</b><small>${esc(c.name)} · ${esc(u.message||'Attachment')}</small></div><span>${wait(u.waitingMin)}</span></a>`).join('')||'<span>No waiting replies in the latest data.</span>'}</div>
-      <div class="glowPace"><h3>Campaign pacing <a class="lk" href="#campaigns">View all ↗</a></h3>${data.slice(0,4).map(({c,posts,goal})=>`<a class="glowRow" href="#${esc(c.id)}"><b>${esc(c.name)}</b><div class="paceTrack"><i style="width:${goal?Math.min(100,posts/goal*100):0}%"></i></div><span>${posts} / ${goal||'—'}</span></a>`).join('')||'No active campaign data.'}</div>
+      <div class="glowPace"><h3>Monthly budget used <a class="lk" href="#campaigns">View all ↗</a></h3>${data.filter(m=>m.ratio!=null).sort((a,b)=>b.ratio-a.ratio).slice(0,4).map(m=>`<a class="glowRow" href="#${esc(m.c.id)}/insights"><b>${esc(m.c.name)}</b><div class="paceTrack"><i style="width:${Math.min(100,Math.max(0,m.ratio))}%"></i></div><span>${esc(campaignCards.percent(m.ratio))}</span></a>`).join('')||'Waiting for comparable monthly budgets.'}</div>
     </div>`;
 }
 function vToday(){
@@ -1244,25 +1238,7 @@ function vToday(){
   h+=bottleneckCards();
   h+=askTracker(6);
   h+=coachRanking();
-  h+='<h2>Campaigns</h2><div class="cards">';
-  for(const c of S.campaigns){
-    const sts=c.creators.map(x=>cstat(c,x).k), cnt=k=>sts.filter(s=>s===k).length;
-    const posted=c.creators.filter(x=>x.postsToday>0).length, posts=c.creators.reduce((s,x)=>s+x.postsToday,0), exp=c.creators.filter(x=>['posting','idle'].includes(cstat(c,x).k)).length*c.expectedPerDay;
-    const missed=c.creators.filter(x=>['posting','idle'].includes(cstat(c,x).k)&&x.postsYesterday===0).length, old=c.unanswered.reduce((m,u)=>Math.max(m,u.waitingMin),0);
-    const bars=c.postsByDay?c.postsByDay.map(d=>d.posts):[], mx=Math.max(1,...bars.map(n=>n||0));
-    h+=`<div class="card"><h3>${esc(c.name)} <span class="tag ${c.role==='cm'?'acc':''}">${c.role==='cm'?'You CM':'Auditing'}</span><span class="sp"></span><a class="lk" href="#${c.id}">Open →</a></h3>
-    <div class="row"><span>CPM all-time / target</span><b class="num ${c.cpmAllTime==null?'':c.cpmAllTime>c.targetCpm?'red':'grn'}">${money(c.cpmAllTime)} / ${money(c.targetCpm)}</b></div>
-    <div class="row"><span>ACU · Launchpoint</span><b class="num">${acuOf(c)}</b></div>
-    <div class="row"><span>CPM 7d</span><b class="num ${c.cpm==null?'':c.cpm>c.targetCpm?'red':'grn'}">${money(c.cpm)}</b></div>
-    <div class="row"><span>Posted today</span><b class="num">${posted} creators · ${posts}/${exp} posts</b></div>
-    <div class="row"><span>Missed yesterday <span class="faint">(active only)</span></span><b class="num ${missed?'red':''}">${missed}</b></div>
-    <div class="row"><span>Warming up · first post due</span><b class="num blu">${cnt('warming')} · ${cnt('firstpost')}</b></div>
-    <div class="row"><span>No first post past day 5</span><b class="num ${cnt('notstarted')?'red':''}">${cnt('notstarted')}</b></div>
-    <div class="row"><span>Waiting on a reply</span><b class="num ${c.unanswered.length?'amb':''}">${c.messageCheckedAt||c.discordScannedAt||S.sample?c.unanswered.length+(old?` · oldest ${wait(old)}`:''):'not scanned'}</b></div>
-    ${bars.length?`<div class="spark" title="${c.postsByDay.map(d=>d.date.slice(5)+': '+d.posts).join(' · ')}">${bars.map(n=>`<i class="${n?'':'z'}" style="height:${n?Math.round(n/mx*100):4}%"></i>`).join('')}</div>`:''}
-    <div class="hint" style="margin-top:6px">Posts per day, 7 days · analytics ${ago(c.scannedAt)} · messages ${c.messageCheckedAt||c.discordScannedAt?ago(c.messageCheckedAt||c.discordScannedAt):'not scanned'}</div></div>`;
-  }
-  return h+'</div>';
+  return h;
 }
 
 /* ---------- campaign pages ---------- */
@@ -1274,8 +1250,9 @@ function vCampaign(id,sub){
     ...audits.map(a=>['coach:'+a.name,first(a.name),a.bad,a.bad>0]),
     ['apps','Applications',(appsOf(id)||{}).pending||null,false],['fmtviews','Views by format',null],['cuts','Cut recommendations',c.creators.filter(x=>{const r=cutRec(c,x);return r&&r.level==='cut'}).length||null,true],['posts',"Didn't post",null],['warm','Warming up',c.creators.filter(x=>cstat(c,x).k==='warming').length,false],
     ...(id==='capcut'?[['approvals','Approvals',null],['scale','Offer 5/day',null],['mass','Mass message',null],['offboard','Ready to offboard',offList(c).length,offList(c).length>0]]:[]),...(cap?[['queue','Queue',null]]:[])];
-  const cur=sub&&tabs.some(t=>t[0]===sub)?sub:(cap?'reply':tagsOf(c).length?'tagged':'summary');
-  let h=(id==='capcut'?ccBanner():'')+`<div class="tabs">${tabs.map(([k,l,n,hot])=>`<a href="#${id}/${encodeURIComponent(k)}" class="${k===cur?'on':''}">${esc(l)}${n?`<span class="cnt ${hot?'hot':''}">${n}</span>`:''}</a>`).join('')}</div>`;
+  const cur=sub&&tabs.some(t=>t[0]===sub)?sub:'insights';
+  let h=(id==='capcut'?ccBanner():'')+campaignCards.group(id,tabs,cur);
+  if(cur==='insights')h+=campaignCards.card(campaignCards.metric(c),true,true);
   h+=`<div class="bar" style="margin-top:-8px"><span class="hint">Analytics ${ago(c.scannedAt)} · ${id!=='yri'?'MCP messages · '+(c.messageCheckedAt?ago(c.messageCheckedAt):'no verified read yet'):'Discord audit '+(c.discordScannedAt?ago(c.discordScannedAt):'not scanned yet')}</span><span class="sp"></span>${id==='capcut'?'<button class="sm ghost" data-rescan="mine" title="Refresh CapCut via MCP">↻ My channels</button>':''}<button class="sm ghost" data-rescan="parts:dc.${id}">↻ Messages</button><button class="sm ghost" data-rescan="parts:lp.${id}">↻ Analytics</button></div>${id==='yri'&&!c.scannedAt?'<p class="hint" style="margin-top:-4px">No LaunchPoint analytics for YRI yet, so posting checks are empty. Replies come from Team Ty in the UGC University Discord.</p>':''}`;
   if(id!=='yri'&&['summary','caudit','tagged'].includes(cur))
     h+='<p class="hint">Browser audit history, reactions and legacy tags are frozen. Last browser audit · '+(c.discordScannedAt?ago(c.discordScannedAt):'unavailable')+'. Check the inbox for MCP messages.</p>';
@@ -1749,11 +1726,11 @@ let OVF='active';
 function campOverview(){
   const all=oversee().map(o=>({o,c:camp(o.id)})), act=all.filter(r=>r.o.active), rows=(OVF==='active'?act:all).sort((a,b)=>b.o.active-a.o.active);
   return `<div class="bar" style="margin:34px 0 14px"><h2 style="margin:0">Campaign performance</h2><select class="ovsel" id="ovsel"><option value="active" ${OVF==='active'?'selected':''}>Active (${act.length})</option><option value="all" ${OVF==='all'?'selected':''}>All (${all.length})</option></select><span class="sp"></span><a class="lk" href="#settings">Edit campaigns</a></div>
-  <div class="tw perf"><table><thead><tr><th>Campaign</th><th class="n">Creators</th><th class="n" title="See Campaign details for estimates and source dates">ACU</th><th class="n">Posted today</th><th class="n">All-time CPM</th><th class="n">Target</th><th class="n">7d CPM</th><th class="n" title="Launchpoint Pay projections, including CM seats">Est. pay / mo</th><th class="n" title="Creators waiting in LaunchPoint's application queue">Applications</th><th class="c">Waiting</th></tr></thead><tbody>${rows.map(({o,c})=>{
-    const at=c&&c.cpmAllTime, tg=c?c.targetCpm:null, posted=c?c.creators.filter(x=>x.postsToday>0).length:null, w=c?waitingOn(c).length:null, acu=acuOf(c);
+  <div class="tw perf"><table><thead><tr><th>Campaign</th><th class="n">Creators</th><th class="n" title="See Campaign details for estimates and source dates">ACU</th><th class="n">30d CPM</th><th class="n">Target</th><th class="n" title="Launchpoint Pay projections, including CM seats">Est. pay / mo</th><th class="n" title="Creators waiting in LaunchPoint's application queue">Applications</th><th class="c">Waiting</th></tr></thead><tbody>${rows.map(({o,c})=>{
+    const f=campaignDetail.read(o.id).finance||{}, w=c?waitingOn(c).length:null, acu=acuOf(c);
     return `<tr class="${o.active?'':'off'}"><td><div class="cname"><span class="clogo">${esc((o.name.match(/\p{L}|\d/u)||['?'])[0].toUpperCase())}</span>${c&&o.active?`<a href="#${o.id}">${esc(o.name)}</a>`:esc(o.name)}<span class="tag ${ROLETAG[o.role]||''}">${esc(o.role)}</span>${o.active?'':'<span class="tag">Not active</span>'}</div></td>
-      <td class="n">${c?c.creators.length:'—'}</td><td class="n" ><a class="lk" href="#${esc(o.id)}/insights">${acu}</a></td><td class="n">${c?posted:'—'}</td>
-      <td class="n cpm ${at==null?'':at>tg?'red':'grn'}">${c&&at!=null?money(at):'—'}</td><td class="n mute">${c?money(tg):'—'}</td><td class="n ${!c||c.cpm==null?'':c.cpm>tg?'red':'grn'}">${c?money(c.cpm):'—'}</td><td class="n"><b>${campaignDetail.money(campaignDetail.read(o.id).pay?.projected)}</b></td><td class="n">${appCell(o.id)}</td>
+      <td class="n">${c?c.creators.length:'—'}</td><td class="n" ><a class="lk" href="#${esc(o.id)}/insights">${acu}</a></td>
+      <td class="n">${campaignDetail.money(f.cost)}</td><td class="n">${campaignDetail.money(f.target)}</td><td class="n"><b>${campaignDetail.money(campaignDetail.read(o.id).pay?.projected)}</b></td><td class="n">${appCell(o.id)}</td>
       <td class="c">${c?`<span class="wpill ${w?'':'z'}">${w}</span>`:'—'}</td></tr>`}).join('')}</tbody></table></div>${lpDashCard()}`;
 }
 // Numbers read straight from the LaunchPoint dashboard (total spend ÷ views, every creator ever, removed ones included).
