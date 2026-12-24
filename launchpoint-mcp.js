@@ -122,7 +122,8 @@ async function call(name, args) {
       JSON.stringify(args.fields)===JSON.stringify(['connected','messages.authorId','messages.authorName']);
     const videos = direct() && require('./capcut-videos').isVideoRead(name,args);
     const roster = direct() && require('./coach-attendance').isRosterRead(name,args);
-    if (!coaches && !names && !videos && !roster && !reads.has(name)) throw Error('Mini and Railway OAuth only permit reads');
+    const ranks = direct() && require('./campaign-ranks').rankRead(name,args);
+    if (!ranks && !coaches && !names && !videos && !roster && !reads.has(name)) throw Error('Mini and Railway OAuth only permit reads');
     if (oauth?.status() === 'reauthorize') throw Error('Launchpoint pairing required');
     if (!direct()) return mini.request(name,args);
   }

@@ -607,6 +607,13 @@ app.post('/api/runner/ingest-form', express.urlencoded({ extended: false, limit:
 
 // --- user API ---
 app.use(userAuth);
+const campaignRanks = require('./campaign-ranks').rankings({call:transport.call, programs:lpMcp.programs()});
+app.get('/api/campaign-ranks', (req,res) => {
+  res.set('Cache-Control','private, no-store');
+  if (!transport.enabled() || (transport.mini && !transport.direct()))
+    return res.status(503).json({status:'disconnected'});
+  res.json(campaignRanks());
+});
 app.post('/api/lpstats/run', (req, res) => { const q = getQueue();
   if (q.some(a => a.type === 'lp_stats' && ['pending', 'running'].includes(a.status))) return res.status(409).json({ error: 'already waiting for the Mac Mini' });
   const id = crypto.randomUUID(); q.push({ id, type: 'lp_stats', source: String((req.body || {}).source || 'Ops POC').slice(0, 40), status: 'pending', createdAt: new Date().toISOString() }); writeJson(QUEUE, q); res.json({ queued: true, id }); });

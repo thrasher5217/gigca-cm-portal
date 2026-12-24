@@ -479,6 +479,7 @@ main{padding-bottom:110px}
 <div id="tipbox" role="tooltip"></div>
 <div id="jobpanel"></div>
 <div id="detpanel"></div>
+<script src="campaign-ranks.js" defer></script>
 <script>
 /* ---------- constants ---------- */
 const CAMPS=['capcut','artlist','creatify','melius','stash','atria','astrocade','yri'];
@@ -1115,6 +1116,7 @@ function vCampaign(id,sub){
   const cur=sub&&tabs.some(t=>t[0]===sub)?sub:(cap?'reply':tagsOf(c).length?'tagged':'summary');
   let h=(id==='capcut'?ccBanner():'')+`<div class="tabs">${tabs.map(([k,l,n,hot])=>`<a href="#${id}/${encodeURIComponent(k)}" class="${k===cur?'on':''}">${esc(l)}${n?`<span class="cnt ${hot?'hot':''}">${n}</span>`:''}</a>`).join('')}</div>`;
   h+=`<div class="bar" style="margin-top:-8px"><span class="hint">Analytics ${ago(c.scannedAt)} · ${c.messageCheckedAt?'MCP messages '+ago(c.messageCheckedAt)+' · ':''}${id==='capcut'?'MCP only':'Discord audit '+(c.discordScannedAt?ago(c.discordScannedAt):'not scanned yet')}</span><span class="sp"></span>${id==='capcut'?'<button class="sm ghost" data-rescan="mine" title="Refresh CapCut via MCP">↻ My channels</button>':''}<button class="sm ghost" data-rescan="parts:dc.${id}">↻ Messages</button><button class="sm ghost" data-rescan="parts:lp.${id}">↻ Analytics</button></div>${id==='yri'&&!c.scannedAt?'<p class="hint" style="margin-top:-4px">No LaunchPoint analytics for YRI yet, so posting checks are empty. Replies come from Team Ty in the UGC University Discord.</p>':''}`;
+  h+=`<campaign-ranks data-cid="${esc(id)}"></campaign-ranks>`;
   if(cur==='videos')return h+vPendingVideos(c);
   if(cur==='reply'){
     if(id==='capcut'&&myVideos().length)h+=`<div class="bar"><a class="lk" href="#capcut/videos">${plural(myVideos().length,'video')} waiting for your review →</a></div>`;
@@ -1618,6 +1620,7 @@ let OVF='active';
 function campOverview(){
   const all=oversee().map(o=>({o,c:camp(o.id)})), act=all.filter(r=>r.o.active), rows=(OVF==='active'?act:all).sort((a,b)=>b.o.active-a.o.active);
   return `<div class="bar" style="margin:34px 0 14px"><h2 style="margin:0">Campaign performance</h2><select class="ovsel" id="ovsel"><option value="active" ${OVF==='active'?'selected':''}>Active (${act.length})</option><option value="all" ${OVF==='all'?'selected':''}>All (${all.length})</option></select><span class="sp"></span><a class="lk" href="#settings">Edit campaigns</a></div>
+  <campaign-ranks></campaign-ranks>
   <div class="tw perf"><table><thead><tr><th>Campaign</th><th class="n">Creators</th><th class="n" title="Active creator units: creators on pace to post 30+ times a month, from their average daily posting over the last 30 days">ACU (est.)</th><th class="n">Posted today</th><th class="n">All-time CPM</th><th class="n">Target</th><th class="n">7d CPM</th><th class="n" title="ACU × rate for each coach and CM (see Estimated pay)">Est. pay / mo</th><th class="n" title="Creators waiting in LaunchPoint's application queue">Applications</th><th class="c">Waiting</th></tr></thead><tbody>${rows.map(({o,c})=>{
     const at=c&&c.cpmAllTime, tg=c?c.targetCpm:null, posted=c?c.creators.filter(x=>x.postsToday>0).length:null, w=c?waitingOn(c).length:null, acu=acuOf(c);
     return `<tr class="${o.active?'':'off'}"><td><div class="cname"><span class="clogo">${esc((o.name.match(/\p{L}|\d/u)||['?'])[0].toUpperCase())}</span>${c&&o.active?`<a href="#${o.id}">${esc(o.name)}</a>`:esc(o.name)}<span class="tag ${ROLETAG[o.role]||''}">${esc(o.role)}</span>${o.active?'':'<span class="tag">Not active</span>'}</div></td>
