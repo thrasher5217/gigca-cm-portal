@@ -400,7 +400,7 @@ function portalDigest() {
   const st = getState(), d = auditDigest({ kind: '7d' }), set = getSettings();
   const fm = readJson(FORMATS, null), apq = readJson(APPS, null);
   return { now: new Date().toISOString(), calendar: readJson(CAL, null),
-    applicationQueues: apq ? Object.fromEntries(Object.entries(apq).map(([k, v]) => [k, { pending: v.pending, pendingAllApplicants: v.pendingAll, oldestPendingAt: v.oldestPendingAt, lastAccepted: v.lastApproved && { name: v.lastApproved.name, at: v.lastApproved.decidedAt }, lastRejected: v.lastRejected && { name: v.lastRejected.name, at: v.lastRejected.decidedAt }, accepted7d: v.approved7d, rejected7d: v.rejected7d, error: v.error || null }])) : null,
+    applicationQueues: apq ? Object.fromEntries(Object.entries(apq).map(([k, v]) => [k, { pending: v.pending, pendingAllApplicants: v.pendingAll, oldestPendingAt: v.oldestPendingAt, lastAccepted: v.lastApproved && { name: v.lastApproved.name, at: v.lastApproved.decidedAt }, lastRejected: v.lastRejected && { name: v.lastRejected.name, at: v.lastRejected.decidedAt }, historyStale: !!v.historyStale, decisionsAt: v.decisionsAt, inboxOnly: !!v.inboxOnly, pendingIncomplete: !!v.pendingIncomplete, accepted7d: v.historyStale?null:v.approved7d, rejected7d: v.historyStale?null:v.rejected7d, error: v.error || null }])) : null,
     relayFormats: fm ? Object.fromEntries(Object.entries(fm.campaigns || {}).map(([k, v]) => [k, v.error ? { error: v.error } : (v.formats || []).map(f => ({ name: f.name, status: f.status, shownInApp: f.shownInApp, setupComplete: f.setupComplete, setupIssues: f.setupIssues, delivered: f.delivered, verified: f.verified, editedAt: f.editedAt, clips: f.clips.length }))])) : null, campaignsIOversee: set.campaigns, lastWeekAudits: readJson(AUDITS, {}), latestBrief: readJson(BRIEF, null),
     campaigns: d.campaigns.map(c => { const cur = (st.campaigns || []).find(x => x.id === c.id) || {};
       return { ...c, analyticsUpdatedAt: cur.scannedAt || null, lastWeekTotals: cur.lastWeek || null, waitingOnReplyNow: (cur.unanswered || []).length, taggedTy: (cur.tagged || []).length }; }),
@@ -1029,11 +1029,12 @@ async function syncLp() {
   try {
     const result = await lpMcp.sync({ dataDir: DATA_DIR, readState: () => readJson(STATE, null), mergeState });
     if (result.errs && !result.errs.capcut) await autoApproveWarmups();
-    await syncApps();
     return result;
   } catch {
     console.error('Launchpoint MCP sync failed');
     return {ok:false};
+  } finally {
+    await appSync.refresh().catch(()=>console.error('Application cache sync failed'));
   }
 }
 // Every CapCut sync: approve all warm-up proofs waiting in LaunchPoint's Onboarding tasks (Ty's standing instruction). Logged for the portal.
@@ -1236,30 +1237,15 @@ setInterval(() => { const cfg = vapprCfg(); if (!cfg.enabled || ccPaused()) retu
   if (now >= slot && now - slot < Math.max(0, (chiAt('23:59', slot) + 2 * 36e5 + 60000) - slot) && rn.lastVideoApprove !== key) { rn.lastVideoApprove = key; writeJson(RUNNER, rn); queueVideoApprovals('11 PM run'); } }, 60000);
 // Application queues for every campaign, after each LaunchPoint sync (every 15 minutes).
 const APPS = path.join(DATA_DIR, 'applications.json');
-let appsBusy = false;
-async function syncApps() {
-  if (appsBusy || !lpMcp.enabled()) return; appsBusy = true;
-  try { const st = readJson(STATE, null) || {}, cur = readJson(APPS, {}) || {};
-    for (const c of st.campaigns || []) { if (!c.lpId) continue;
-      try { cur[c.id] = await lpMcp.applications(c.lpId); } catch (e) { cur[c.id] = { ...(cur[c.id] || {}), error: String(e.message || e).slice(0, 200), errorAt: new Date().toISOString() }; } }
-    writeJson(APPS, cur);
-  } finally { appsBusy = false; }
-}
-// Near real time: every 30 seconds, ask LaunchPoint only for each campaign's pending count (one small request each).
-// The full queue and decisions refresh with each 15-minute sync; when the count changes, that refresh runs right away.
-let liveBusy = false;
-async function liveAppCounts() {
-  if (liveBusy || appsBusy || !lpMcp.enabled()) return; liveBusy = true;
-  try { const st = readJson(STATE, null) || {}, cur = readJson(APPS, {}) || {}; let changed = false;
-    for (const c of st.campaigns || []) { if (!c.lpId || !cur[c.id]) continue;
-      try { const n = await lpMcp.pendingCount(c.lpId); if (n !== cur[c.id].pending) changed = true; cur[c.id].pending = n; cur[c.id].countAt = new Date().toISOString(); } catch (e) { /* keep the last count */ } }
-    const now = readJson(APPS, {}) || {}; for (const k of Object.keys(cur)) if (now[k]) { now[k].pending = cur[k].pending; now[k].countAt = cur[k].countAt; }
-    writeJson(APPS, now);
-    if (changed) syncApps().catch(() => {});
-  } finally { liveBusy = false; }
-}
-// The Mini already reads all application queues after analytics. Avoid 7 extra CLI calls every 30s.
-if (!mini) setInterval(liveAppCounts, 30000);
+const appSync=require('./application-sync').applicationSync({
+  lp:lpMcp,load:()=>readJson(APPS,{})||{},save:data=>writeJson(APPS,data),
+  programs:()=>{
+    const campaigns=readJson(STATE,null)?.campaigns||[];
+    return lpMcp.programs().filter(p=>campaigns.some(c=>c.id===p.cid && c.lpId===p.id));
+  }
+});
+// Mini mode refreshes after analytics. Avoid extra CLI calls every 30 seconds.
+if(!mini)setInterval(()=>appSync.counts().catch(()=>console.error('Application counts unavailable')),30000);
 let apBusy = false;
 async function autoApproveWarmups() {
   const set = readJson(SETTINGS, {}) || {}; if (!lpMcp.writes() || set.autoApproveWarmups === false || apBusy || ccPaused()) return;

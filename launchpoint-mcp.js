@@ -130,7 +130,8 @@ async function call(name, args) {
     const videos = direct() && require('./capcut-videos').isVideoRead(name,args);
     const roster = direct() && require('./coach-attendance').isRosterRead(name,args);
     const inbox = direct() && require('./discord-inbox').isDiscordInboxRead(name,args);
-    const queueRead = direct() && require('./ops-queue').isQueueRead(name,args);
+    const queueRead = direct() && (require('./ops-queue').isQueueRead(name,args) ||
+      require('./application-inbox').isApplicationRead(name,args));
     if (!queueRead && !coaches && !names && !videos && !roster && !inbox && !reads.has(name)) throw Error('Mini and Railway OAuth only permit reads');
     if (oauth?.status() === 'reauthorize') throw Error('Launchpoint pairing required');
     if (!direct()) {

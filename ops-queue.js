@@ -1,4 +1,5 @@
 'use strict';
+const {oldestApplications}=require('./application-inbox');
 const HOUR=3600000;
 const sources=['Drafts','Onboarding','Campaigns','Applications'];
 const exceptionTool='internal_dashboard_list_campaign_exceptions';
@@ -84,7 +85,7 @@ function applicationIssues(programs,cache,now){
   complete(cache && programs.length);
   for(const p of programs){
     const a=cache[p.cid];
-    complete(a && !a.error && Date.parse(a.checkedAt)>=now-HOUR && Number.isInteger(a.pending) && a.pending>=0);
+    complete(a && !a.error && !a.pendingIncomplete && Date.parse(a.checkedAt)>=now-HOUR && Number.isInteger(a.pending) && a.pending>=0);
     if(!a.pending)continue;
     const oldest=Date.parse(a.oldestPendingAt);
     complete(Number.isFinite(oldest));
@@ -143,7 +144,13 @@ function queue({call,enabled,load,save,clock=Date.now,programs=[],applications})
           const cache=applications(), rows=[], missing=[], now=clock();
           for(const program of programs){
             try{rows.push(...applicationIssues([program],cache,now))}
-            catch{missing.push(program.id)}
+            catch{
+              try{
+                const pending=await oldestApplications(call,program);
+                const entry={...pending,checkedAt:new Date(now).toISOString()};
+                rows.push(...applicationIssues([program],{[program.cid]:entry},now));
+              }catch{missing.push(program.id)}
+            }
           }
           complete(missing.length<programs.length);
           reconcile(source,rows,now,null,missing);

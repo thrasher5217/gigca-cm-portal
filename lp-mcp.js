@@ -1,4 +1,6 @@
-const { enabled, writes, workspace, pages, mini } = require('./launchpoint-mcp');
+const transport=require('./launchpoint-mcp');
+const {oldestApplications}=require('./application-inbox');
+const { enabled, writes, workspace, pages, mini } = transport;
 
 const { syncPosts } = require('./post-sync');
 const TZ = 'America/Chicago';
@@ -174,7 +176,7 @@ async function applicationPage(id, params) {
   if (!Array.isArray(r.data) || !Number.isInteger(r.total) || r.data.some(x=>x.programId !== id)) throw Error('Invalid applications response');
   return r;
 }
-async function applications(programId) {
+async function applications(programId,previous={}) {
   const pageAll = async (params, maxPages) => { const out = []; let page = 1, total = 0;
     for (;;) { const j = await applicationPage(programId, { ...params, page, limit: mini ? 50 : 100 }); total = j.total || 0; out.push(...(j.data || []));
       if (page >= (j.totalPages || Math.ceil(total / 100) || 1) || page >= maxPages*(mini?2:1) || !(j.data || []).length) break; page++; }
@@ -183,14 +185,42 @@ async function applications(programId) {
     submittedAt: a.submittedAt ? new Date(a.submittedAt).toISOString() : null, decidedAt: a.decidedAt ? new Date(a.decidedAt).toISOString() : null, video: a.applicationVideoUrl || null });
   const pend = await pageAll({ status: 'pending' }, 10);
   let pendAll = null; try { pendAll = (await applicationPage(programId, { status: 'pending', pool: 'all', limit: 1 })).total ?? null; } catch (e) { pendAll = null; } // 403 when the workspace can't see All applicants
-  const appr = await pageAll({ status: 'approved' }, 10), rej = await pageAll({ status: 'rejected' }, 10), wk = Date.now() - 7 * 864e5;
+  const P=pend.list.slice().sort((a,b)=>(a.submittedAt||0)-(b.submittedAt||0));
+  if(pend.total && (!P.length || !P[0].submittedAt)) throw Error('Missing pending application date');
+  const pending={checkedAt:new Date().toISOString(),pending:pend.total,pendingAll:pendAll,
+    pendingIncomplete:P.length!==pend.total,oldestPendingAt:P.length?new Date(P[0].submittedAt).toISOString():null,
+    newestPendingAt:P.length?new Date(P[P.length-1].submittedAt).toISOString():null,queue:P.slice(0,25).map(slim)};
+  let appr,rej;
+  try {
+    appr=await pageAll({status:'approved'},10);
+    rej=await pageAll({status:'rejected'},10);
+  } catch {
+    return withCachedDecisions(pending,previous);
+  }
+  const wk=Date.now()-7*864e5;
   const newest = l => l.filter(a => a.decidedAt).sort((a, b) => b.decidedAt - a.decidedAt);
-  const A = newest(appr.list), R = newest(rej.list), P = pend.list.slice().sort((a, b) => (a.submittedAt || 0) - (b.submittedAt || 0));
-  return { checkedAt: new Date().toISOString(), pending: pend.total, pendingAll: pendAll, oldestPendingAt: P[0] && P[0].submittedAt ? new Date(P[0].submittedAt).toISOString() : null,
-    newestPendingAt: P.length && P[P.length - 1].submittedAt ? new Date(P[P.length - 1].submittedAt).toISOString() : null,
+  const A = newest(appr.list), R = newest(rej.list);
+  return { ...pending,decisionsAt:new Date().toISOString(),
     lastApproved: A[0] ? slim(A[0]) : null, lastRejected: R[0] ? slim(R[0]) : null, approvedTotal: appr.total, rejectedTotal: rej.total,
     approved7d: A.filter(a => a.decidedAt >= wk).length, rejected7d: R.filter(a => a.decidedAt >= wk).length,
-    queue: P.slice(0, 25).map(slim), recent: [...A.slice(0, 8).map(a => ({ ...slim(a), status: 'approved' })), ...R.slice(0, 8).map(a => ({ ...slim(a), status: 'rejected' }))].sort((a, b) => (a.decidedAt < b.decidedAt ? 1 : -1)).slice(0, 10) };
+    recent: [...A.slice(0, 8).map(a => ({ ...slim(a), status: 'approved' })), ...R.slice(0, 8).map(a => ({ ...slim(a), status: 'rejected' }))].sort((a, b) => (a.decidedAt < b.decidedAt ? 1 : -1)).slice(0, 10) };
+}
+async function syncApplications(program,previous,api=transport){
+  if(!CAMPAIGNS.some(c=>c.id && c.id===program.id && c.cid===program.cid))throw Error('Unverified program');
+  try{
+    return await applications(program.id,previous);
+  }catch(error){
+    // The internal review inbox requires a direct connection, not the Mini CLI.
+    if(api.mini && !api.direct())throw error;
+    const pending=await oldestApplications(api.call,program,25);
+    return withCachedDecisions({...pending,checkedAt:new Date().toISOString(),inboxOnly:true},previous);
+  }
+}
+function withCachedDecisions(pending,previous={}){
+  const result={...pending,historyStale:true,decisionsAt:previous.decisionsAt||(!previous.historyStale&&previous.checkedAt)||null};
+  for(const k of ['lastApproved','lastRejected','approvedTotal','rejectedTotal','approved7d','rejected7d','recent'])
+    if(previous[k]!=null)result[k]=previous[k];
+  return result;
 }
 // Relay formats for each campaign: status, setup issues, delivery counts and each clip's brief.
 async function relayFormats(programs) {
@@ -216,4 +246,4 @@ async function relayFormats(programs) {
 }
 // Just the number of pending applications (one tiny request), for the near-real-time count.
 async function pendingCount(programId) { const j = await applicationPage(programId, { status: 'pending', limit: 1 }); return j.total ?? (j.data || []).length; }
-module.exports = { programs: () => CAMPAIGNS.filter(c => c.id).map(c => ({ cid: c.cid, name: c.name, id: c.id })), sync, previewRemoval, removeCreator, relayFormats, approveWarmups, applications, pendingCount, enabled, writes };
+module.exports = { programs: () => CAMPAIGNS.filter(c => c.id).map(c => ({ cid: c.cid, name: c.name, id: c.id })), sync, previewRemoval, removeCreator, relayFormats, approveWarmups, applications, syncApplications, pendingCount, enabled, writes };
