@@ -790,6 +790,30 @@ function portalState(){
 app.get('/api/state', (req, res) => res.json({ ...portalState(), capcutVideos:videos.view(), coachesStatus, coachesError:!!coachesStatus.problem, mcpConfigured:lpMcp.enabled(), mcpOAuth:oauth?.status(), mcpMini:mini && !transport.direct() && oauth?.status()!=='reauthorize' ? {online:mini.online()} : null, mcpWrites:lpMcp.writes(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), autoWelcome: { enabled: (readJson(SETTINGS, {}) || {}).autoWelcome !== false, status: welcomeStatus(), sent: Object.entries(readJson(WELCOMES, {})).slice(-20).map(([id, v]) => ({ channelId: id, ...v })) }, mineCheck: mineCfg(), devinReminder: { cfg: remindCfg(), log: (readJson(SLACKLOG, { items: [] }).items || []).slice(0, 10), job: getQueue().filter(a => a.type === 'slack_msg').slice(-1)[0] || null }, videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg(), job: getQueue().filter(a => a.type === 'approve_videos').slice(-1)[0] || null }, applications: readJson(APPS, null), ops: readJson(OPS, {}), texts: textsInfo(), capcutPause: ccPause(), lpDash: readJson(LPDASH, null), support: supportInfo(), nudges: { cfg: nudgeCfg(), slots: Object.entries((readJson(NUDGES, {}) || {}).slots || {}).sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, 6).map(([k, v]) => ({ key: k, ...v })) }, settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
 // Ops POC tab: one JSON doc (checklists, clients, strikes, payouts, approvals, EOD). Each save replaces one top-level key.
 const OPS = path.join(DATA_DIR, 'ops.json');
+const opsQueueFile=path.join(DATA_DIR,'ops-queue.json');
+const opsQueue=require('./ops-queue').queue({
+  call:transport.call, programs:lpMcp.programs(), applications:()=>readJson(APPS,null),
+  enabled:()=>transport.enabled() && (!mini || transport.direct()),
+  load:()=>fs.existsSync(opsQueueFile)?JSON.parse(fs.readFileSync(opsQueueFile,'utf8')):null,
+  save:data=>writeJson(opsQueueFile,data)
+});
+let queueScanAt=0;
+function scanOpsQueue(force=false){
+  const now=Date.now();
+  if(now-queueScanAt<(force?60000:15*60000) || !transport.enabled() || (mini && !transport.direct()))return;
+  queueScanAt=now;
+  opsQueue.refresh().catch(()=>console.error('Ops Queue storage unavailable'));
+}
+// Start continuous checks after first use. Resume after a restart if tracking already exists.
+setInterval(()=>{if(queueScanAt || fs.existsSync(opsQueueFile))scanOpsQueue()},60000).unref();
+app.get('/api/ops-queue',(req,res)=>{
+  scanOpsQueue(req.query.refresh==='1');
+  res.set('Cache-Control','no-store').json({...opsQueue.view(),refreshAfter:queueScanAt+60000});
+});
+app.post('/api/ops-queue',(req,res)=>{
+  if(!req.is('application/json') || !req.body) return res.sendStatus(400);
+  res.sendStatus(opsQueue.update(req.body));
+});
 const OPS_KEYS = ['checks', 'clients', 'cmsgs', 'strikes', 'actions', 'bottle', 'gated', 'devin', 'pay', 'fraud', 'eod', 'facts', 'meet', 'setup', 'dir', 'visits'];
 app.post('/api/ops', (req, res) => { const { key, value } = req.body || {};
   if (!OPS_KEYS.includes(key)) return res.status(400).json({ error: 'unknown key' });

@@ -1,0 +1,17 @@
+.oqgroups{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:18px 0}
+.oqgroups button,.oqrow{white-space:normal;text-align:left;justify-content:space-between;height:auto;background:var(--s1);padding:12px;color:var(--text)}
+.oqgroups button[aria-pressed=true]{background:var(--accbg);border-color:var(--acc);color:var(--acc)}
+.oqgroups b{font-size:18px}
+#oq select{max-width:100%}
+#oq .oqtable{padding:0;overflow:hidden}
+.oqrow{display:grid;grid-template-columns:1.1fr 1.6fr 1fr auto;gap:12px;width:100%;border:0;border-radius:0;border-bottom:1px solid var(--line);font-weight:400}
+.oqrow:hover{background:var(--s2)}
+.oqrow small{display:block;color:var(--t2);font-size:12px;margin-top:4px}
+.oqrow span,.oqdialog{overflow-wrap:anywhere}
+.oqrow small:first-letter,.oqdialog h3:first-letter{text-transform:uppercase}
+.oqdialog{color:var(--text);background:var(--s1);border:1px solid var(--line2);border-radius:16px;padding:22px;width:min(460px,92vw);max-height:90dvh;margin:auto}
+.oqdialog::backdrop{background:#08140e66}
+.oqdialog fieldset{border:0;padding:0;display:grid;gap:14px;margin:16px 0;min-width:0}
+.oqdialog :is(input:not([type=checkbox]),textarea,select){display:block;width:100%;margin-top:5px}
+.oqdialog p{margin:10px 0}
+@media(max-width:850px){.oqgroups{grid-template-columns:repeat(2,minmax(0,1fr))}.oqrow{grid-template-columns:1fr 1fr}.oqrow .tag{justify-self:start}}
