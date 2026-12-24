@@ -1197,8 +1197,8 @@ function activeFinancials(){
 }
 function financialGrid(){
   const data=activeFinancials().sort((a,b)=>Number(b.ratio!=null)-Number(a.ratio!=null));
-  return '<div class="paceCards">'+data.map(m=>campaignCards.card(m)).join('')+'</div>'+
-    '<p class="financeKey">CPM uses creator costs over the last 30 days unless marked 7d. Spend is delivered client charges this month against the projected monthly CRM budget. An empty ring means no comparable figures.</p>';
+  return campaignCards.selector()+'<div class="paceCards">'+data.map(m=>campaignCards.card(m)).join('')+'</div>'+
+    '<p class="financeKey">All-time CPM uses total spend and views through the selected date. Rolling windows include today (ET). Spend is delivered client charges this month against the projected monthly CRM budget. An empty ring means no comparable figures.</p>';
 }
 function glowHome(waitN,co,sl,campaignStatus){
   const data=activeFinancials();
@@ -1207,7 +1207,7 @@ function glowHome(waitN,co,sl,campaignStatus){
     .sort((a,b)=>b.u.waitingMin-a.u.waitingMin).slice(0,4);
   const link=(url,icon,label,count)=>`<a class="glowRow" href="#${url}">${icon}<b>${label}</b><em>${count}</em>↗</a>`;
   return `<div class="glowHead"><h1>${esc(hello())}, ${esc(first(S.settings?.ownerName||'Ty'))}</h1><span>${esc($('#pdate').textContent)}</span></div>
-    <div class="glowGrid">
+    ${campaignCards.selector()}<div class="glowGrid">
       ${focus?campaignCards.card(focus,true):'<div>No campaign data yet.</div>'}
       <div class="glowTasks">${link('capcut/reply',HI.chat,'Campaign replies &amp; reviews',waitN)}${link('coaches',HI.people,'Coaches server',co)}${link('slack',HI.out,'Slack &amp; DMs',sl)}<small>${esc(campaignStatus)}</small></div>
       <div class="glowOld"><h3>Longest waiting</h3>${oldest.map(({c,u})=>`<a class="glowRow" href="#${esc(c.id)}/${MINE.includes(c.id)?'reply':'inbox'}">${av(u.creator)}<div><b>${esc(u.creator)}</b><small>${esc(c.name)} · ${esc(u.message||'Attachment')}</small></div><span>${wait(u.waitingMin)}</span></a>`).join('')||'<span>No waiting replies in the latest data.</span>'}</div>
@@ -1252,7 +1252,7 @@ function vCampaign(id,sub){
     ...(id==='capcut'?[['approvals','Approvals',null],['scale','Offer 5/day',null],['mass','Mass message',null],['offboard','Ready to offboard',offList(c).length,offList(c).length>0]]:[]),...(cap?[['queue','Queue',null]]:[])];
   const cur=sub&&tabs.some(t=>t[0]===sub)?sub:'insights';
   let h=(id==='capcut'?ccBanner():'')+campaignCards.group(id,tabs,cur);
-  if(cur==='insights')h+=campaignCards.card(campaignCards.metric(c),true,true);
+  if(cur==='insights')h+=campaignCards.selector()+campaignCards.card(campaignCards.metric(c),true,true);
   h+=`<div class="bar" style="margin-top:-8px"><span class="hint">Analytics ${ago(c.scannedAt)} · ${id!=='yri'?'MCP messages · '+(c.messageCheckedAt?ago(c.messageCheckedAt):'no verified read yet'):'Discord audit '+(c.discordScannedAt?ago(c.discordScannedAt):'not scanned yet')}</span><span class="sp"></span>${id==='capcut'?'<button class="sm ghost" data-rescan="mine" title="Refresh CapCut via MCP">↻ My channels</button>':''}<button class="sm ghost" data-rescan="parts:dc.${id}">↻ Messages</button><button class="sm ghost" data-rescan="parts:lp.${id}">↻ Analytics</button></div>${id==='yri'&&!c.scannedAt?'<p class="hint" style="margin-top:-4px">No LaunchPoint analytics for YRI yet, so posting checks are empty. Replies come from Team Ty in the UGC University Discord.</p>':''}`;
   if(id!=='yri'&&['summary','caudit','tagged'].includes(cur))
     h+='<p class="hint">Browser audit history, reactions and legacy tags are frozen. Last browser audit · '+(c.discordScannedAt?ago(c.discordScannedAt):'unavailable')+'. Check the inbox for MCP messages.</p>';
@@ -1726,11 +1726,11 @@ let OVF='active';
 function campOverview(){
   const all=oversee().map(o=>({o,c:camp(o.id)})), act=all.filter(r=>r.o.active), rows=(OVF==='active'?act:all).sort((a,b)=>b.o.active-a.o.active);
   return `<div class="bar" style="margin:34px 0 14px"><h2 style="margin:0">Campaign performance</h2><select class="ovsel" id="ovsel"><option value="active" ${OVF==='active'?'selected':''}>Active (${act.length})</option><option value="all" ${OVF==='all'?'selected':''}>All (${all.length})</option></select><span class="sp"></span><a class="lk" href="#settings">Edit campaigns</a></div>
-  <div class="tw perf"><table><thead><tr><th>Campaign</th><th class="n">Creators</th><th class="n" title="See Campaign details for estimates and source dates">ACU</th><th class="n">30d CPM</th><th class="n">Target</th><th class="n" title="Launchpoint Pay projections, including CM seats">Est. pay / mo</th><th class="n" title="Creators waiting in LaunchPoint's application queue">Applications</th><th class="c">Waiting</th></tr></thead><tbody>${rows.map(({o,c})=>{
+  <div class="tw perf"><table><thead><tr><th>Campaign</th><th class="n">Creators</th><th class="n" title="See Campaign details for estimates and source dates">ACU</th><th class="n">${campaignCards.label()}</th><th class="n">Target</th><th class="n" title="Launchpoint Pay projections, including CM seats">Est. pay / mo</th><th class="n" title="Creators waiting in LaunchPoint's application queue">Applications</th><th class="c">Waiting</th></tr></thead><tbody>${rows.map(({o,c})=>{
     const f=campaignDetail.read(o.id).finance||{}, w=c?waitingOn(c).length:null, acu=acuOf(c);
     return `<tr class="${o.active?'':'off'}"><td><div class="cname"><span class="clogo">${esc((o.name.match(/\p{L}|\d/u)||['?'])[0].toUpperCase())}</span>${c&&o.active?`<a href="#${o.id}">${esc(o.name)}</a>`:esc(o.name)}<span class="tag ${ROLETAG[o.role]||''}">${esc(o.role)}</span>${o.active?'':'<span class="tag">Not active</span>'}</div></td>
       <td class="n">${c?c.creators.length:'—'}</td><td class="n" ><a class="lk" href="#${esc(o.id)}/insights">${acu}</a></td>
-      <td class="n">${campaignDetail.money(f.cost)}</td><td class="n">${campaignDetail.money(f.target)}</td><td class="n"><b>${campaignDetail.money(campaignDetail.read(o.id).pay?.projected)}</b></td><td class="n">${appCell(o.id)}</td>
+      <td class="n">${campaignDetail.money(campaignCards.costOf(f))}</td><td class="n">${campaignDetail.money(f.target)}</td><td class="n"><b>${campaignDetail.money(campaignDetail.read(o.id).pay?.projected)}</b></td><td class="n">${appCell(o.id)}</td>
       <td class="c">${c?`<span class="wpill ${w?'':'z'}">${w}</span>`:'—'}</td></tr>`}).join('')}</tbody></table></div>${lpDashCard()}`;
 }
 // Numbers read straight from the LaunchPoint dashboard (total spend ÷ views, every creator ever, removed ones included).

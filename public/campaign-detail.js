@@ -23,7 +23,7 @@ const campaignDetail=(()=>{
       return n?Math.round(100*n/rows.length)+'% · '+n+'/'+rows.length:'—';
     };
     const w=r?.series?.data?.[7],risks=[];
-    if(r?.terms?.target>0&&r.cost>r.terms.target)risks.push('CPM above target');
+    if(r?.terms?.target>0&&r.cost>r.terms.target)risks.push('30-day CPM above target');
     if(r&&!r.shared&&r.account?.deliveredGrossProfitCents<0)risks.push('negative monthly gross profit');
     if(w&&w.current.posts<w.previous.posts)risks.push('posts down week over week');
     return '<h3>Team accountability · 30 days</h3>'+

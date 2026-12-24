@@ -34,8 +34,18 @@ function target(contract){
 }
 function windowStats(rows){
   const views=total(rows,'views'),posts=total(rows,'posts'),spend=total(rows,'spendCents');
-  const costs=rows.map(r=>r.cpmTotals||{}),paidViews=total(costs,'views'),cost=total(costs,'spendCents');
-  return {views,posts,spend,cpm:paidViews>0&&num(cost)?1000*cost/paidViews:null};
+  return {views,posts,spend,cpm:views>0&&num(spend)?1000*spend/views:null};
+}
+// Launchpoint's cpmTotals are cumulative snapshots. Only daily spend and gains are additive.
+async function cpmPeriods(read,campaignId,day){
+  const startDate=shift(day,-60);
+  const {stats}=await read('get_campaign_performance',{campaignId,startDate,endDate:day,includeCpm:true,
+    fields:['stats.series.date','stats.series.posts','stats.series.views','stats.series.spendCents','stats.series.cpmTotals']});
+  const rows=stats?.series;
+  ok(rows?.length===61&&rows.every((r,i)=>r.date===shift(startDate,i)&&num(r.posts)&&num(r.views)));
+  const lifetime=r=>r?.views>0&&num(r.views)&&num(r.spendCents)?1000*r.spendCents/r.views:null;
+  const today=lifetime(rows.at(-1).cpmTotals),yesterday=lifetime(rows.at(-2).cpmTotals);
+  return {periods:{day,today,yesterday,week:windowStats(rows.slice(-7)).cpm,month:windowStats(rows.slice(-30)).cpm},data:trends(rows.slice(0,-1))};
 }
 function trends(series){
   const out={};
@@ -163,4 +173,4 @@ function build({list,extras=new Map(),audits,accounts,crm,series,notes,ranking,a
     loss:movers.filter(c=>c.deliveredGrossProfitCents<0).slice(0,6),wins:movers.filter(c=>c.deliveredGrossProfitCents>0).slice(-5).reverse(),
     covered:covered.length,auditProfit:total(covered,'deliveredGrossProfitCents')};
 }
-module.exports={date,shift,reader,permit,build,performance,directory,finance,ranks,requests,clientTargets,crmFields,target,trends,hash};
+module.exports={cpmPeriods,date,shift,reader,permit,build,performance,directory,finance,ranks,requests,clientTargets,crmFields,target,trends,hash};

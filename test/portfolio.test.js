@@ -103,7 +103,7 @@ test('full portfolio refresh reconciles CRM, ads, notes, a paused audit and perf
         contracts:[{contractId:'one',committedCents:1200,startsOn:'2026-12-01',endsOn:null,signedOn:'2026-12-01'}]};
       case 'get_crm_client_timeline':return {events:[{id:'x',source:'granola',body:'Client requested an update by Friday.'}]};
       case 'read_slack':return {results:{messages:[]}};
-      case 'get_campaign_performance':return {stats:{uniqueCreators:{current:4},series:Array.from({length:a.includeCpm?60:30},(_,i)=>({date:P.shift(a.startDate,i),posts:2,views:100}))}};
+      case 'get_campaign_performance':return {stats:{uniqueCreators:{current:4},series:Array.from({length:a.includeCpm?61:30},(_,i)=>({date:P.shift(a.startDate,i),posts:2,views:100}))}};
       default:throw Error('unexpected read');
     }
   };
@@ -117,4 +117,16 @@ test('full portfolio refresh reconciles CRM, ads, notes, a paused audit and perf
   assert.equal(v.rows[0].notes.requests.length,1);
   assert.equal(v.rows[0].series.data[7].current.posts,14);
   assert.equal(v.ranking.rows[0].rank,1);
+});
+test('CPM uses lifetime endpoints and separate rolling daily totals through today',async()=>{
+  const rows=Array.from({length:61},(_,i)=>({date:P.shift(today,i-60),posts:1,views:100,spendCents:i===60?101:1,
+    cpmTotals:{views:10000,spendCents:1000+i}}));
+  const read=async()=>({stats:{series:rows}});
+  const {periods,data}=await P.cpmPeriods(read,'campaign',today);
+  assert.equal(periods.today,106);assert.equal(periods.yesterday,105.9);
+  assert.equal(periods.week,107000/700);assert.equal(periods.month,130000/3000);
+  assert.equal(data[7].current.cpm,10);
+  rows[59].cpmTotals.views=0;
+  assert.equal((await P.cpmPeriods(read,'campaign',today)).periods.yesterday,null);
+  rows.pop();await assert.rejects(P.cpmPeriods(read,'campaign',today));
 });

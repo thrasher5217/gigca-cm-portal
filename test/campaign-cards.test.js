@@ -10,7 +10,7 @@ const card=(terms={},spend=2500,shared=false)=>financialCard({cost:320,account:{
 const c={id:'sample',name:'Example'};
 test('amounts use cents and comparable spend, including zero and overage',()=>{
   for (const [spend,percent] of [[0,'0%'],[2500,'25%'],[15000,'150%'],[null,'—']]){
-    const api=cards(card({},spend)),m=api.metric(c);
+    const api=cards({...card({},spend),periods:{today:320}}),m=api.metric(c);
     assert.equal(api.percent(m.ratio),percent);
     const html=api.card(m);
     assert.match(html,/3\.20/);assert.match(html,/4\.00/);assert.match(html,/100\.00/);
@@ -24,9 +24,10 @@ test('shared or invalid monthly scopes never yield percentages',()=>{
     contracts:[{contractId:'b',endsOn:'2026-12-03'}]},'2026-12-24');
   assert.equal(p.targets[0].otherContracts,true);
 });
-test('7d fallback is converted from dollars and carries its date',()=>{
-  const api=cards({cost:null}),m=api.metric({...c,views7d:10,cpm:2.5,scannedAt:'2026-12-22T12:00:00Z'});
-  assert.equal(m.cost,250);assert.match(api.card(m),/7d CPM/);assert.match(api.card(m),/CPM Dec 22/);
+test('default is lifetime through today, never substitute a shorter window',()=>{
+  const api=cards({cost:900,periods:{today:250,yesterday:240,day:'2026-12-24'}}),m=api.metric(c);
+  assert.equal(m.cost,250);assert.match(api.card(m),/All time · today CPM/);assert.match(api.card(m),/CPM through Dec 24/);
+  assert.equal(cards({cost:120}).metric({...c,cpm:1,views7d:100}).cost,null);
 });
 test('four groups retain deep links, urgent counts and secondary tools',()=>{
   const api=cards({}),tabs=['insights','reply','videos','summary','coach:Example','apps','cuts','mass'].map(k=>[k,k,k==='videos'?5:0,k==='videos']);

@@ -47,6 +47,7 @@ async function slackRequests(read,channel,now){
 function okMessages(messages){if(!Array.isArray(messages))throw Error('No Slack results')}
 function portfolio({call,extraSync,enabled,audits,programs=audits,signalsInput,clock=Date.now,sleep=pause}){
   const read=P.reader(call),extras=new Map(),crm=new Map(),notes=new Map(),series=new Map(),stats=new Map(),slack=new Map();
+  const periods=new Map();
   const health={},minute=60000;
   let list=[],accounts,ranking,busy,rankDay,started=false,rankCursor=0,rankRefresh=0;
   async function step(key,ttl,fn){
@@ -71,9 +72,6 @@ function portfolio({call,extraSync,enabled,audits,programs=audits,signalsInput,c
       });
       const client=(list.find(c=>c.id===p.id)||extras.get(p.id))?.clientId;
       if(client)clients.add(client);
-      await step('Trends · '+p.name,series.get(p.id)?.end===end?30*minute:0,async()=>{
-        series.set(p.id,{end,data:await P.performance(read,p.id,end,60)});
-      });
     }
     const auditedClients=new Set(clients);
     for(const p of programs()){
@@ -102,6 +100,14 @@ function portfolio({call,extraSync,enabled,audits,programs=audits,signalsInput,c
           before=r.nextCursor;
         }
         notes.set(clientId,{at:events[0]?.occurredAt,requests:P.requests(events).slice(0,24)});
+      });
+    }
+    for(const p of programs()){
+      if(!p.id)continue;
+      await step('CPM · '+p.name,periods.get(p.id)?.day===asOf?10*minute:0,async()=>{
+        const result=await P.cpmPeriods(read,p.id,asOf);
+        periods.set(p.id,result.periods);
+        series.set(p.id,{end,data:result.data});
       });
     }
     if(extraSync)await step('Campaign details',0,()=>extraSync({list,extras,healthy:!!list.length&&!health.Campaigns.failed}));
@@ -145,9 +151,11 @@ function portfolio({call,extraSync,enabled,audits,programs=audits,signalsInput,c
     const data=P.build({list,extras,audits:programs(),accounts,crm,series,notes,ranking,asOf});
     return Object.fromEntries(data.rows.map(r=>{
       const source=health['Mapping · '+r.name]||health.Campaigns;
-      const delayed=[health.Accounting,health.Campaigns,crmHealth(r.clientId),source].some(h=>h?.failed);
+      const h=health['CPM · '+r.name];
+      const delayed=[health.Accounting,health.Campaigns,crmHealth(r.clientId),source,h].some(h=>h?.failed);
       const card=financialCard(r,data.month,data.summary?.deliveryRefreshedAt,delayed,asOf);
-      return [r.cid,{...card,cpmAt:source?.at}];
+      const rates=periods.get(r.id);
+      return [r.cid,{...card,periods:rates?.day===asOf?rates:null,cpmAt:h?.at}];
     }));
   }
   return {refresh,view,financials,started:()=>started};

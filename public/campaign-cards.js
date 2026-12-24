@@ -1,12 +1,26 @@
 const campaignCards=(()=>{
   const cash=n=>Number.isFinite(n)?campaignDetail.money(n):'—';
+  let selected='today';
+  const options={today:'All time · today',yesterday:'All time · yesterday',week:'7 days',month:'30 days'};
+  const label=()=>options[selected]+' CPM';
+  const selector=()=>`<div class="cpmPeriods" role="group" aria-label="CPM period"><b>CPM</b>${Object.entries(options).map(([k,l])=>`<button type="button" data-cpm-window="${k}" aria-pressed="${selected===k}">${l}</button>`).join('')}</div>`;
+  document.addEventListener('click',e=>{
+    const k=e.target.closest('[data-cpm-window]')?.dataset.cpmWindow;
+    if(!Object.hasOwn(options,k))return;
+    selected=k;
+    render();
+    document.querySelector('[data-cpm-window="'+k+'"]')?.focus({preventScroll:true});
+  });
+  function costOf(f){
+    const n=f?.periods?.[selected];
+    return Number.isFinite(n)?n:null;
+  }
   function metric(c){
     const f=campaignDetail.read(c.id).finance||{};
-    const fallback=!Number.isFinite(f.cost)&&Number.isFinite(c.cpm)&&c.views7d>0;
-    const cost=fallback?c.cpm*100:f.cost;
+    const cost=costOf(f);
     const valid=Number.isFinite(cost)&&f.target>0;
     const ratio=!f.shared&&Number.isFinite(f.spend)&&f.monthly>0?100*f.spend/f.monthly:null;
-    return {...f,c,cost,ratio,cpmAt:fallback?c.scannedAt:f.cpmAt,period:fallback?'7d':'30d',over:valid?cost>f.target:null,
+    return {...f,c,cost,ratio,period:options[selected],over:valid?cost>f.target:null,
       gap:valid?cost/f.target-1:null};
   }
   function percent(n){
@@ -28,7 +42,7 @@ const campaignCards=(()=>{
     const status=m.state==='paused'?'Paused':over===null?'':over?'Above target':'On target';
     const note=c.id==='yri'&&!m.month?'No linked Launchpoint campaign':m.note;
     const stamp=t=>new Date(t).toLocaleString('en-US',{month:'short',day:'numeric',timeZone:'America/New_York'});
-    const dates=[m.cpmAt&&Number.isFinite(cost)?'CPM '+stamp(m.cpmAt):'',m.at?'Accounting '+stamp(m.at):''].filter(Boolean);
+    const dates=[m.periods?.day&&Number.isFinite(cost)?'CPM through '+stamp(Date.parse(m.periods.day+'T12:00Z')-(selected==='yesterday'?86400000:0)):'',m.at?'Accounting '+stamp(m.at):''].filter(Boolean);
     const legend=[m.delayed?'Refresh delayed':'',note,...dates].filter(Boolean).join(' · ');
     return `<a class="moneyCard ${hero?'focusCard':''}" href="#${detail?'campaigns':esc(c.id)+'/insights'}">
       <div class="moneyTop"><b>${esc(c.name)}</b>${status?`<span class="moneyStatus ${status==='Paused'?'':over?'above':'within'}">${status}</span>`:''}<span>${detail?'All campaigns ↗':'↗'}</span></div>
@@ -61,5 +75,5 @@ const campaignCards=(()=>{
     return '<div class="campaignBar"><div role="navigation" aria-label="Campaign sections">'+links+'</div>'+select+'</div>';
   }
   document.addEventListener('change',e=>{if(e.target.matches('[data-campaign-view]'))location.hash=e.target.value});
-  return {metric,card,group,percent};
+  return {metric,card,group,percent,selector,label,costOf};
 })();

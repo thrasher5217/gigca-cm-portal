@@ -84,3 +84,12 @@ body{font-size:15px;line-height:1.55}
 .campaignBar a[aria-current] small.hot{color:inherit}
 
 #view>.focusCard .moneyTop>span:last-child{font-size:13px;text-align:right}
+.cpmPeriods{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin:0 0 18px}
+.cpmPeriods b{font-size:14px;margin-right:8px}
+.cpmPeriods button{padding:8px 13px;border:1px solid var(--line2);border-radius:10px;color:var(--t2);background:var(--s1);font-size:14px}
+.cpmPeriods button[aria-pressed=true]{background:var(--acc);color:var(--bg);border-color:var(--acc);font-weight:750}
+@media(max-width:600px){
+ .cpmPeriods{display:grid;grid-template-columns:1fr 1fr}
+ .cpmPeriods b{grid-column:1/-1}
+ .cpmPeriods button{font-size:13px;padding:9px 3px;white-space:normal}
+}

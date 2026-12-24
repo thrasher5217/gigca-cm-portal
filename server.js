@@ -645,7 +645,7 @@ const workConfig={enabled:()=>!!PASS,load:()=>readJson(workFile,{}),save:value=>
     const observed=campaignDetails();
     const coverage=view.rows.map(r=>{
       const d=observed[r.cid];
-      return {team:!!d?.pay?.people.length,formats:!!d?.formats,notion:!!d?.links?.length,audits:!!d?.calls?.length,sentiment:!!d?.sentiment?.label,cpm:Number.isFinite(d?.finance?.cost),budget:!!d?.finance?.monthly,spend:Number.isFinite(d?.finance?.spend)};
+      return {team:!!d?.pay?.people.length,formats:!!d?.formats,notion:!!d?.links?.length,audits:!!d?.calls?.length,sentiment:!!d?.sentiment?.label,cpm:Number.isFinite(d?.finance?.periods?.today),cpmWindows:['today','yesterday','week','month'].map(k=>Number.isFinite(d?.finance?.periods?.[k])),budget:!!d?.finance?.monthly,spend:Number.isFinite(d?.finance?.spend)};
     });
     return {...workLink.summary(view,queue.items),priorities,coverage};
   }};
