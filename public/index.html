@@ -866,9 +866,10 @@ function audit(c,name,tf=TF){
   const g=groupCpm(cr.map(r=>src?(r.x.rng&&r.x.rng[src]?[r.x.rng[src].cpm,r.x.rng[src].v]:[null,0]):[r.x.cpm,r.x.views7d]));
   if(CUSTR)add({k:'cpm',label:`Coach group CPM under ${money(tgt)}`,state:'na',v:'n/a',detail:"LaunchPoint CPM isn't collected for custom dates. Use 7 days, Last week or 30 days for CPM."});
   else add({k:'cpm',label:`Coach group CPM under ${money(tgt)}`,state:g==null?'na':g<=tgt?'ok':'warn',v:g==null?(src&&!cr.some(r=>r.x.rng)?'next scan':'no views'):money(g),detail:g==null?(src&&!cr.some(r=>r.x.rng)?'Per-timeframe CPM arrives with the next full scan':'No views in this window'):money(g)+(WK&&g<tgt?' · under target, removes a strike':''),bonus:WK&&g!=null&&g<tgt});
-  if(!S.sample&&c.id!=='yri'&&!(Date.parse(c.discordScannedAt)>=t1)){
+  const end=Math.min(t1,now),grace=c.id==='yri'&&end===now?3*H:0;
+  if(!S.sample&&!(scanAt<=now&&Date.parse(c.discordScannedAt)>=end-grace)){
     for(const k of checks)if(['reply','median','checkins','contact'].includes(k.k)){
-      Object.assign(k,{state:'na',v:'unmeasured',detail:'No browser audit covering this period. See the inbox for current MCP messages.',rows:[],items:[],strike:null});
+      Object.assign(k,{state:'na',v:'unmeasured',detail:'No browser audit covering this period. Check the last successful inbox update.',rows:[],items:[],strike:null});
     }
   }
   const counts={};cr.forEach(r=>counts[r.s.k]=(counts[r.s.k]||0)+1);
@@ -883,7 +884,7 @@ function nowChecks(c,name){
   add({k:'first',label:'Nobody past the 5-day first-post deadline',state:ns.length?'bad':'ok',v:String(ns.length),detail:ns.length?plural(ns.length,'creator')+' past day 5 with no first post':'Nobody',items:ns.map(r=>`${nm(r)} · day ${r.x.daysOnCampaign}`)});
   const quiet=Object.entries(chans).filter(([id,v])=>v.coach===name&&!v.general&&crCh.has(id)&&snow(id)&&now-snow(id)>48*H&&(!v.lastStaffMsgAt||now-new Date(v.lastStaffMsgAt)>48*H));
   add({k:'quiet',label:'Every creator heard from the coach in the last 48h',state:!(c.discordScannedAt||S.sample)?'na':quiet.length?'warn':'ok',v:String(quiet.length),detail:quiet.length?plural(quiet.length,'creator')+' with no coach message in 48h+':'Everyone',items:quiet.map(([id,v])=>`#${v.name} · ${v.lastStaffMsgAt?ago(v.lastStaffMsgAt):'never'}`)});
-  if(!S.sample&&c.id!=='yri')return out.filter(k=>k.k!=='quiet');
+  if(!S.sample&&(c.id!=='yri'||!(now-Date.parse(c.discordScannedAt)<=3*H)))return out.filter(k=>k.k!=='quiet');
   return out;
 }
 function fullAudit(c,name,tf=TF){const a=audit(c,name,tf),n=nowChecks(c,name);a.now=n;a.all=[...a.checks,...n];a.strikes=[...a.strikes,...n.filter(k=>k.strike).map(k=>k.strike)];a.bad+=n.filter(k=>k.state==='bad').length;a.warn+=n.filter(k=>k.state==='warn').length;return a}
@@ -1785,7 +1786,7 @@ function vSettings(){
   <h2>Check-in texts</h2><div class="card">${pingCard()}</div>
   <h2>Check-in nudges to your CapCut creators</h2><div class="card">${nudgeCard()}</div>
   <h2>Text alerts (Twilio)</h2><div class="card">${textCard()}</div>
-  <h2>Ask the portal</h2><div class="card"><div class="hint">${S.chat&&S.chat.enabled?'The Ask button (bottom right) is on. It answers from the data the portal holds.':'The Ask button needs an Anthropic API key: add <b>ANTHROPIC_API_KEY</b> in Railway → your service → Variables, then redeploy.'}</div></div>`;
+  <h2>Ask Opswork</h2><div class="card"><div class="hint">${opsHint()} ${S.chat?.paired?'<button class="sm" id="disconnectAnswers">Disconnect answers</button>':''}</div></div>`;
 }
 
 /* ---------- Ty's requests to CMs and coaches ---------- */
@@ -1973,9 +1974,11 @@ function pingCard(){
 let ASKQ='', ASKC='', ASKHIDE=false;
 const hello=()=>{const h=+new Date().toLocaleString('en-US',{hour:'numeric',hourCycle:'h23',timeZone:'America/Chicago'});return h<5?'Up late':h<12?'Good morning':h<17?'Good afternoon':'Good evening'};
 function askSuggestions(){
-  const act=oversee().filter(o=>o.active).map(o=>({o,c:camp(o.id)})).filter(r=>r.c), mine=act.find(r=>MINE.includes(r.o.id)), ov=act.filter(r=>!MINE.includes(r.o.id));
-  const worst=ov.slice().sort((a,b)=>b.c.unanswered.length-a.c.unanswered.length)[0];
-  return ['Which coach is slowest to reply this week?',mine?`How did ${mine.o.name} do last week?`:null,worst?`Who should I cut on ${worst.o.name}?`:null,S.calendar&&S.calendar.today?"What's on my calendar today?":'What needs my attention first today?',act.some(r=>r.c.formatViews)?'Which format gets the most views?':'Which campaign is furthest over its CPM target?'].filter(Boolean);
+  return ['What needs my attention today?', 'Which campaigns need follow-up?', 'Help me plan my day'];
+}
+function opsHint(){
+  return !S.chat?.paired?'Connect the Opswork answer service on your Mac to ask a question.':
+    !S.chat.enabled?'Opswork is offline. Check the service on your Mac.':'Ask a question or get help with a draft.';
 }
 // Small, safe Markdown: paragraphs, **bold**, *italic*, `code`, bullet/numbered lists, tables. Everything is escaped first.
 function md(t){
@@ -1996,17 +1999,17 @@ const dataAge=()=>{const t=[...S.campaigns.map(c=>c.messageCheckedAt||c.discordS
 function ansLinks(text,c){const ids=new Set(c?[c]:[]);oversee().forEach(o=>{if(new RegExp('\\b'+o.name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/\s*\(.*\)/,'')+'\\b','i').test(text))ids.add(o.id)});
   return [...ids].filter(id=>camp(id)).slice(0,3).map(id=>`<a href="#${id}">Open ${esc(NAMES[id]||id)} →</a>`).join('')}
 function askHome(){
-  const on=S.chat&&S.chat.enabled, act=oversee().filter(o=>o.active&&camp(o.id)), da=dataAge();
+  const on=S.chat&&S.chat.enabled, act=oversee().filter(o=>o.active&&camp(o.id));
   const pick=`<select class="apill" id="askc" title="Focus the answer on one campaign"><option value="">All campaigns</option>${act.map(o=>`<option value="${esc(o.id)}" ${ASKC===o.id?'selected':''}>${esc(o.name)}</option>`).join('')}</select>`;
-  const box=(ph,big)=>`<form class="abox" id="askform"><textarea id="askq" rows="${big?2:1}" placeholder="${esc(on?ph:live?'Ask is off: add ANTHROPIC_API_KEY in Railway to turn it on':'Preview: Ask works on the live portal')}" ${on&&!CHATBUSY?'':'disabled'}>${esc(ASKQ)}</textarea>
-    <div class="arow">${pick}${da?`<span class="apill age" title="The newest scan the answers can use">↻ Data from ${esc(ago(da))}</span>`:''}<button class="asend" id="asksend" aria-label="Ask" ${on&&!CHATBUSY&&ASKQ.trim()?'':'disabled'}>↑</button></div></form>`;
-  if(!CHAT.length||ASKHIDE)return `<div class="ask"><div class="hello"><span class="spk">✦</span>Ask GigaCM</div>
-    <div class="asub">Ask anything about your campaigns, coaches, creators or today's schedule.</div>${box('Ask about a campaign, a coach, a creator…',true)}
+  const box=(ph,big)=>`<form class="abox" id="askform"><textarea id="askq" maxlength="2000" rows="${big?2:1}" placeholder="${esc(on?ph:opsHint())}" ${on&&!CHATBUSY?'':'disabled'}>${esc(ASKQ)}</textarea>
+    <div class="arow">${pick}<span class="apill age">${on?'Opswork online':'Offline'}</span><button class="asend" id="asksend" aria-label="Ask Opswork" ${on&&!CHATBUSY&&ASKQ.trim()?'':'disabled'}>↑</button></div></form>`;
+  if(!CHAT.length||ASKHIDE)return `<div class="ask"><div class="hello"><span class="spk">✦</span>Ask Opswork</div>
+    <div class="asub">${opsHint()}</div>${box('Ask Opswork anything…',true)}
     <div class="achips">${CHAT.length&&ASKHIDE?`<span class="achip" data-askshow="1">↩ Back to your conversation (${plural(CHAT.filter(m=>m.role==='user').length,'question')})</span>`:''}${askSuggestions().map(q=>`<span class="achip" data-askchip="${esc(q)}">${esc(q)}</span>`).join('')}</div>
-    <div class="anote">Answers come from the portal's data: LaunchPoint, Discord scans, audits, your calendar and the daily brief.</div></div>`;
-  return `<div class="aconv"><div class="ahead"><span class="spk s">✦</span><b>Ask GigaCM</b><span class="sp"></span><button class="sm ghost" data-asknew="1">＋ New chat</button><button class="sm ghost" data-askhide="1">Hide</button></div>
-    <div id="asklog">${CHAT.map((m,i)=>m.role==='user'?`<div class="amsg u"><div>${esc(m.content)}</div></div>`:`<div class="amsg a"><span class="spk s">✦</span><div class="amd">${m.err?`<p class="err">${esc(m.content)}</p>`:md(m.content)}${m.err?'':`${m.at?`<div class="asrc">From portal data · newest scan ${esc(ago(m.at))} when asked</div>`:''}<div class="aacts"><button data-askcopy="${i}">Copy</button>${ansLinks(m.content,m.c)}</div>`}</div></div>`).join('')}
-    ${CHATBUSY?'<div class="amsg a"><span class="spk s">✦</span><div class="athink"><span class="adots"><i></i><i></i><i></i></span>Thinking…</div></div>':''}</div>
+    <div class="anote">Private Q&amp;A on your Mac · Uses the portfolio summary and this conversation. No actions are taken.</div></div>`;
+  return `<div class="aconv"><div class="ahead"><span class="spk s">✦</span><b>Ask Opswork</b><span class="sp"></span><button class="sm ghost" data-asknew="1">＋ New chat</button><button class="sm ghost" data-askhide="1">Hide</button></div>
+    <div id="asklog">${CHAT.map((m,i)=>m.role==='user'?`<div class="amsg u"><div>${esc(m.content)}</div></div>`:`<div class="amsg a"><span class="spk s">✦</span><div class="amd">${m.err?`<p class="err">${esc(m.content)}</p>`:md(m.content)}${m.err?'':`${m.at?`<div class="asrc">Opswork · ${esc(ago(m.at))}</div>`:''}<div class="aacts"><button data-askcopy="${i}">Copy</button>${ansLinks(m.content,m.c)}</div>`}</div></div>`).join('')}
+    ${CHATBUSY?'<div class="amsg a"><span class="spk s">✦</span><div class="athink"><span class="adots"><i></i><i></i><i></i></span>Asking Opswork…</div></div>':''}</div>
     ${box('Ask a follow-up…',false)}</div>`;
 }
 
@@ -2043,16 +2046,16 @@ function renderRespBar(){
     <div class="r"><span>Answered, last 24h</span><b class="grn">${s.R}</b></div>
     <div class="hint" style="margin-top:6px">Answered = ${s.cap} CapCut replies seen by the scans + ${s.sends} sent from the portal since + ${s.reads} marked read. It updates with every scan.</div>`;
 }
-/* ---------- Ask the portal (chat) ---------- */
+/* ---------- Ask Opswork (chat) ---------- */
 let CHAT=[], CHATOPEN=false, CHATBUSY=false;
 const mdLite=t=>esc(t).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/^[-•] (.*)$/gm,'<span class="cb">• $1</span>').replace(/\n/g,'<br>');
 function renderChat(){
   let el=$('#chatpanel'); if(!el){el=document.createElement('div');el.id='chatpanel';document.body.appendChild(el)}
   const on=S.chat&&S.chat.enabled;
-  if(!CHATOPEN){el.innerHTML=route().v==='today'?'':'<button class="chatfab" data-chat="open" aria-label="Ask the portal">Ask</button>';return}
-  el.innerHTML=`<div class="chatbox" role="dialog" aria-label="Ask the portal"><div class="chathead"><b>Ask about your campaigns</b><span class="sp"></span>${CHAT.length?'<button class="sm ghost" data-chat="clear">Clear</button>':''}<button class="sm ghost" data-chat="close" aria-label="Close">×</button></div>
-    <div class="chatlog" id="chatlog">${CHAT.length?CHAT.map(m=>`<div class="cm ${m.role}">${m.role==='user'?esc(m.content):m.err?'⚠ '+esc(m.content):md(m.content)}</div>`).join(''):`<div class="hint">${on?'Ask anything about a campaign, coach or creator. Answers come from what the portal has on hand (LaunchPoint, Discord scans, audits, the daily brief).<br><br>Try: “Which Artlist coach is slowest to reply?” or “How did CapCut do last week?”':live?'Not set up yet: add ANTHROPIC_API_KEY in Railway → Variables, then redeploy.':'Preview mode: chat works on the live portal.'}</div>`}${CHATBUSY?'<div class="cm assistant faint">Thinking…</div>':''}</div>
-    <form class="chatin" id="chatform"><input id="chatq" placeholder="${on?'Ask a question…':'Chat is off'}" ${on&&!CHATBUSY?'':'disabled'} autocomplete="off"><button class="pri sm" ${on&&!CHATBUSY?'':'disabled'}>Ask</button></form></div>`;
+  if(!CHATOPEN){el.innerHTML=route().v==='today'?'':'<button class="chatfab" data-chat="open" aria-label="Ask Opswork">Ask Opswork</button>';return}
+  el.innerHTML=`<div class="chatbox" role="dialog" aria-label="Ask Opswork"><div class="chathead"><b>Ask Opswork</b><span class="sp"></span>${CHAT.length?'<button class="sm ghost" data-chat="clear">Clear</button>':''}<button class="sm ghost" data-chat="close" aria-label="Close">×</button></div>
+    <div class="chatlog" id="chatlog">${CHAT.length?CHAT.map(m=>`<div class="cm ${m.role}">${m.role==='user'?esc(m.content):m.err?'⚠ '+esc(m.content):md(m.content)}</div>`).join(''):`<div class="hint">${opsHint()}</div>`}${CHATBUSY?'<div class="cm assistant faint">Asking Opswork…</div>':''}</div>
+    <form class="chatin" id="chatform"><input id="chatq" maxlength="2000" placeholder="${on?'Ask Opswork…':'Opswork offline'}" ${on&&!CHATBUSY?'':'disabled'} autocomplete="off"><button class="pri sm" ${on&&!CHATBUSY?'':'disabled'}>Ask</button></form></div>`;
   const lg=$('#chatlog');if(lg)lg.scrollTop=lg.scrollHeight;
   const q=$('#chatq');if(q&&!CHATBUSY)q.focus();
 }
@@ -2062,7 +2065,18 @@ async function askChat(question,c){
   ASKHIDE=false;CHAT.push({role:'user',content:question});CHATBUSY=true;askRefresh();
   try{const hist=CHAT.slice(0,-1).filter(m=>!m.err).slice(-12).map(m=>({role:m.role,content:m.content}));
     const r=await fetch('api/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question,history:hist,campaign:c?NAMES[c]||c:undefined})}),j=await r.json();
-    CHAT.push(r.ok?{role:'assistant',content:j.answer,at:dataAge(),c}:{role:'assistant',content:j.error||'Something went wrong',err:true});}
+    let result=j;
+    if(r.status===202){
+      const until=Date.now()+185000;
+      while(Date.now()<until){
+        await new Promise(resolve=>setTimeout(resolve,1800));
+        const reply=await fetch('api/ask/'+encodeURIComponent(j.id),{cache:'no-store'});
+        result=await reply.json();
+        if(reply.status!==202)break;
+      }
+    }
+    CHAT.push(result.answer?{role:'assistant',content:result.answer,at:new Date().toISOString(),c}:
+      {role:'assistant',content:result.error||'Opswork timed out. Please ask again.',err:true});}
   catch(e){CHAT.push({role:'assistant',content:'Could not reach the portal server.',err:true})}
   CHATBUSY=false;askRefresh();
 }
@@ -2785,7 +2799,7 @@ document.addEventListener('click',async e=>{
   const t=e.target.closest('[data-txsave],[data-txtest],[data-videofolder],[data-videoscope],[data-todevin],[data-coachmcp],[data-coachread],[data-rescan],[data-recheck],[data-copyreply],[data-welcome],[data-copyta],[data-bulk],[data-cancel],[data-fc],[data-ff],[data-who],[data-tf],[data-markread],[data-unread],[data-showread],[data-sendreply],[data-sendcoach],[data-cof],[data-sendwelcome],[data-rank],[data-clearq],[data-rcamp],[data-runaudit],[data-openmenu],[data-fullaudit],[data-jobinfo],[data-jobclose],[data-jobstop],[data-det],[data-detclose],[data-dismiss],[data-brief],[data-chat],[data-savesettings],[data-resetsettings],[data-mmsend],[data-mmreset],[data-offboard],[data-calday],[data-ccheck],[data-ccsave],[data-fvw],[data-askchip],[data-asknew],[data-askhide],[data-askshow],[data-askcopy],[data-payopen],[data-saverates],[data-apsave],[data-vasave],[data-vapprnow],[data-dvsave],[data-dvnow],[data-ccpause],[data-lpdash],[data-tssave],[data-tstest],[data-nusave],[data-mcsave],[data-awsave],[data-pgsave],[data-pgtest],[data-pgprev],[data-incopen],[data-fmc],[data-fmf],[data-fmopen],[data-fmrefresh],[data-savetpl],[data-weeklysend],#mm_send,#scanbtn,#runparts')||e.target, d=t.dataset||{};
   if(d.dismiss){e.preventDefault();const ids=d.dismiss.split(',');(S.queue||[]).forEach(a=>{if(ids.includes(a.id))a.dismissed=true});render();
     if(live)try{const r=await fetch('api/actions/dismiss',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids})});if(!r.ok)throw 0;await load()}catch(err){toast('Could not clear it')}return}
-  if(d.chat){if(d.chat==='open')CHATOPEN=true;else if(d.chat==='close')CHATOPEN=false;else if(d.chat==='clear')CHAT=[];renderChat();return}
+  if(d.chat){if(d.chat==='open')CHATOPEN=true;else if(d.chat==='close')CHATOPEN=false;else if(d.chat==='clear'&&!CHATBUSY)CHAT=[];renderChat();return}
   if(d.brief){if(await act([{type:'brief',...(d.brief==='evening'?{mode:'evening'}:{})}])){toast(live?'Brief queued · the Mac Mini writes it in a few minutes':'Queued (preview)');render()}return}
   if(d.savesettings){if(!live){toast('Preview: not saved');return}try{const r=await fetch('api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({campaigns:SET})}),j=await r.json();if(!r.ok)throw new Error(j.error);SET=null;toast('Saved');await load()}catch(err){toast('Could not save: '+err.message)}return}
   if(d.resetsettings){SET=null;render();return}
@@ -2795,8 +2809,14 @@ document.addEventListener('click',async e=>{
   if(e.target.closest('#respbar')){RESPOPEN=!RESPOPEN;renderRespBar();return}
   if(RESPOPEN&&!e.target.closest('#resppop')){RESPOPEN=false;renderRespBar()}
   if(d.fvw){FVW=d.fvw;render();return}
-  if(d.askchip){if(!(S.chat&&S.chat.enabled))return toast(live?'Ask is off: add ANTHROPIC_API_KEY in Railway':'Preview: Ask works on the live portal');if(!CHATBUSY)askChat(d.askchip,ASKC);return}
-  if(d.asknew){CHAT=[];ASKQ='';ASKHIDE=false;askRefresh();return}
+  if(d.askchip){if(!(S.chat&&S.chat.enabled))return toast(opsHint());if(!CHATBUSY)askChat(d.askchip,ASKC);return}
+  if(t.id==='disconnectAnswers'){
+    if(!confirm('Disconnect Ask Opswork? The portfolio link stays connected.'))return;
+    const r=await fetch('api/ops-work/answer-revoke',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    if(r.ok){CHAT=[];await load()}else toast('Could not disconnect Opswork');
+    return;
+  }
+  if(d.asknew){if(CHATBUSY)return toast('Wait for the current answer.');CHAT=[];ASKQ='';ASKHIDE=false;askRefresh();return}
   if(d.askhide){ASKHIDE=true;render();return}
   if(d.askshow){ASKHIDE=false;askRefresh();return}
   if(d.askcopy){const m=CHAT[+d.askcopy];if(m&&await copy(m.content))toast('Answer copied');return}

@@ -155,3 +155,57 @@ test('cold MCP batch replays unanswered questions and clears old replies across 
   assert.equal(c.unanswered[0].waitingMin,2880);
   assert.equal(c.tagged.length,0);
 });
+
+test('a new MCP inbox is usable without scoring missing browser evidence',()=>{
+  const source=fs.readFileSync(require.resolve('../server'),'utf8');
+  const campaign={id:'artlist',creators:[{lpCoach:'Coach'}],unanswered:[],discord:{coachStats:{Coach:{resp:[],checkins:[]}}}};
+  const ctx={STATE:'fixture',readJson:()=>({campaigns:[campaign]}),MINE:[],
+    messages:{view:state=>({...state,messageSync:{artlist:'ok'},campaigns:[{...campaign,unanswered:[{coach:'Coach',waitingMin:930}]}]})},
+    chiDate:()=> '2026-12-24',auditPeriod:()=>({kind:'7d',t0:1,t1:2}),med:()=>null};
+  vm.runInNewContext(source.slice(source.indexOf('function auditDigest('),source.indexOf('// The Mac Mini reports where')),ctx);
+  const result=ctx.auditDigest().campaigns[0];
+  assert.equal(result.waitingCount,1);
+  assert.equal(result.coaches[0].waitingOver15hNow,1);
+  assert.equal(result.coaches[0].checkinsHit,null);
+  assert.equal(result.coaches[0].repliesLastWeek,null);
+  ctx.messages.view=state=>state;
+  assert.equal(ctx.auditDigest().campaigns[0].waitingCount,null);
+});
+
+test('a full claim with a fresh Coaches map sends only YRI and Slack to the Mini',async()=>{
+  const src=fs.readFileSync(require.resolve('../server'),'utf8');
+  let queue=[{id:'full',type:'rescan',scope:'all',status:'pending'}],response,claim;
+  const campaigns=['capcut','artlist','creatify','melius','stash','atria','astrocade'].map(id=>({id,active:true}));
+  const seen=[];
+  const ctx={...require('../scan-plan'),SCHEDULE:{minute:43,hours:[]},
+    app:{post:(_,auth,h)=>claim=h},runnerAuth:()=>{},RUNNER:1,QUEUE:2,SETTINGS:3,
+    readJson:()=>({}),writeJson:(k,v)=>{if(k===2)queue=structuredClone(v)},getQueue:()=>structuredClone(queue),
+    getSettings:()=>({campaigns}),ccPaused:()=>false,supportRouting:{claim:()=>null},mineCfg:()=>({hours:[]}),
+    dueSlot:()=>null,chiParts:()=>({}),syncLp:()=>{},coachesStatus:{sidebarAt:new Date().toISOString()},
+    queueMicrotask,lpMcp:{enabled:()=>true},videos:{poll:()=>{}},getState:()=>({}),
+    messages:{poll:async id=>{seen.push(id);return true},view:()=>({messageSync:Object.fromEntries(campaigns.map(c=>[c.id,'ok']))})}};
+  const section=(start,end)=>src.slice(src.indexOf(start),src.indexOf(end,src.indexOf(start)));
+  vm.runInNewContext(section('const CAMPS =','const MINE =')+section('const PART =','// Full scans at')+
+    section("app.post('/api/runner/claim'","app.post('/api/runner/finish'"),ctx);
+  claim({body:{}},{json:r=>response=r});
+  await new Promise(r=>setImmediate(r));
+  assert.equal(response.scope,'parts:dc.yri,slack');
+  assert.deepEqual(seen,campaigns.map(c=>c.id));
+  assert.deepEqual(queue[0].waitingFor,['browser']);
+});
+
+test('YRI needs recent browser evidence, and a coach with no stats is not scored',()=>{
+  const src=fs.readFileSync(require.resolve('../server'),'utf8'),now=Date.now();
+  const campaign={id:'yri',creators:[{lpCoach:'New'}],discord:{coachStats:{Old:{resp:[],checkins:[]}}}};
+  const ctx={STATE:'fixture',readJson:()=>({campaigns:[campaign]}),MINE:[],messages:{view:state=>state},
+    chiDate:()=> '2026-12-24',auditPeriod:()=>({kind:'7d',t0:now-7*86400000,t1:now}),med:()=>null};
+  vm.runInNewContext(src.slice(src.indexOf('function auditDigest('),src.indexOf('// The Mac Mini reports where')),ctx);
+  const audit=age=>{campaign.discordScannedAt=new Date(now-age).toISOString();return ctx.auditDigest().campaigns[0]};
+  const old=audit(86400000);
+  assert.equal(old.waitingCount,null);
+  assert(old.coaches.every(c=>c.repliesLastWeek===null&&c.checkinsHit===null));
+  const fresh=audit(3600000);
+  assert.equal(fresh.waitingCount,0);
+  assert.equal(fresh.coaches.find(c=>c.name==='New').checkinsHit,null);
+  assert.equal(fresh.coaches.find(c=>c.name==='Old').checkinsHit,0);
+});
