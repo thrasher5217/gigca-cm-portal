@@ -53,6 +53,7 @@ const portfolioPage=(()=>{
       <td class="${tone(p)}">${cash(p)}<small>${!Number.isFinite(p)?'Unavailable':r.shared?'Client total':p>0?'Profitable':p<0?'Loss':'Break-even'}</small></td>
       <td>${nfmt(w?.current.posts)}<small>${change(w?.current.posts,w?.previous.posts)} vs prior</small></td>
       <td>${nfmt(w?.current.views)}<small>${change(w?.current.views,w?.previous.views)} vs prior</small></td>
+      <td>${esc(campaignDetail.sentimentLabel(data.details?.[r.cid]?.sentiment))}</td>
       <td><button data-pfq="${esc(r.cid)}" class="pfbell ${pending(r)?'flag':''}" aria-label="Replies for ${esc(r.name)}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 10a7 7 0 0 1 14 0v5l2 3H3l2-3zM10 20q2 4 4 0"/></svg> ${pending(r)}</button></td></tr>`;
   }
   function card(text,meta,action=''){
@@ -94,7 +95,7 @@ const portfolioPage=(()=>{
     const a=r.account;
     return `<div class="card pfdetail" id="pfdetail"><div class="bar"><h2>${esc(r.name)}</h2><span class="sp"></span>${r.id?`<a href="https://internal.launchpointhq.com/internal-dashboard/campaigns/${esc(r.id)}" target="_blank" rel="noopener noreferrer">Launchpoint ↗</a>`:''}</div>
       <p class="hint">${r.shared?'Shared or unverified allocation. All financial figures here are for the client.':'Client accounting · month to date'} Creator pay ${cash(a?.creatorPayCents)} · Coach pay ${cash(a?.coachPayCents)} · Gross margin ${pct(a?.deliveredGrossProfitCents,a?.deliveredChargedCents)}</p>
-      ${trend(r)}<div class="bar pfbuttons">${[['work','Actions & blockers'],['insights','Campaign details'],['messages','Replies · '+pending(r)],['requests','Client requests']].map(([k,l])=>`<button data-pfp="${k}" class="${panel===k?'pri':''}">${l}</button>`).join('')}</div>
+      ${trend(r)}${campaignDetail.sentiment(data.details?.[r.cid]?.sentiment)}<div class="bar pfbuttons">${[['work','Actions & blockers'],['insights','Campaign details'],['messages','Replies · '+pending(r)],['requests','Client requests']].map(([k,l])=>`<button data-pfp="${k}" class="${panel===k?'pri':''}">${l}</button>`).join('')}</div>
       ${panel==='insights'?campaignDetail.render(data.details?.[r.cid],r):panel==='work'?work(r):panel==='messages'?replies(r):tracking(r)}</div>`;
   }
   function company(){
@@ -128,7 +129,7 @@ const portfolioPage=(()=>{
       ${kpi('Replies to check',data.discordAt||data.slackAt?data.rows.reduce((n,x)=>n+pending(x),0):'—','Discord & Slack')}</div>
       <div class="bar pfbuttons">${['All','Questions','Losses'].map(x=>`<button data-pff="${x}" class="${filter===x?'pri':''}">${x}</button>`).join('')}<span class="sp"></span>
       ${[1,7,30].map(x=>`<button data-pfd="${x}" class="${days===x?'pri':''}">${x}d</button>`).join('')}</div>
-      <div class="tw"><table><thead><tr><th>Campaign</th><th>Monthly target</th><th>Delivered MTD</th><th>30d CPM / target</th><th>Gross profit</th><th>Posts</th><th>Views</th><th>Replies</th></tr></thead><tbody>${rows.map(row).join('')}</tbody></table></div>
+      <div class="tw"><table><thead><tr><th>Campaign</th><th>Monthly target</th><th>Delivered MTD</th><th>30d CPM / target</th><th>Gross profit</th><th>Posts</th><th>Views</th><th>Client sentiment</th><th>Replies</th></tr></thead><tbody>${rows.map(row).join('')}</tbody></table></div>
       <p class="hint">Click a campaign to inspect it. Monthly target uses signed CRM terms divided by calendar months or 30-day equivalents. Open terms use one month. Client totals can repeat across campaigns and only count once when fully covered. Gross profit excludes company overhead. A dash means unavailable.</p>
       ${data.rows.some(x=>x.shared||!x.account)?no('Excluded from audit subtotal · '+esc(data.rows.filter(x=>!x.account||!x.inSubtotal).map(x=>x.name).join(', ')||'None')):''}
       ${details(r)}${companyImpact.render(data.impact)}${company()}

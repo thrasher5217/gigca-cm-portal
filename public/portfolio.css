@@ -37,3 +37,7 @@
 .reviewBlock .bar {flex-wrap:wrap;gap:16px}
 .reviewBlock p {margin:8px 0}
 .reviewBlock small {color:var(--muted);font-size:12px}
+.sentimentReasons {padding-left:1.3em;line-height:1.5;overflow-wrap:anywhere}
+.sentimentReasons li {margin:8px 0}
+.sentimentReasons li::marker {color:var(--acc)}
+.sentimentReasons b {background:color-mix(in srgb,currentColor 8%,transparent);padding:2px 5px;border-radius:4px}

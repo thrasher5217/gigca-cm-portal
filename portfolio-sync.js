@@ -62,7 +62,8 @@ function portfolio({call,extraSync,enabled,audits,signalsInput,clock=Date.now,sl
     const mine=audits(),clients=new Set();
     for(const p of mine){
       if(!p.id)continue;
-      if(!list.some(c=>c.id===p.id))await step('Mapping · '+p.name,5*minute,async()=>{
+      if(list.some(c=>c.id===p.id)){extras.delete(p.id);delete health['Mapping · '+p.name]}
+      else await step('Mapping · '+p.name,5*minute,async()=>{
         const result=await read('list_campaigns',{campaignId:p.id,status:'live',limit:1,
           query:{fields:['id','name','clientId','lifecycleState','numbers.money.contractedCpm','numbers.money.cpmCents']}});
         if(result.rows?.length!==1||result.rows[0].id!==p.id){extras.delete(p.id);throw Error('No current mapping')}
@@ -97,7 +98,7 @@ function portfolio({call,extraSync,enabled,audits,signalsInput,clock=Date.now,sl
         notes.set(clientId,{at:events[0]?.occurredAt,requests:P.requests(events).slice(0,24)});
       });
     }
-    if(extraSync)await step('Campaign details',0,extraSync);
+    if(extraSync)await step('Campaign details',0,()=>extraSync({list,extras,healthy:!!list.length&&!health.Campaigns.failed}));
     if(!list.length||health.Campaigns.failed){ranking=null;return}
     if(rankDay!==end){stats.clear();rankDay=end;ranking=null;rankRefresh=clock()}
     else if(clock()-rankRefresh>3600000){stats.clear();rankRefresh=clock()}

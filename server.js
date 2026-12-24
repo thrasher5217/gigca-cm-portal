@@ -625,7 +625,7 @@ const workConfig={enabled:()=>!!PASS,load:()=>readJson(workFile,{}),save:value=>
     const observed=campaignDetails();
     const coverage=view.rows.map(r=>{
       const d=observed[r.cid];
-      return {team:!!d?.pay?.people.length,formats:!!d?.formats,notion:!!d?.links?.length,audits:!!d?.calls?.length};
+      return {team:!!d?.pay?.people.length,formats:!!d?.formats,notion:!!d?.links?.length,audits:!!d?.calls?.length,sentiment:!!d?.sentiment?.label};
     });
     return {...workLink.summary(view,queue.items),priorities,coverage};
   }};
@@ -818,16 +818,23 @@ const detailEngine=require('./campaign-detail');
 const detailFile=path.join(DATA_DIR,'campaign-observations.json');
 const reviewFile=path.join(DATA_DIR,'campaign-review.json');
 const reviewIds=()=>getSettings().campaigns.map(c=>c.id).filter(id=>/^[a-z0-9_-]+$/.test(id));
+const sentimentFile=path.join(DATA_DIR,'client-sentiment-days.json');
+const sentiment=require('./sentiment').tracker({call:transport.call,
+  load:()=>readJson(sentimentFile,{}),save:x=>writeJson(sentimentFile,x)});
 const intelligence=detailEngine.details({call:transport.call,programs:reportPrograms,
   load:()=>readJson(detailFile,{}),save:x=>writeJson(detailFile,x)});
 function campaignDetails(){
   const result=intelligence.view();
+  for(const [cid,row] of Object.entries(result))row.sentiment=sentiment.view(cid);
   const history=detailEngine.mergeHistory(readJson(reviewFile,{}),{},reviewIds());
   for(const [cid,h] of Object.entries(history))result[cid]={...result[cid],...h};
   return result;
 }
 const portfolio=require('./portfolio-sync').portfolio({
-  extraSync:intelligence.sync,
+  extraSync:async context=>{
+    await intelligence.sync();
+    await sentiment.sync({...context,programs:reportPrograms});
+  },
   call:transport.call,enabled:()=>!!PASS&&transport.enabled()&&(!mini||transport.direct()),
   audits:()=>auditCampaigns().map(c=>({cid:c.id,id:reportPrograms.find(p=>p.cid===c.id)?.id||null,name:c.name})),
   signalsInput:()=>{

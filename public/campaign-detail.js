@@ -33,10 +33,23 @@ const campaignDetail=(()=>{
         [...people].map(name=>'<tr><td>'+esc(name)+'</td><td>'+share(wins,name)+'</td><td>'+share(misses,name)+'</td></tr>').join('')+'</tbody></table></div>':'<p>No attributable outcomes found.</p>')+
       events.map(e=>'<p><b>'+esc(e.owner||'Unassigned')+' · '+esc(e.excluded?'excluded':e.kind)+'</b> '+esc(e.what)+'<br><small>'+esc(e.basis)+' '+link(e.agreement,'Commitment')+' · '+link(e.url,e.day+' evidence')+'</small> <button class="sm" data-exclude="'+esc(e.key)+'" data-state="'+!!e.excluded+'">'+(e.excluded?'Restore':'Exclude')+'</button></p>').join('');
   }
+  const sentimentLabel=s=>!s?'Pending':s.failed?'Unavailable':s.stale?'Stale':s.shared?'Shared channel':s.label;
+  function sentiment(s){
+    const label=s?.shared&&!s.failed&&!s.stale?s.label:sentimentLabel(s);
+    const tone=l=>l==='Positive'?'grn':l==='Concerned'?'red':l==='Mixed'?'amb':'';
+    const heading='<h3>'+(s?.shared?'Shared Slack channel sentiment':'Client sentiment')+' · <span class="'+tone(label)+'">'+esc(label)+'</span></h3>';
+    if(!s||s.failed||s.stale)return heading+'<p class="hint">'+(!s?'Waiting for a verified CRM channel and Slack scan.':'No current reading. Last check '+stamp(s.checked)+'.')+'</p>';
+    const prior=s.history.slice(1,7);
+    return heading+`<p class="hint">${s.shared?'Includes other campaigns. No campaign-specific conclusion':'Campaign channel'} · #${esc(s.channel)} · ${s.count} external messages · ${stamp(s.at)}${s.limited?' · limited to 60 search results':''}</p>
+      <ul class="sentimentReasons">${s.reasons.map(x=>`<li><b class="${tone(x.kind)}">${esc(x.topic)} · ${esc(x.kind)}</b> “${esc(x.excerpt)}” ${link(x.url,stamp(x.at))}</li>`).join('')}</ul>
+      ${!s.reasons.length?'<p>No clear campaign feedback from external Slack users in the last seven days.</p>':''}
+      <p class="hint">Estimated from external, non-bot accounts in the CRM channel. These may include client partners. ${s.older?'Latest feedback is over three days old.':'Explicit feedback from the last three days takes priority.'} Requests and silence alone do not indicate dissatisfaction.</p>
+      ${prior.length?'<details><summary>Previous daily readings</summary>'+prior.map(x=>'<p>'+esc(x.day)+' · '+esc(x.label)+'</p>').join('')+'</details>':''}`;
+  }
   function renderDetails(d={},r){
     const p=d.pay,f=d.formats;
     const partial=f&&f.at-f.start<7*86400000;
-    return `<section class="reviewBlock"><h3>Creators & formats</h3>
+    return `<section class="reviewBlock">${r?'':sentiment(d.sentiment)}<h3>Creators & formats</h3>
       <div class="bar"><b>${units(p?.acu)} ACUs${p?.mixed?'*':''}</b><b>${money(p?.projected)} projected</b>
       <b>${f?f.added+' newly active · '+(partial?'partial week':'7 days')+' · '+f.active+' active now':'Format history pending'}</b></div>
       <p class="hint">Launchpoint · distinct formats observed becoming active, including reactivations. ${f?(partial?'Collecting since '+stamp(f.start)+'. ':'')+'Last scan '+stamp(f.at):''} ${d.formatError?'Scan failed. Showing last available observations.':''}</p>
@@ -65,5 +78,5 @@ const campaignDetail=(()=>{
     }catch{toast('Unable to update evidence. Please reload.')}
     finally{b.disabled=false}
   });
-  return {render:renderDetails,read,money,units};
+  return {render:renderDetails,sentiment,sentimentLabel,read,money,units};
 })();
