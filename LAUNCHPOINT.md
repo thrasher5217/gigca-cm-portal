@@ -91,17 +91,18 @@ Compare the campaign message timestamp and counts with a Discord audit across
 two five-minute intervals. Check failed and stale indicators. Never log
 message bodies, credentials or full MCP responses.
 
-The five-minute reader supplements the portal inbox between full Discord
-audits. It matches linked channel IDs and creator or coach identities.
-It does not update automated decisions, historical audit scores, reactions,
-mentions or AI drafts. Messages without a verified identity or text still
-depend on Discord audits. New sessions replay from the last audit, bounded
-to 30 days, or 24 hours without an audit. Failed reads retain the last
-successful in-memory snapshot. Full and explicit Discord scans remain.
-CapCut campaign messages use MCP exclusively. Browser scans skip CapCut
-even for custom and channel refreshes. This means old browser audit scores,
-mentions, reactions and drafts for CapCut no longer refresh. Other campaigns
-and the Coaches server retain their Chrome scans. Discord DMs stay manual.
+Linked campaign messages use Launchpoint MCP every five minutes. Manual
+message checks run on the portal without waiting for a browser claim. Full
+checks track each MCP result separately from the Mini. A failed read keeps
+the last successful in-memory snapshot and never starts a browser retry.
+Only linked creators with verifiable channel and author IDs can be matched.
+Historical browser scores, reactions, tags and AI drafts are not refreshed
+by these reads. Do not use message freshness as evidence of a new audit.
+
+Coaches messages also use MCP. The Mini collects channel-to-category IDs
+only, on request or at the next scheduled check once the map is 12 hours old.
+The reader rejects a map older than 24 hours. YRI still requires the Mini
+to identify Team Ty within UGC University. Discord DMs stay manual.
 Slack runs hourly at :43 Chicago time, sharing the scheduled full check when
 one is due. It still depends on Claude on the Mini. Explicit sends and video
 approval jobs are separate from message scans and still use Discord in Chrome.

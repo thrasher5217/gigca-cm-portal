@@ -104,7 +104,11 @@ function mergeScopes(list) {
 const partsScope = set => ALL_PARTS.every(p => set.has(p)) ? 'all' : set.size === 1 && set.has('coaches') ? 'coaches' : 'parts:' + ALL_PARTS.filter(p => set.has(p)).join(',');
 const normScope = s => s.startsWith('parts:') ? partsScope(new Set(toParts(s))) : s;
 // Full scans at :43 past these hours, Chicago time. The Mac Mini asks every 30s; the portal decides when a scheduled scan is due.
-const {browserParts, slackSlot, needsSlack, cancelDisabled, finishPart} = require('./scan-plan');
+const {interruptMcp,browserParts, mcpTargets, needsMap, refreshMessages, slackSlot, needsSlack, cancelDisabled, finishPart} = require('./scan-plan');
+{
+  const jobs=getQueue();
+  if(interruptMcp(jobs,new Date().toISOString())) writeJson(QUEUE,jobs);
+}
 const SCHEDULE = { tz: 'America/Chicago', hours: [8, 11, 14, 17, 20, 23], minute: 43 };
 function dueSlot(now = new Date()) {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: SCHEDULE.tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(now).map(x => [x.type, x.value]));
@@ -161,7 +165,7 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
   if (cancelDisabled(q, readJson(SETTINGS,{}) || {}, now)) writeJson(QUEUE,q);
   rn.lastPollAt = now; rn.host = String((req.body || {}).host || '').slice(0, 60);
   const ch = (req.body || {}).chrome; rn.chrome = typeof ch === 'boolean' ? ch : null; // null = an older runner that doesn't report it
-  if (q.some(a => (a.type === 'rescan' || a.type === 'audit' || a.type === 'brief' || a.type === 'offboard' || a.type === 'approve_videos' || a.type === 'slack_msg' || a.type === 'tech_support' || a.type === 'lp_stats' || a.live) && a.status === 'running')) { writeJson(RUNNER, rn); return res.json({ scope: null, why: 'the Mac Mini is busy' }); }
+  if (q.some(a => ((a.type === 'rescan' && (!a.waitingFor || a.waitingFor.includes('browser'))) || a.type === 'audit' || a.type === 'brief' || a.type === 'offboard' || a.type === 'approve_videos' || a.type === 'slack_msg' || a.type === 'tech_support' || a.type === 'lp_stats' || a.live) && a.status === 'running')) { writeJson(RUNNER, rn); return res.json({ scope: null, why: 'the Mac Mini is busy' }); }
   // Replies to send go first: they're quick. A waiting scan is picked up on the next poll, 30 seconds later.
   const sends = q.filter(a => a.type === 'discord_send' && a.live && a.status === 'pending').slice(0, 10);
   if (sends.length) {
@@ -194,26 +198,28 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
   const apj = q.find(a => a.type === 'approve_videos' && a.status === 'pending');
   if (apj) { apj.status = 'running'; apj.startedAt = now; writeJson(QUEUE, q); writeJson(RUNNER, rn); return res.json({ scope: null, approveVideos: { id: apj.id, guildId: apj.guildId, channels: apj.channels } }); }
   let picked = q.filter(a => a.type === 'rescan' && a.status === 'pending');
+  const claimTime = Date.parse(now);
   const slot = dueSlot();
   if (!picked.length && slot && rn.lastSlot !== slot) {
     const a = { id: crypto.randomUUID(), type: 'rescan', scope: 'all', source: 'schedule', status: 'pending', createdAt: now };
     q.push(a); picked = [a]; rn.lastSlot = slot;
   }
-  // The runner still needs fresh audit data for nudges, welcomes, reactions and staff activity.
+  // Linked campaign and Coaches messages already run on the five-minute MCP timer.
   // Skipped in the hours that already have a full check at :43, so each hour gets one Discord scan.
   { const M = mineCfg(), p = chiParts(Date.now()), h = +p.hour, m = +p.minute, inHours = M.hours.includes(h) && !SCHEDULE.hours.includes(h);
     const key = `${p.year}-${p.month}-${p.day} ${p.hour}`;
     if (M.enabled && !picked.length && inHours && m >= M.minute && m < M.minute + 40 && rn.lastMineSlot !== key && !q.some(a => a.type === 'rescan' && ['pending', 'running'].includes(a.status))) {
-      const parts = [...CAMPS.filter(id=>id!=='capcut').map(id=>'dc.'+id), 'coaches'];
+      const parts = ['dc.yri'];
+      if(needsMap(coachesStatus.sidebarAt,claimTime)) parts.push('coaches');
       const a = { id: crypto.randomUUID(), type: 'rescan', scope: 'parts:' + parts.join(','), source: 'hourly', status: 'pending', createdAt: now }; q.push(a); picked = [a]; rn.lastMineSlot = key; } }
   // Slack runs independently of the optional hourly Discord window.
-  const claimTime = Date.parse(now);
   const requested = picked.flatMap(a=>toParts(SCOPE_OK.test(String(a.scope||'all')) ? String(a.scope||'all') : 'all'));
   if (needsSlack(claimTime, rn.lastSlackSlot, requested, SCHEDULE.minute, rn.slackRetryAt)) {
     const a = {id:crypto.randomUUID(),type:'rescan',scope:'slack',source:'hourly',status:'pending',createdAt:now};
     q.push(a); picked.push(a);
   }
   if (!picked.length) {
+    if(q.some(a=>a.type==="rescan" && a.status==="running")) {writeJson(RUNNER,rn); return res.json({scope:null});}
     // The in-depth campaign audit: when asked for, or every 2 days (7 AM to 9 PM Chicago), once nothing else is waiting.
     let au = q.find(a => a.type === 'audit' && a.status === 'pending');
     const hr = +new Intl.DateTimeFormat('en-US', { timeZone: SCHEDULE.tz, hour: '2-digit', hourCycle: 'h23' }).format(new Date());
@@ -238,7 +244,10 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
     // never in the regular scans: opening them on the Mac Mini marks them read before he sees them.
     const askedDms = picked.some(a => { const s = String(a.scope || ''); return s === 'dms' || (s.startsWith('parts:') && s.slice(6).split(',').includes('dms') && a.source !== 'hourly'); });
     const parts = toParts(scope);
-    const rest = browserParts(parts, askedDms);
+    const mapDue=needsMap(coachesStatus.sidebarAt,claimTime);
+    const browserFor=a=>browserParts(toParts(SCOPE_OK.test(a.scope)?a.scope:'all'),askedDms)
+      .filter(p=>p!=='coaches'||mapDue||a.scope==='coaches'||a.scope?.startsWith('parts:'));
+    const rest = [...new Set(picked.flatMap(browserFor))];
     if (rest.includes('slack')) {
       const key = slackSlot(claimTime, SCHEDULE.minute);
       rn.slackAttempts = rn.lastSlackSlot === key ? (rn.slackAttempts||1)+1 : 1;
@@ -247,33 +256,24 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
       picked.filter(a=>toParts(a.scope||'all').includes('slack')).forEach(a=>{a.slackSlot=key;});
     }
     if (parts.some(p => p.startsWith('lp.'))) syncLp();
-    const direct = new Set();
+    const active=new Set(getSettings().campaigns.filter(c=>c.active).map(c=>c.id));
+    const direct = [];
     for (const a of picked) {
       const requested = toParts(SCOPE_OK.test(a.scope) ? a.scope : 'all');
       a.status = 'running'; a.startedAt = now; a.runScope = scope;
-      a.waitingFor = [];
-      if (browserParts(requested,askedDms).length) a.waitingFor.push('browser');
-      if (requested.includes('dc.capcut')) {
-        a.waitingFor.push('capcut');
-        direct.add(a.id);
-      }
+      a.browserParts=browserFor(a);
+      const targets=mcpTargets(requested).filter(k=>a.scope!=='all'||(active.has(k)&&!(k==='capcut'&&ccPaused())));
+      a.waitingFor=targets.map(k=>'mcp.'+k);
+      if(a.browserParts.length) a.waitingFor.push('browser');
+      if(targets.length) direct.push(a);
       if (!a.waitingFor.length) {
         a.status = lpMcp.enabled() ? 'done' : 'failed';
         a.finishedAt = now;
         a.detail = lpMcp.enabled() ? 'Refresh requested via Launchpoint MCP' : 'Launchpoint MCP unavailable';
       }
     }
-    if (direct.size) {
-      const finish = ok => {
-        const jobs = getQueue(), at = new Date().toISOString();
-        for (const a of jobs) if (direct.has(a.id))
-          finishPart(a,'capcut',ok,ok?'Checked via Launchpoint MCP':'CapCut MCP check failed or paused',at);
-        writeJson(QUEUE,jobs);
-      };
-      videos.poll();
-      const check = lpMcp.enabled() ? messages.poll('capcut') : Promise.resolve(false);
-      check.then(finish,()=>finish(false));
-    }
+    // Start after the claim is persisted. A fast failure must not be overwritten.
+    if(direct.length) queueMicrotask(()=>startMessageChecks(direct));
     picked = picked.filter(a=>a.waitingFor.includes('browser'));
     send = !rest.length ? null : rest.length === 1 && ['slack','coaches'].includes(rest[0]) ? rest[0] : 'parts:' + rest.join(',');
   }
@@ -281,6 +281,20 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
   writeJson(QUEUE, q); writeJson(RUNNER, rn);
   res.json({ scope: send, ids: picked.map(a => a.id) });
 });
+function startMessageChecks(jobs) {
+  return refreshMessages(jobs,async id=>{
+    if(!lpMcp.enabled()) return false;
+    if(id==='capcut') videos.poll();
+    if(!await messages.poll(id)) return false;
+    const state=messages.view(getState());
+    return state.messageSync?.[id]==='ok';
+  },(ids,part,ok)=>{
+    const queue=getQueue(), at=new Date().toISOString();
+    for(const job of queue) if(ids.includes(job.id))
+      finishPart(job,part,ok,ok?'Checked via Launchpoint MCP':part.slice(4)+' MCP check failed, disabled or mismatched',at);
+    writeJson(QUEUE,queue);
+  }).catch(()=>console.error('Unable to finish MCP scan'));
+}
 app.post('/api/runner/finish', runnerAuth, (req, res) => {
   const b = req.body || {}, ids = new Set(Array.isArray(b.ids) ? b.ids : []), q = getQueue(), now = new Date().toISOString();
   const status = b.status === 'failed' ? 'failed' : 'done'; let n = 0;
@@ -362,30 +376,34 @@ function auditPeriod(r) {
 const cleanRange = r => { const p = auditPeriod(r); return p.kind === 'custom' ? { kind: 'custom', from: p.from, to: p.to } : { kind: p.kind }; };
 // What the audit writer reads: one compact block per campaign, last week's numbers and coach stats.
 function auditDigest(range) {
-  const st = readJson(STATE, { campaigns: [] }), w = auditPeriod(range), m0 = w.t0 / 6e4, m1 = w.t1 / 6e4, today = chiDate(Date.now());
+  const st = messages.view(readJson(STATE, { campaigns: [] })), w = auditPeriod(range), m0 = w.t0 / 6e4, m1 = w.t1 / 6e4, today = chiDate(Date.now());
   const days = []; for (let d = w.from; d <= w.to && d < today; d = addDay(d, 1)) days.push(d); // whole days only, for check-ins and daily posts
   // Per-creator numbers for the period: last week and the last 7 days come straight from LaunchPoint; custom dates add up the 30-day daily posts.
   const inP = (c, x) => { if (w.kind === 'lw') return x.rng && x.rng.w ? { posts: x.rng.w.posts, views: x.rng.w.v, cpm: x.rng.w.cpm } : { posts: null, views: null, cpm: null };
     if (w.kind === '7d') return { posts: x.posts7d ?? null, views: x.views7d ?? null, cpm: x.cpm ?? null };
     const d = x.d30, ds = c.days30 && d && c.days30.length === d.length ? c.days30 : null; return { posts: ds ? d.reduce((a, n, i) => a + (days.includes(ds[i]) ? n || 0 : 0), 0) : null, views: null, cpm: null }; };
   return { period: { kind: w.kind, label: w.label, from: w.from, to: w.to }, week: { from: w.from, to: w.to }, generatedAt: new Date().toISOString(), campaigns: (st.campaigns || []).map(c => {
-    const chans = (c.discord || {}).channels || {}, stats = (c.discord || {}).coachStats || {}, coachOf = x => (chans[x.channelId] || {}).coach || 'Unassigned';
-    const names = [...new Set([...Object.keys(stats), ...Object.values(chans).filter(v => !v.general).map(v => v.coach)])].filter(n => n && n !== 'Unassigned');
+    const measured=c.id==='yri'||Date.parse(c.discordScannedAt)>=w.t1;
+    const liveWait=c.id==='yri'||st.messageSync?.[c.id]==='ok';
+    const chans = (c.discord || {}).channels || {}, stats = (c.discord || {}).coachStats || {}, coachOf = x => x.lpCoach || (chans[x.channelId] || {}).coach || 'Unassigned';
+    const names = [...new Set([...(c.creators||[]).map(coachOf), ...Object.keys(stats), ...Object.values(chans).filter(v => !v.general).map(v => v.coach)])].filter(n => n && n !== 'Unassigned');
     const un = c.unanswered || [], cr = c.creators || [];
     return { id: c.id, name: c.name || c.id, yourRole: MINE.includes(c.id) ? 'Ty coaches these creators himself' : 'Ty oversees the coaches (Giga CM)', targetCpm: c.targetCpm || 4,
       totals: w.kind === 'lw' ? (c.lastWeek || null) : w.kind === '7d' ? { views: c.views7d ?? null, posts: (c.postsByDay || []).reduce((a, d) => a + (d.posts || 0), 0) || null, cpm: c.cpm ?? null, note: 'last 7 days; no comparison week' }
         : { posts: (c.creators || []).reduce((a, x) => a + (inP(c, x).posts || 0), 0) || null, views: null, cpm: null, note: 'custom dates: LaunchPoint views and CPM are not collected for custom ranges' },
       cpm7d: c.cpm ?? null, cpmAllTime: c.cpmAllTime ?? null, analyticsScannedAt: c.scannedAt || null, discordScannedAt: c.discordScannedAt || null,
+      discordCoverage:measured?'Browser audit':'Historical replies and check-ins not measured since '+(c.discordScannedAt||'no browser audit')+'. Do not score missing data.',
+      messageCheckedAt:c.messageCheckedAt||null, waitingCount:liveWait?un.length:null,
       coaches: names.map(n => { const cs = stats[n] || {}, r = (cs.resp || []).filter(e => e[0] >= m0 && e[0] < m1).map(e => e[1]), ck = new Set(cs.checkins || []);
         const mine = cr.filter(x => coachOf(x) === n), wait = un.filter(u => u.coach === n);
-        return { name: n, creators: mine.length || Object.values(chans).filter(v => v.coach === n && !v.general).length, repliesLastWeek: r.length, medianReplyMinutes: med(r), repliesOver15h: r.filter(x => x > 900).length,
-          acknowledgmentsNeedingNoReply: (cs.acks || []).filter(x => x >= m0 && x < m1).length, checkinsHit: days.reduce((a, d) => a + ['a', 'b', 'c'].filter(k => ck.has(d + ':' + k)).length, 0),
-          waitingNow: wait.length, waitingOver15hNow: wait.filter(u => u.waitingMin >= 900).length,
-          checkinsPossible: days.length * 3, postsInPeriod: mine.reduce((a, x) => a + (inP(c, x).posts || 0), 0), viewsInPeriod: w.kind === 'custom' ? null : mine.reduce((a, x) => a + (inP(c, x).views || 0), 0) }; }),
+        return { name: n, creators: mine.length || Object.values(chans).filter(v => v.coach === n && !v.general).length, repliesLastWeek: !measured?null:r.length, medianReplyMinutes: !measured?null:med(r), repliesOver15h: !measured?null:r.filter(x => x > 900).length,
+          acknowledgmentsNeedingNoReply: !measured?null:(cs.acks || []).filter(x => x >= m0 && x < m1).length, checkinsHit: !measured?null:days.reduce((a, d) => a + ['a', 'b', 'c'].filter(k => ck.has(d + ':' + k)).length, 0),
+          waitingNow: !liveWait?null:wait.length, waitingOver15hNow: !liveWait?null:wait.filter(u => u.waitingMin >= 900).length,
+          checkinsPossible: !measured?null:days.length * 3, postsInPeriod: mine.reduce((a, x) => a + (inP(c, x).posts || 0), 0), viewsInPeriod: w.kind === 'custom' ? null : mine.reduce((a, x) => a + (inP(c, x).views || 0), 0) }; }),
       creators: cr.slice(0, 200).map(x => ({ name: x.name, coach: coachOf(x), daysOnCampaign: x.daysOnCampaign, everPosted: x.everPosted, lastPostAt: x.lastPostAt, expectedPerDay: x.expectedPerDay,
         postsInPeriod: inP(c, x).posts, viewsInPeriod: inP(c, x).views, cpmInPeriod: inP(c, x).cpm,
         posts7d: x.posts7d, last7Days: x.daily, cpm7d: x.cpm, cpmAllTime: x.cpmAllTime, inDiscord: x.inDiscord })),
-      waitingOldest: un.slice().sort((a, b) => b.waitingMin - a.waitingMin).slice(0, 15).map(u => ({ channel: u.channel, coach: u.coach, hoursWaiting: Math.round(u.waitingMin / 60), message: String(u.message || '').slice(0, 160) })) };
+      waitingOldest: !liveWait?null:un.slice().sort((a, b) => b.waitingMin - a.waitingMin).slice(0, 15).map(u => ({ channel: u.channel, coach: u.coach, hoursWaiting: Math.round(u.waitingMin / 60), message: String(u.message || '').slice(0, 160) })) };
   }) };
 }
 // The Mac Mini reports where a job is (and a heartbeat every 30s while Claude writes), for the portal's progress panel.
@@ -403,7 +421,7 @@ function portalDigest() {
     applicationQueues: apq ? Object.fromEntries(Object.entries(apq).map(([k, v]) => [k, { pending: v.pending, pendingAllApplicants: v.pendingAll, oldestPendingAt: v.oldestPendingAt, lastAccepted: v.lastApproved && { name: v.lastApproved.name, at: v.lastApproved.decidedAt }, lastRejected: v.lastRejected && { name: v.lastRejected.name, at: v.lastRejected.decidedAt }, historyStale: !!v.historyStale, decisionsAt: v.decisionsAt, inboxOnly: !!v.inboxOnly, pendingIncomplete: !!v.pendingIncomplete, accepted7d: v.historyStale?null:v.approved7d, rejected7d: v.historyStale?null:v.rejected7d, error: v.error || null }])) : null,
     relayFormats: fm ? Object.fromEntries(Object.entries(fm.campaigns || {}).map(([k, v]) => [k, v.error ? { error: v.error } : (v.formats || []).map(f => ({ name: f.name, status: f.status, shownInApp: f.shownInApp, setupComplete: f.setupComplete, setupIssues: f.setupIssues, delivered: f.delivered, verified: f.verified, editedAt: f.editedAt, clips: f.clips.length }))])) : null, campaignsIOversee: set.campaigns, lastWeekAudits: readJson(AUDITS, {}), latestBrief: readJson(BRIEF, null),
     campaigns: d.campaigns.map(c => { const cur = (st.campaigns || []).find(x => x.id === c.id) || {};
-      return { ...c, analyticsUpdatedAt: cur.scannedAt || null, lastWeekTotals: cur.lastWeek || null, waitingOnReplyNow: (cur.unanswered || []).length, taggedTy: (cur.tagged || []).length }; }),
+      return { ...c, analyticsUpdatedAt: cur.scannedAt || null, lastWeekTotals: cur.lastWeek || null, waitingOnReplyNow: c.waitingCount, taggedTy: c.id==='yri'?(cur.tagged || []).length:null }; }),
     coachesServer: st.coaches ? { scannedAt: st.coaches.scannedAt, campaignSummaries:st.coaches.summaries, needsTy: (st.coaches.items || []).filter(i=>i.watch===undefined||i.kind==="mention").map(i => ({ channel: i.channel, category: i.category, kind: i.kind, from: i.from, hoursWaiting: Math.round((i.waitingMin??(Date.now()-Date.parse(i.lastAt))/60000) / 60), text: String(i.text || '').slice(0, 300) })),
       tyRequests: (st.coaches.asks || []).map(a => ({ to: a.to, channel: a.channel, askedAt: a.at, ask: String(a.text || '').slice(0, 300), status: a.status, note: a.note || null, reply: a.reply ? String(a.reply).slice(0, 200) : null })),
       tyEodReportSamples: (st.coaches.eodSamples || []).slice(0, 3) } : null,
@@ -1098,13 +1116,21 @@ app.post('/api/actions', async (req, res) => {
       channel: a.channel || null, channelId: a.channelId || null, guildId: live ? String(a.guildId) : null, live: live || undefined,
       text: a.text || null, scope: a.scope || null, ...(a.type === 'audit' ? { range: cleanRange(a.range) } : {}), ...(a.type === 'brief' && ['morning', 'evening'].includes(a.mode) ? { mode: a.mode } : {}), status: 'pending', createdAt: new Date().toISOString() });
   }
-  // Rescans wait in the queue until the Mac Mini claims them (it asks every 30s). Only fixed scope formats are accepted,
+  // Only fixed scope formats are accepted,
   // and a scope that is already waiting is not queued twice.
   out.forEach(a => { if (a.type === 'rescan' && SCOPE_OK.test(String(a.scope || 'all'))) a.scope = normScope(String(a.scope || 'all')); });
   out.forEach(a => { const w = a.type === 'audit' && q.find(x => x.type === 'audit' && x.status === 'pending'); if (w) w.range = a.range; }); // a waiting audit takes the newest period asked for
-  const keep = out.filter(a => a.type === 'offboard' ? true : a.type === 'audit' || a.type === 'brief' ? !q.some(x => x.type === a.type && (x.status === 'pending' || x.status === 'running')) : a.type !== 'rescan' || (SCOPE_OK.test(a.scope || 'all') && !q.some(x => x.type === 'rescan' && x.status === 'pending' && x.scope === (a.scope || 'all'))));
+  const keep = out.filter(a => a.type === 'offboard' ? true : a.type === 'audit' || a.type === 'brief' ? !q.some(x => x.type === a.type && (x.status === 'pending' || x.status === 'running')) : a.type !== 'rescan' || (SCOPE_OK.test(a.scope || 'all') && !q.some(x => x.type === 'rescan' && ['pending','running'].includes(x.status) && x.scope === (a.scope || 'all'))));
   keep.forEach(a => { if (a.type === 'rescan') a.scope = a.scope || 'all'; });
+  // A campaign-only refresh does not need a Mini heartbeat.
+  const direct=keep.filter(a=>a.type==='rescan'&&mcpTargets(toParts(a.scope)).length&&!browserParts(toParts(a.scope),true).length);
+  for(const a of direct) {
+    a.status='running'; a.startedAt=new Date().toISOString();
+    a.waitingFor=mcpTargets(toParts(a.scope)).map(k=>'mcp.'+k);
+    a.browserParts=[];
+  }
   writeJson(QUEUE, q.concat(keep));
+  if(direct.length) startMessageChecks(direct);
   for (const a of keep) if (a.type === 'offboard') removalPreviews.delete(a.creatorId);
   if (keep.some(a => a.type === 'rescan' && toParts(a.scope || 'all').some(p => p.startsWith('lp.')))) syncLp();
   res.json({ queued: keep, runner: readJson(RUNNER, {}) });

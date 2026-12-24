@@ -685,7 +685,9 @@ const mentions=t=>esc(t).replace(/&lt;#(\d+)&gt;/g,(m,id)=>`<span class="tag blu
 const fill=(t,name,uid)=>t.replaceAll('{first}',first(name)).replaceAll('{tag}',/^\d{15,22}$/.test(String(uid||''))?`<@${uid}>`:first(name));
 const chInfo=(c,x)=>x&&x.channelId&&c.discord&&c.discord.channels?c.discord.channels[x.channelId]||null:null;
 const runnerAge=()=>S.runner&&S.runner.lastPollAt?(Date.now()-new Date(S.runner.lastPollAt))/60000:null;
-const fireMsg=()=>!live?'Rescan queued (preview)':runnerAge()!=null&&runnerAge()<2?'Queued · the Mac Mini picks it up within 30 seconds':'Queued · the Mac Mini will run it once it checks in again';
+const mcpScope=s=>s==='mine'||(/^channel:/.test(s)&&s.split(':')[1]!=='yri')||
+  (s?.startsWith('parts:')&&s.slice(6).split(',').every(p=>p.startsWith('dc.')&&p!=='dc.yri'));
+const fireMsg=scope=>!live?'Rescan queued (preview)':mcpScope(scope)?'Requested via LaunchPoint MCP':runnerAge()!=null&&runnerAge()<2?'Queued · the Mac Mini picks it up within 30 seconds':'Queued · the Mac Mini will run it once it checks in again';
 function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('on'),2600)}
 const etParts=t=>Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',hourCycle:'h23'}).formatToParts(new Date(t)).map(x=>[x.type,x.value]));
 const etDay=t=>{const p=etParts(t);return `${p.year}-${p.month}-${p.day}`};
@@ -864,6 +866,11 @@ function audit(c,name,tf=TF){
   const g=groupCpm(cr.map(r=>src?(r.x.rng&&r.x.rng[src]?[r.x.rng[src].cpm,r.x.rng[src].v]:[null,0]):[r.x.cpm,r.x.views7d]));
   if(CUSTR)add({k:'cpm',label:`Coach group CPM under ${money(tgt)}`,state:'na',v:'n/a',detail:"LaunchPoint CPM isn't collected for custom dates. Use 7 days, Last week or 30 days for CPM."});
   else add({k:'cpm',label:`Coach group CPM under ${money(tgt)}`,state:g==null?'na':g<=tgt?'ok':'warn',v:g==null?(src&&!cr.some(r=>r.x.rng)?'next scan':'no views'):money(g),detail:g==null?(src&&!cr.some(r=>r.x.rng)?'Per-timeframe CPM arrives with the next full scan':'No views in this window'):money(g)+(WK&&g<tgt?' · under target, removes a strike':''),bonus:WK&&g!=null&&g<tgt});
+  if(!S.sample&&c.id!=='yri'&&!(Date.parse(c.discordScannedAt)>=t1)){
+    for(const k of checks)if(['reply','median','checkins','contact'].includes(k.k)){
+      Object.assign(k,{state:'na',v:'unmeasured',detail:'No browser audit covering this period. See the inbox for current MCP messages.',rows:[],items:[],strike:null});
+    }
+  }
   const counts={};cr.forEach(r=>counts[r.s.k]=(counts[r.s.k]||0)+1);
   return {name,tf,tfLabel:TFL,cr,un,cs,checks,counts,strikes:checks.filter(k=>k.strike).map(k=>k.strike),bad:checks.filter(k=>k.state==='bad').length,warn:checks.filter(k=>k.state==='warn').length};
 }
@@ -876,6 +883,7 @@ function nowChecks(c,name){
   add({k:'first',label:'Nobody past the 5-day first-post deadline',state:ns.length?'bad':'ok',v:String(ns.length),detail:ns.length?plural(ns.length,'creator')+' past day 5 with no first post':'Nobody',items:ns.map(r=>`${nm(r)} · day ${r.x.daysOnCampaign}`)});
   const quiet=Object.entries(chans).filter(([id,v])=>v.coach===name&&!v.general&&crCh.has(id)&&snow(id)&&now-snow(id)>48*H&&(!v.lastStaffMsgAt||now-new Date(v.lastStaffMsgAt)>48*H));
   add({k:'quiet',label:'Every creator heard from the coach in the last 48h',state:!(c.discordScannedAt||S.sample)?'na':quiet.length?'warn':'ok',v:String(quiet.length),detail:quiet.length?plural(quiet.length,'creator')+' with no coach message in 48h+':'Everyone',items:quiet.map(([id,v])=>`#${v.name} · ${v.lastStaffMsgAt?ago(v.lastStaffMsgAt):'never'}`)});
+  if(!S.sample&&c.id!=='yri')return out.filter(k=>k.k!=='quiet');
   return out;
 }
 function fullAudit(c,name,tf=TF){const a=audit(c,name,tf),n=nowChecks(c,name);a.now=n;a.all=[...a.checks,...n];a.strikes=[...a.strikes,...n.filter(k=>k.strike).map(k=>k.strike)];a.bad+=n.filter(k=>k.state==='bad').length;a.warn+=n.filter(k=>k.state==='warn').length;return a}
@@ -909,7 +917,7 @@ async function load(){
   S.queue=S.queue||[];S.slack=S.slack||[];S.audits=S.audits||[];S.read=S.read||{};S.allSlack=S.slack;S.allDms=S.dms||null;
   S.campaigns.forEach(c=>{c.unanswered=c.unanswered||[];c.tagged=c.tagged||[];c.allTag=c.tagged;c.creators=c.creators||[];c.name=c.name||NAMES[c.id]||c.id;c.role=c.role||(MINE.includes(c.id)?'cm':'oversight');c.targetCpm=c.targetCpm||4;c.expectedPerDay=c.expectedPerDay||3;
     if(c.discord){const ch=c.discord.channels||{},byCh={};
-      c.creators.forEach(x=>{const d=x.channelId&&ch[x.channelId];if(d){x.coach=d.coach;x.responseRate=d.responseRate;x.channel='#'+d.name;byCh[x.channelId]=x}else if(c.discordScannedAt)x.coach=x.lpCoach||'Unassigned'});
+      c.creators.forEach(x=>{const d=x.channelId&&ch[x.channelId];if(d){x.coach=d.coach||x.lpCoach||x.coach;x.responseRate=d.responseRate;if(d.name)x.channel='#'+d.name;byCh[x.channelId]=x}else if(c.messageCheckedAt||c.discordScannedAt)x.coach=x.lpCoach||'Unassigned'});
       c.unanswered.forEach(u=>{const x=byCh[u.channelId];if(x){u.creator=x.name;u.creatorId=x.id}});}
     c.coachNames=[...new Set([...Object.keys((c.discord||{}).coachStats||{}),...Object.values((c.discord||{}).channels||{}).filter(v=>!v.general).map(v=>v.coach),...c.creators.map(x=>x.coach)])].filter(n=>n&&n!=='Unassigned')
       .sort((a,b)=>c.creators.filter(x=>x.coach===b).length-c.creators.filter(x=>x.coach===a).length);
@@ -981,7 +989,7 @@ function describeScope(s,c){
 const scans=()=>(S.queue||[]).filter(a=>a.type==='rescan').slice().sort((a,b)=>+new Date(b.finishedAt||b.startedAt||b.createdAt)-+new Date(a.finishedAt||a.startedAt||a.createdAt));
 // Recent scans list: scans plus campaign audit runs, newest first
 const history=()=>(S.queue||[]).filter(a=>a.type==='rescan'||a.type==='audit').slice().sort((a,b)=>+new Date(b.finishedAt||b.startedAt||b.createdAt)-+new Date(a.finishedAt||a.startedAt||a.createdAt));
-const oldestScan=()=>{const t=S.campaigns.flatMap(c=>[c.scannedAt,c.discordScannedAt]).filter(Boolean).map(x=>+new Date(x));return t.length?new Date(Math.min(...t)).toISOString():S.generatedAt};
+const oldestScan=()=>{const t=S.campaigns.flatMap(c=>[c.scannedAt,c.messageCheckedAt||c.discordScannedAt]).filter(Boolean).map(x=>+new Date(x));return t.length?new Date(Math.min(...t)).toISOString():S.generatedAt};
 function lastScans(){
   const done=scans().filter(a=>a.status==='done');
   const full=done.find(a=>(a.runScope||a.scope)==='all'), part=done.find(a=>(a.runScope||a.scope)!=='all');
@@ -1045,7 +1053,7 @@ function statusLines(){
   // what the Mac Mini is doing right now, and what's waiting
   const run=q.filter(a=>a.status==='running'), mins=a=>Math.max(0,Math.round((Date.now()-+new Date(a.startedAt||a.createdAt))/6e4)), long=(a,lim)=>mins(a)>lim?' · taking longer than usual':'';
   run.filter(a=>a.type==='audit').forEach(a=>out.push({k:'busy',t:`Writing campaign audit · ${wait(mins(a))}`,s:(mins(a)>=16?'Past the 15-min limit: probably stopped. ':'In the background, no window opens. ')+'Click for progress',job:a.id}));
-  run.filter(a=>a.type==='rescan').slice(0,1).forEach(a=>out.push({k:'busy',t:`Scanning: ${describeScope(a.runScope||a.scope)} · ${wait(mins(a))}`,s:'In a Chrome tab on the Mac Mini'+long(a,25),menu:true}));
+  run.filter(a=>a.type==='rescan').slice(0,1).forEach(a=>out.push({k:'busy',t:`Scanning: ${describeScope(a.runScope||a.scope)} · ${wait(mins(a))}`,s:scanSource(a)+long(a,25),menu:true}));
   const snd=run.filter(a=>a.live);if(snd.length)out.push({k:'busy',t:`Sending ${plural(snd.length,'reply')} · ${wait(Math.max(...snd.map(mins)))}`,s:'Typing in Discord in a Chrome tab on the Mac Mini'+long(snd[0],10)});
   const wq=q.filter(a=>a.status==='pending'&&(a.type==='rescan'||a.type==='audit'||a.live));
   if(wq.length)out.push({k:'busy',t:`${plural(wq.length,'job')} waiting`,s:wq.map(a=>a.type==='audit'?'campaign audit':a.live?'reply':describeScope(a.scope)).slice(0,3).join(', ')+(run.length?' · starts when the current one finishes':age!=null&&age<2?' · starts within 30 seconds':' · starts when the Mac Mini checks in'),menu:!wq.every(a=>a.type==='audit'),job:wq.every(a=>a.type==='audit')?wq[0].id:null});
@@ -1061,7 +1069,7 @@ function statusLines(){
   }
   if(ss.lpSource==='mcp'){const bad=ss.lpError&&(!ss.lpAt||+new Date(ss.lpError)>+new Date(ss.lpAt)), part=/^partial/.test(ss.lp||'');
     out.push(bad?{k:'bad',t:/not set/.test(ss.lp||'')?'LaunchPoint MCP connection missing':'LaunchPoint MCP failed',s:(ss.lp||'')+' · the last good data stays up'}:part?{k:'off',t:'LaunchPoint MCP: some campaigns failed',s:ss.lp.replace(/^partial: /,'')}:{k:'on',t:`LaunchPoint via MCP · ${ago(ss.lpAt)}`});}
-  if(age!=null&&age<2&&rn.chrome===false)out.push({k:'off',t:'Chrome is closed',s:'Scans and sends will fail until Chrome is open on the Mac Mini'});
+  if(age!=null&&age<2&&rn.chrome===false)out.push({k:'off',t:'Chrome is closed',s:'Browser tasks need Chrome. MCP reads run separately.'});
   else if(age!=null&&age<2&&rn.chrome===true)out.push({k:'on',t:'Chrome open'});
   // the most recent finished scan failed (any later success clears it)
   const sc=q.filter(a=>a.type==='rescan'&&['done','failed'].includes(a.status)).sort((a,b)=>fin(b)-fin(a))[0];
@@ -1249,9 +1257,9 @@ function vToday(){
     <div class="row"><span>Missed yesterday <span class="faint">(active only)</span></span><b class="num ${missed?'red':''}">${missed}</b></div>
     <div class="row"><span>Warming up · first post due</span><b class="num blu">${cnt('warming')} · ${cnt('firstpost')}</b></div>
     <div class="row"><span>No first post past day 5</span><b class="num ${cnt('notstarted')?'red':''}">${cnt('notstarted')}</b></div>
-    <div class="row"><span>Waiting on a reply</span><b class="num ${c.unanswered.length?'amb':''}">${c.discordScannedAt||S.sample?c.unanswered.length+(old?` · oldest ${wait(old)}`:''):'not scanned'}</b></div>
+    <div class="row"><span>Waiting on a reply</span><b class="num ${c.unanswered.length?'amb':''}">${c.messageCheckedAt||c.discordScannedAt||S.sample?c.unanswered.length+(old?` · oldest ${wait(old)}`:''):'not scanned'}</b></div>
     ${bars.length?`<div class="spark" title="${c.postsByDay.map(d=>d.date.slice(5)+': '+d.posts).join(' · ')}">${bars.map(n=>`<i class="${n?'':'z'}" style="height:${n?Math.round(n/mx*100):4}%"></i>`).join('')}</div>`:''}
-    <div class="hint" style="margin-top:6px">Posts per day, 7 days · analytics ${ago(c.scannedAt)} · messages ${c.discordScannedAt?ago(c.discordScannedAt):'not scanned'}</div></div>`;
+    <div class="hint" style="margin-top:6px">Posts per day, 7 days · analytics ${ago(c.scannedAt)} · messages ${c.messageCheckedAt||c.discordScannedAt?ago(c.messageCheckedAt||c.discordScannedAt):'not scanned'}</div></div>`;
   }
   return h+'</div>';
 }
@@ -1267,7 +1275,9 @@ function vCampaign(id,sub){
     ...(id==='capcut'?[['approvals','Approvals',null],['scale','Offer 5/day',null],['mass','Mass message',null],['offboard','Ready to offboard',offList(c).length,offList(c).length>0]]:[]),...(cap?[['queue','Queue',null]]:[])];
   const cur=sub&&tabs.some(t=>t[0]===sub)?sub:(cap?'reply':tagsOf(c).length?'tagged':'summary');
   let h=(id==='capcut'?ccBanner():'')+`<div class="tabs">${tabs.map(([k,l,n,hot])=>`<a href="#${id}/${encodeURIComponent(k)}" class="${k===cur?'on':''}">${esc(l)}${n?`<span class="cnt ${hot?'hot':''}">${n}</span>`:''}</a>`).join('')}</div>`;
-  h+=`<div class="bar" style="margin-top:-8px"><span class="hint">Analytics ${ago(c.scannedAt)} · ${c.messageCheckedAt?'MCP messages '+ago(c.messageCheckedAt)+' · ':''}${id==='capcut'?'MCP only':'Discord audit '+(c.discordScannedAt?ago(c.discordScannedAt):'not scanned yet')}</span><span class="sp"></span>${id==='capcut'?'<button class="sm ghost" data-rescan="mine" title="Refresh CapCut via MCP">↻ My channels</button>':''}<button class="sm ghost" data-rescan="parts:dc.${id}">↻ Messages</button><button class="sm ghost" data-rescan="parts:lp.${id}">↻ Analytics</button></div>${id==='yri'&&!c.scannedAt?'<p class="hint" style="margin-top:-4px">No LaunchPoint analytics for YRI yet, so posting checks are empty. Replies come from Team Ty in the UGC University Discord.</p>':''}`;
+  h+=`<div class="bar" style="margin-top:-8px"><span class="hint">Analytics ${ago(c.scannedAt)} · ${id!=='yri'?'MCP messages · '+(c.messageCheckedAt?ago(c.messageCheckedAt):'no verified read yet'):'Discord audit '+(c.discordScannedAt?ago(c.discordScannedAt):'not scanned yet')}</span><span class="sp"></span>${id==='capcut'?'<button class="sm ghost" data-rescan="mine" title="Refresh CapCut via MCP">↻ My channels</button>':''}<button class="sm ghost" data-rescan="parts:dc.${id}">↻ Messages</button><button class="sm ghost" data-rescan="parts:lp.${id}">↻ Analytics</button></div>${id==='yri'&&!c.scannedAt?'<p class="hint" style="margin-top:-4px">No LaunchPoint analytics for YRI yet, so posting checks are empty. Replies come from Team Ty in the UGC University Discord.</p>':''}`;
+  if(id!=='yri'&&['summary','caudit','tagged'].includes(cur))
+    h+='<p class="hint">Browser audit history, reactions and legacy tags are frozen. Last browser audit · '+(c.discordScannedAt?ago(c.discordScannedAt):'unavailable')+'. Check the inbox for MCP messages.</p>';
   if(cur==='insights')return h+'<div class="card">'+campaignDetail.render(campaignDetail.read(id))+'</div>';
   if(cur==='videos')return h+vPendingVideos(c);
   if(cur==='reply'){
@@ -1379,7 +1389,7 @@ function vNew(c){
 }
 
 function vInbox(c){
-  if(!c.discordScannedAt&&!S.sample)return '<div class="empty">Discord has not been scanned for this campaign yet.</div>';
+  if(!c.messageCheckedAt&&!c.discordScannedAt&&!S.sample)return '<div class="empty">Discord has not been scanned for this campaign yet.</div>';
   const co=u=>u.coach||'Unassigned', all=c.unanswered, late=u=>u.waitingMin>=900;
   const coaches=[...c.coachNames.filter(n=>all.some(u=>co(u)===n)),...c.coachNames.filter(n=>!all.some(u=>co(u)===n)),...(all.some(u=>co(u)==='Unassigned')?['Unassigned']:[])];
   const cur=WHO[c.id]&&(WHO[c.id]==='all'||coaches.includes(WHO[c.id]))?WHO[c.id]:'all';
@@ -1679,7 +1689,7 @@ function vCoaches(){
     <button class="sm" data-rescan="coaches">Refresh sidebar</button></div>
     <div class="bar" aria-live="polite"><span class="${readAt?'grn':'hint'}">${readAt?'Last successful MCP read · '+coachesTime(readAt):'Waiting for first successful MCP read'}</span>
     <span class="hint">${C?.completedAt?'Inbox synced · '+coachesTime(C.completedAt):synced?'Messages through '+coachesTime(C.scannedAt):'Waiting for first inbox sync'}</span></div>
-    <div class="hint">Sidebar map · ${status.sidebarAt?coachesTime(status.sidebarAt):'not available'} · Refresh sidebar only when channels change.</div>
+    <div class="hint">Sidebar map · ${status.sidebarAt?coachesTime(status.sidebarAt):'not available'} · The Mini refreshes the map when due. Refresh manually after channel changes.</div>
     <p class="lede">Seven-day inbox · Every incoming message in #ops-general and the campaign categories below, plus direct @mentions elsewhere. Excludes Polymarket, Hotline and threads.</p>`;
   if(status.retryAt)head+=`<p class="hint">Read ${plural(status.pages,'page')}. Retrying the next page at ${coachesTime(status.retryAt)}.</p>`;
   else if(status.running)head+=`<p class="hint">Reading Coaches messages · ${plural(status.pages,'page')} received</p>`;
@@ -1761,7 +1771,7 @@ function vSettings(){
     <td><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-setactive="${i}" ${o.active?'checked':''}> ${o.active?'Active':'Not active'}</label></td></tr>`).join('')}</tbody></table></div>
   <div class="bar"><button class="pri" data-savesettings="1">Save</button><button class="ghost" data-resetsettings="1">Undo changes</button>${live?'':'<span class="hint">Preview: not saved</span>'}</div>
   <h2>Hourly Discord scan</h2><div class="card">${(()=>{const M=S.mineCheck||{enabled:true,from:8,to:24};const opt=(v,sel)=>Array.from({length:25},(_,h)=>h).filter(h=>v==='from'?h<24:h>0).map(h=>`<option value="${h}" ${h===sel?'selected':''}>${h===24||h===0?'12 AM':h===12?'12 PM':h>12?(h-12)+' PM':h+' AM'}</option>`).join('');
-    return `<div class="bar"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="mc_on" ${M.enabled?'checked':''}> Scan Discord hourly at :13 for the Coaches sidebar and campaigns except CapCut, from</label><select id="mc_from">${opt('from',M.from)}</select><span class="hint">to</span><select id="mc_to">${opt('to',M.to)}</select><span class="hint">Central</span><button class="pri sm" data-mcsave="1">Save</button></div><div class="hint">About 15 minutes on the Mac Mini. In the hours with a full check at :43 (8, 11 AM, 2, 5, 8, 11 PM) that one counts as the hour's scan. Skipped when a check is already running or waiting.</div>`})()}</div>
+    return `<div class="bar"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="mc_on" ${M.enabled?'checked':''}> Check YRI hourly at :13 and refresh the Coaches map when due, from</label><select id="mc_from">${opt('from',M.from)}</select><span class="hint">to</span><select id="mc_to">${opt('to',M.to)}</select><span class="hint">Central</span><button class="pri sm" data-mcsave="1">Save</button></div><div class="hint">About 15 minutes on the Mac Mini. In the hours with a full check at :43 (8, 11 AM, 2, 5, 8, 11 PM) that one counts as the hour's scan. Skipped when a check is already running or waiting.</div>`})()}</div>
   <h2>Auto welcome for new CapCut creators</h2><div class="card"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="aw_on" ${S.autoWelcome&&S.autoWelcome.enabled===false?'':'checked'}> After every scan, send your welcome (with the creator tagged) to your new CapCut creators who only have the LaunchPoint welcome so far</label>
     <div class="hint" style="margin-top:6px">Only channels in your coach category made in the last 3 days where nobody (creator, you or a coach) has said anything yet. Once per creator. The message is the one on CapCut → New creators.${(S.autoWelcome&&S.autoWelcome.sent||[]).length?' Recently sent: '+S.autoWelcome.sent.slice(-5).reverse().map(w=>esc(w.creator||'')+' '+ago(w.at)).join(' · '):''}</div><div class="bar"><button class="pri sm" data-awsave="1">Save</button></div></div>
   <h2>Slack reminder to Devin</h2><div class="card">${(()=>{const D=S.devinReminder||{cfg:{enabled:true,to:'Devin',text:"Move anyone who's no longer in the CapCut campaign. Move their CapCut channels to archive.",times:['12:00','18:00','00:00']},log:[]},C=D.cfg,busy=D.job&&['pending','running'].includes(D.job.status);
@@ -1982,7 +1992,7 @@ function md(t){
   return out.join('');
 }
 // Where an answer's data came from, and links to the campaigns it talks about
-const dataAge=()=>{const t=[...S.campaigns.map(c=>c.discordScannedAt),...S.campaigns.map(c=>c.scannedAt)].filter(Boolean).map(x=>+new Date(x));return t.length?new Date(Math.max(...t)).toISOString():null};
+const dataAge=()=>{const t=[...S.campaigns.map(c=>c.messageCheckedAt||c.discordScannedAt),...S.campaigns.map(c=>c.scannedAt)].filter(Boolean).map(x=>+new Date(x));return t.length?new Date(Math.max(...t)).toISOString():null};
 function ansLinks(text,c){const ids=new Set(c?[c]:[]);oversee().forEach(o=>{if(new RegExp('\\b'+o.name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/\s*\(.*\)/,'')+'\\b','i').test(text))ids.add(o.id)});
   return [...ids].filter(id=>camp(id)).slice(0,3).map(id=>`<a href="#${id}">Open ${esc(NAMES[id]||id)} →</a>`).join('')}
 function askHome(){
@@ -2677,7 +2687,7 @@ function vAudits(){
 /* ---------- rescan menu ---------- */
 function renderMenu(){
   const hist=history().slice(0,8), keep=new Set([...document.querySelectorAll('[data-part]:checked')].map(i=>i.dataset.part));
-  $('#menu').innerHTML=`<div class="mi" data-rescan="all"><div class="ic">↻</div><div><div class="ttl">Full check without audits</div><div class="d">CapCut messages and analytics via MCP. Other campaign servers, Coaches and Slack on the Mac Mini · about 12 min</div></div></div>
+  $('#menu').innerHTML=`<div class="mi" data-rescan="all"><div class="ic">↻</div><div><div class="ttl">Full check without audits</div><div class="d">MCP for linked campaigns. Mac Mini for YRI, Slack and the Coaches map when due.</div></div></div>
   <div class="mi small" data-fullaudit="1"><div class="ic">↻</div><div><div class="ttl">Full check with audits</div><div class="d">The same, then last week's campaign audit from the fresh data · about 20 min</div></div></div>
   <div class="msec"><div class="h">Pick what to check</div><div class="cbgrid"><span></span><span class="hd">Messages</span><span class="hd">Analytics</span>
   ${CAMPS.map(k=>`<label>${NAMES[k]}</label><span class="cc"><input type="checkbox" data-part="dc.${k}" ${keep.has('dc.'+k)?'checked':''}></span><span class="cc"><input type="checkbox" data-part="lp.${k}" ${keep.has('lp.'+k)?'checked':''}></span>`).join('')}
@@ -2686,7 +2696,7 @@ function renderMenu(){
   <label title="The in-depth audit for every campaign. Runs after any scans you tick, so it uses the fresh data."><input type="checkbox" data-part="audit" ${keep.has('audit')?'checked':''}> Campaign audit</label><span></span><span></span>
   ${keep.has('audit')?`<span style="grid-column:1/-1;padding:2px 0 6px 22px">${arangePicker()}</span>`:''}
   <label><input type="checkbox" data-part="slack" ${keep.has('slack')?'checked':''}> Slack</label><span></span><span></span></div>
-  <div class="bar" style="margin:10px 0 2px"><span class="hint">Messages = Discord audit (Mac Mini) · linked campaign messages refresh via MCP every 5 minutes. Analytics = LaunchPoint posts, views, CPM, refreshed instantly from the LaunchPoint MCP (also every 15 min). The audit also runs every 2 days.</span><span class="sp"></span><button class="pri sm" id="runparts">Run selected</button></div></div>
+  <div class="bar" style="margin:10px 0 2px"><span class="hint">Linked campaign and Coaches messages refresh via MCP every 5 minutes. YRI, requested DMs and Coaches mapping use the Mac Mini. Analytics = LaunchPoint posts, views, CPM, refreshed instantly from the LaunchPoint MCP (also every 15 min). The audit also runs every 2 days.</span><span class="sp"></span><button class="pri sm" id="runparts">Run selected</button></div></div>
   ${scans().some(a=>a.status==='pending')?`<div class="msec"><div class="bar" style="margin:0"><span class="hint">${plural(scans().filter(a=>a.status==='pending').length,'scan')} waiting for the Mac Mini</span><span class="sp"></span><button class="sm" data-clearq="scans">Cancel waiting scans</button></div></div>`:''}
   <div class="msec"><div class="h">Recent scans</div><div class="hist">${hist.length?hist.map(a=>`<div><span class="tag ${a.status==='done'?'grn':a.status==='failed'?'red':a.status==='running'?'acc':''}">${a.status==='done'?'Done':a.status==='failed'?'Failed':a.status==='running'?'Running':a.status==='pending'?'Queued':esc(a.status)}</span><span>${a.type==='audit'?'Campaign audit':esc(describeScope(a.runScope||a.scope))}${a.source==='schedule'?' <span class="faint">· scheduled</span>':''}${a.status==='failed'&&a.detail?`<br><span class="red" style="font-size:11.5px">${esc(a.detail)}</span>`:''}</span><span class="w">${ago(a.finishedAt||a.startedAt||a.createdAt)}</span></div>`).join(''):'<span class="faint">No scans yet.</span>'}</div></div>`;
 }
@@ -2705,11 +2715,21 @@ function phasesFor(scope){
   if(sl)out.push(['slack','Slack',(out.length?0:2)+1.5,'at']);
   return out.length?out:[['x','Scan',3,'finishedAt']];
 }
+function scanSource(job){
+  const labels=[], pending=job.waitingFor||[];
+  if(pending.some(p=>p.startsWith('mcp.')||p==='capcut')) labels.push('LaunchPoint MCP');
+  if(pending.includes('browser')&&job.browserParts?.length)
+    labels.push('Mac Mini · '+describeScope('parts:'+job.browserParts.join(',')));
+  return labels.join(' + ')||'Refresh in progress';
+}
 function progressInfo(){
   if(!live)return null;
   const now=Date.now(), rs=(S.queue||[]).filter(a=>a.type==='rescan'), a=rs.reduce((m,x)=>!m||+new Date(x.createdAt)>+new Date(m.createdAt)?x:m,null);
   const running=rs.find(x=>x.status==='running'), cur=running||a; if(!cur)return null;
   const scope=cur.runScope||cur.scope||'all', name=describeScope(scope)+(cur.source==='schedule'?' · scheduled':'');
+  if(cur.status==='running'&&cur.browserParts){
+    return {name,steps:[],state:'run',pct:null,text:scanSource(cur)+' · '+wait(Math.max(0,Math.round((now-Date.parse(cur.startedAt))/60000)))};
+  }
   const ph=phasesFor(scope), total=ph.reduce((s,p)=>s+p[2],0), age=runnerAge();
   const steps=ph.map(p=>({label:p[1],ok:false}));
   if(cur.status==='pending'){
@@ -2719,7 +2739,7 @@ function progressInfo(){
   }
   if(cur.status==='done'||cur.status==='failed'||cur.status==='cancelled'){
     const fin=cur.finishedAt?+new Date(cur.finishedAt):0; if(!fin||now-fin>(cur.status==='done'?90000:15*60000))return null;
-    if(cur.status==='done'&&(scope==='all'||scope==='coaches'||scope.slice(6).split(',').includes('coaches'))){
+    if(cur.status==='done'&&cur.browserParts?.includes('coaches')){
       const mapped=Date.parse(S.coachesStatus?.sidebarAt)>=Date.parse(cur.startedAt||cur.createdAt);
       if(!mapped)return {name,steps,state:'late',pct:90,text:'Mini finished · sidebar update unconfirmed'};
       if(scope==='coaches')return {name,steps:[],state:'done',pct:100,text:'Sidebar map updated · '+coachesTime(S.coachesStatus.sidebarAt)};
@@ -2742,10 +2762,11 @@ function renderProgress(){
   const steps=p.steps.length>1?p.steps.map(s=>`<span class="${s.ok?'ok':s.now?'now':''}">${s.ok?'✓ ':''}${esc(s.label)}</span>`).join(''):'';
   let box=el.querySelector('.prog');
   if(!box){el.innerHTML=`<div class="prog" role="progressbar" aria-valuemin="0" aria-valuemax="100"><div class="top2"><b class="pn"></b><span class="mute pt"></span><span class="sp"></span><span class="num faint pp"></span></div><div class="track"><div class="fill" style="width:0"></div></div><div class="steps"></div></div>`;box=el.querySelector('.prog')}
-  box.className='prog '+p.state; box.setAttribute('aria-valuenow',p.pct);
-  box.querySelector('.pn').textContent=p.name; box.querySelector('.pt').textContent=p.text; box.querySelector('.pp').textContent=p.pct+'%';
+  box.className='prog '+p.state; if(p.pct==null)box.removeAttribute('aria-valuenow');else box.setAttribute('aria-valuenow',p.pct);
+  box.querySelector('.pn').textContent=p.name; box.querySelector('.pt').textContent=p.text; box.querySelector('.pp').textContent=p.pct==null?'':p.pct+'%';
   const st=box.querySelector('.steps'); if(st.innerHTML!==steps)st.innerHTML=steps; st.style.display=steps?'':'none';
-  box.querySelector('.fill').style.width=p.pct+'%';
+  box.querySelector('.track').hidden=p.pct==null;
+  box.querySelector('.fill').style.width=(p.pct||0)+'%';
 }
 const typing=()=>['TEXTAREA','INPUT','SELECT'].includes(document.activeElement.tagName);
 let tick=0;
@@ -2759,7 +2780,7 @@ async function sendTo(ids,text){
   if(!confirm(`Send ${plural(list.length,'message')} from your Discord account, each in that creator's channel?`))return;
   if(await act(list)){toast(live?`${plural(list.length,'message')} queued · the Mac Mini sends them as you`:'Queued (preview)');render()}
 }
-async function rescan(scope){if(await act([{type:'rescan',scope}]))toast(fireMsg());$('#menu').classList.remove('on');render()}
+async function rescan(scope){if(await act([{type:'rescan',scope}]))toast(fireMsg(scope));$('#menu').classList.remove('on');render()}
 document.addEventListener('click',async e=>{
   const t=e.target.closest('[data-txsave],[data-txtest],[data-videofolder],[data-videoscope],[data-todevin],[data-coachmcp],[data-coachread],[data-rescan],[data-recheck],[data-copyreply],[data-welcome],[data-copyta],[data-bulk],[data-cancel],[data-fc],[data-ff],[data-who],[data-tf],[data-markread],[data-unread],[data-showread],[data-sendreply],[data-sendcoach],[data-cof],[data-sendwelcome],[data-rank],[data-clearq],[data-rcamp],[data-runaudit],[data-openmenu],[data-fullaudit],[data-jobinfo],[data-jobclose],[data-jobstop],[data-det],[data-detclose],[data-dismiss],[data-brief],[data-chat],[data-savesettings],[data-resetsettings],[data-mmsend],[data-mmreset],[data-offboard],[data-calday],[data-ccheck],[data-ccsave],[data-fvw],[data-askchip],[data-asknew],[data-askhide],[data-askshow],[data-askcopy],[data-payopen],[data-saverates],[data-apsave],[data-vasave],[data-vapprnow],[data-dvsave],[data-dvnow],[data-ccpause],[data-lpdash],[data-tssave],[data-tstest],[data-nusave],[data-mcsave],[data-awsave],[data-pgsave],[data-pgtest],[data-pgprev],[data-incopen],[data-fmc],[data-fmf],[data-fmopen],[data-fmrefresh],[data-savetpl],[data-weeklysend],#mm_send,#scanbtn,#runparts')||e.target, d=t.dataset||{};
   if(d.dismiss){e.preventDefault();const ids=d.dismiss.split(',');(S.queue||[]).forEach(a=>{if(ids.includes(a.id))a.dismissed=true});render();
@@ -2821,7 +2842,7 @@ document.addEventListener('click',async e=>{
   if(t.id==='runparts'){const all=[...document.querySelectorAll('[data-part]:checked')].map(i=>i.dataset.part),aud=all.includes('audit'),p=all.filter(x=>x!=='audit');if(!all.length)return toast('Tick at least one box');
     // the campaign audit is its own job: the Mac Mini runs it after the scans, so it's written from the fresh data
     const list=[...(p.length?[{type:'rescan',scope:'parts:'+p.join(',')}]:[]),...(aud?[{type:'audit',range:arangeReq()}]:[])];
-    if(await act(list)){toast(aud&&p.length?'Queued · the audit runs right after the scans':aud?'Audit queued · the Mac Mini writes it once it is free':fireMsg());$('#menu').classList.remove('on');render()}}
+    if(await act(list)){toast(aud&&p.length?'Queued · the audit runs right after the scans':aud?'Audit queued · the Mac Mini writes it once it is free':fireMsg(list[0].scope));$('#menu').classList.remove('on');render()}}
   else if(d.fullaudit){if(await act([{type:'rescan',scope:'all'},{type:'audit',range:{kind:'lw'}}])){toast(live?'Queued · full check first, then the audit':'Queued (preview)');$('#menu').classList.remove('on');render()}}
   else if(d.coachmcp){
     if(!live)return toast('MCP refresh is available on the live portal');

@@ -44,12 +44,12 @@ function campaignMessages({ call, programs, active, batch=()=>false, answered=()
   }
   async function grouped(to){
     const targets=programs.filter(({cid})=>{
-      if(active(cid))return true;
+      if(active(cid))return !running.has(cid);
       cache.delete(cid); failures.delete(cid); return false;
     });
     for(let i=0;i<targets.length;i+=20){
       const group=targets.slice(i,i+20);
-      const from=Math.max(to-30*86400000,Math.min(...group.map(({cid})=>cache.has(cid)?cache.get(cid).to-10000:to-activityWindow)));
+      const from=Math.max(to-30*86400000,Math.min(...group.map(({cid})=>cache.has(cid)?cache.get(cid).to-10000:Math.min(to-activityWindow,(auditAt(cid)||to)-AUDIT_OVERLAP))));
       const args={campaignIds:group.map(p=>p.id),activity:'messages',from:new Date(from).toISOString(),to:new Date(to).toISOString(),limit:to-from>2*INTERVAL?4:Math.min(20,pageSize),offset:0};
       // Share the initial request. Each campaign owns its own pagination and checkpoint.
       const base=call('internal_dashboard_list_discord_activity',args).then(result=>{
@@ -148,12 +148,12 @@ function campaignMessages({ call, programs, active, batch=()=>false, answered=()
       for (const m of [...data.messages.values()].sort((a,b)=>a.t-b.t)) {
         const x = byChannel.get(m.channel), ch = channels[m.channel] || {}, prior = pending.get(m.channel);
         // A bot submission or decision must never answer a creator's question.
-        if (c.id==='capcut' && (m.bot||m.discord===launchpointBot)) continue;
+        if (m.bot||m.discord===launchpointBot) continue;
         if (ch.general || m.deleted || !m.text.trim()) continue;
         const creator = x && ((m.author && m.author === x.id) || (m.discord && m.discord === x.discordUserId));
         // The stored creator clock may already be newer than the staff reply.
         // Record reply evidence first, without clearing a later question.
-        if(c.id==='capcut' && !creator && (m.discord===tyDiscord || (x && isStaff(m,creator,x)))){
+        if(!creator && (m.discord===tyDiscord || (x && isStaff(m,creator,x)))){
           replies.set(m.channel,m.t);
           if(Date.parse(prior?.lastAt)<m.t) pending.delete(m.channel);
         }
@@ -179,13 +179,13 @@ function campaignMessages({ call, programs, active, batch=()=>false, answered=()
       // Browser-era tags and waiting rows can outlive their reply. Reconcile
       // both with the channel after replay, even when the reply predates this poll.
       let tagged=c.tagged;
-      if(c.id==='capcut'){
+      {
         const answered=u=>Math.max(replies.get(u.channelId)||0,Date.parse(channels[u.channelId]?.lastStaffMsgAt)||0)>Date.parse(u.lastAt);
         tagged=(tagged||[]).filter(u=>!answered(u));
         for(const [id,u] of pending) if(answered(u)) pending.delete(id);
       }
       return {...c, tagged, guildId:data.guild, messageCheckedAt:new Date(data.to).toISOString(),
-        unanswered:[...pending.values()], discord:{...c.discord,channels}};
+        unanswered:[...pending.values()].map(u=>u.startAt?{...u,waitingMin:Math.max(0,Math.round((now()-Date.parse(u.startAt))/60000))}:u), discord:{...c.discord,channels}};
     });
     return {...state,campaigns,messageSync:status};
   }
