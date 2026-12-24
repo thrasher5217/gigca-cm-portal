@@ -19,7 +19,7 @@ const campaignCards=(()=>{
     const f=campaignDetail.read(c.id).finance||{};
     const cost=costOf(f);
     const valid=Number.isFinite(cost)&&f.target>0;
-    const ratio=!f.shared&&Number.isFinite(f.spend)&&f.monthly>0?100*f.spend/f.monthly:null;
+    const ratio=!f.budgetShared&&Number.isFinite(f.spend)&&f.monthly>0?100*f.spend/f.monthly:null;
     return {...f,c,cost,ratio,period:options[selected],over:valid?cost>f.target:null,
       gap:valid?cost/f.target-1:null};
   }
@@ -36,23 +36,28 @@ const campaignCards=(()=>{
       <svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="43"/><circle cx="50" cy="50" r="43" pathLength="100" stroke-dasharray="${Math.min(100,Math.max(0,ratio||0))} 100"/></svg>
       <strong class="${label.length>5?'compact':''}">${esc(label)}</strong></div>`;
   }
+  function dashboard(id){
+    return /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)?
+      `<a class="lk campaignLink" href="https://dashboard.launchpointhq.com/campaigns/${id}" target="_blank" rel="noopener noreferrer">Launchpoint ↗</a>`:'';
+  }
   function card(m,hero=false,detail=false){
     const {c,cost,over,target,monthly,spend,ratio}=m;
     const month=m.month?new Date(m.month+'-01T12:00Z').toLocaleString('en-US',{month:'short',timeZone:'UTC'}):'Month';
     const status=m.state==='paused'?'Paused':over===null?'':over?'Above target':'On target';
     const note=c.id==='yri'&&!m.month?'No linked Launchpoint campaign':m.note;
     const stamp=t=>new Date(t).toLocaleString('en-US',{month:'short',day:'numeric',timeZone:'America/New_York'});
-    const dates=[m.periods?.day&&Number.isFinite(cost)?'CPM through '+stamp(Date.parse(m.periods.day+'T12:00Z')-(selected==='yesterday'?86400000:0)):'',m.at?'Accounting '+stamp(m.at):''].filter(Boolean);
+    const dates=[m.periods?.day&&Number.isFinite(cost)?'CPM through '+stamp(Date.parse(m.periods.day+'T12:00Z')-(selected==='yesterday'?86400000:0)):'',m.periods?.day&&Number.isFinite(spend)?'Spend '+stamp(m.periods.day+'T12:00Z'):'',m.at?'Accounting '+stamp(m.at):''].filter(Boolean);
     const legend=[m.delayed?'Refresh delayed':'',note,...dates].filter(Boolean).join(' · ');
-    return `<a class="moneyCard ${hero?'focusCard':''}" href="#${detail?'campaigns':esc(c.id)+'/insights'}">
+    return `<article class="moneyCard ${hero?'focusCard':''}"><a class="moneyMain" href="#${detail?'campaigns':esc(c.id)+'/insights'}">
       <div class="moneyTop"><b>${esc(c.name)}</b>${status?`<span class="moneyStatus ${status==='Paused'?'':over?'above':'within'}">${status}</span>`:''}<span>${detail?'All campaigns ↗':'↗'}</span></div>
       <div class="moneyBody">
         <div class="moneyCpm"><span>${m.period} CPM</span><strong>${cash(cost)}</strong><span>Target <b>${cash(target)}</b></span></div>
-        <div class="moneyBudget">${ring(ratio)}<div><span>${month} · ${m.shared?'Client spend':'Spent'}</span>
-          <b>${cash(spend)}</b><span>${m.shared?'Budget ':'of '}${cash(monthly)}${m.drain?' est.':''}</span></div></div>
+        <div class="moneyBudget">${ring(ratio)}<div><span>${month} · Campaign spend</span>
+          <b>${cash(spend)}</b><span>${m.budgetShared?'Budget ':'of '}${cash(monthly)}${m.drain?' est.':''}</span></div></div>
       </div>
+      </a><div class="chargeRow"><span>Client charges${m.shared?' · client-wide':''} <b>${cash(m.charged)}</b></span>${dashboard(m.programId||c.lpId)}</div>
       <div class="moneyFoot"><span>${esc(legend||'Awaiting CRM')}</span><span>${waitingOn(c).length} waiting</span></div>
-    </a>`;
+    </article>`;
   }
   function group(id,tabs,cur){
     const groups=[['Overview',['insights']],['Inbox',['reply','inbox','videos','tagged','queue']],
@@ -75,5 +80,5 @@ const campaignCards=(()=>{
     return '<div class="campaignBar"><div role="navigation" aria-label="Campaign sections">'+links+'</div>'+select+'</div>';
   }
   document.addEventListener('change',e=>{if(e.target.matches('[data-campaign-view]'))location.hash=e.target.value});
-  return {metric,card,group,percent,selector,label,costOf};
+  return {dashboard,metric,card,group,percent,selector,label,costOf};
 })();

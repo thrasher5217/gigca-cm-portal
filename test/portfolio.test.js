@@ -123,10 +123,19 @@ test('CPM uses lifetime endpoints and separate rolling daily totals through toda
     cpmTotals:{views:10000,spendCents:1000+i}}));
   const read=async()=>({stats:{series:rows}});
   const {periods,data}=await P.cpmPeriods(read,'campaign',today);
+  assert.equal(periods.monthSpend,123);
   assert.equal(periods.today,106);assert.equal(periods.yesterday,105.9);
   assert.equal(periods.week,107000/700);assert.equal(periods.month,130000/3000);
   assert.equal(data[7].current.cpm,10);
   rows[59].cpmTotals.views=0;
   assert.equal((await P.cpmPeriods(read,'campaign',today)).periods.yesterday,null);
   rows.pop();await assert.rejects(P.cpmPeriods(read,'campaign',today));
+});
+test('monthly spend starts on the first even in 31-day months, incomplete spend is not zero',async()=>{
+  const day='2026-12-31';
+  const series=Array.from({length:61},(_,i)=>({date:P.shift(day,i-60),views:1,posts:1,spendCents:i<30?500:10}));
+  const read=async()=>({stats:{series}});
+  assert.equal((await P.cpmPeriods(read,'test',day)).periods.monthSpend,310);
+  series[30].spendCents=null;
+  assert.equal((await P.cpmPeriods(read,'test',day)).periods.monthSpend,null);
 });

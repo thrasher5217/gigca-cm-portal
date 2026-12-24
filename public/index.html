@@ -1198,7 +1198,7 @@ function activeFinancials(){
 function financialGrid(){
   const data=activeFinancials().sort((a,b)=>Number(b.ratio!=null)-Number(a.ratio!=null));
   return campaignCards.selector()+'<div class="paceCards">'+data.map(m=>campaignCards.card(m)).join('')+'</div>'+
-    '<p class="financeKey">All-time CPM uses total spend and views through the selected date. Rolling windows include today (ET). Spend is delivered client charges this month against the projected monthly CRM budget. An empty ring means no comparable figures.</p>';
+    '<p class="financeKey">All-time CPM uses total spend and views through the selected date. Rolling windows include today (ET). The ring compares month-to-date campaign spend with the projected CRM budget. Client charges are reported separately. An empty ring means no comparable figures.</p>';
 }
 function glowHome(waitN,co,sl,campaignStatus){
   const data=activeFinancials();
@@ -1668,7 +1668,7 @@ function vCoaches(){
     <div class="bar" aria-live="polite"><span class="${readAt?'grn':'hint'}">${readAt?'Last successful MCP read · '+coachesTime(readAt):'Waiting for first successful MCP read'}</span>
     <span class="hint">${C?.completedAt?'Inbox synced · '+coachesTime(C.completedAt):synced?'Messages through '+coachesTime(C.scannedAt):'Waiting for first inbox sync'}</span></div>
     <div class="hint">Sidebar map · ${status.sidebarAt?coachesTime(status.sidebarAt):'not available'} · The Mini refreshes the map when due. Refresh manually after channel changes.</div>
-    <p class="lede">Seven-day inbox · Every incoming message in #ops-general and the campaign categories below, plus direct @mentions elsewhere. Excludes Polymarket, Hotline and threads.</p>`;
+    <p class="lede">Seven-day inbox · Conversations in #ops-general and the campaign categories below, plus direct @mentions elsewhere. Known bots and weekly format trackers are hidden. Excludes Polymarket, Hotline and threads.</p>`;
   if(status.retryAt)head+=`<p class="hint">Read ${plural(status.pages,'page')}. Retrying the next page at ${coachesTime(status.retryAt)}.</p>`;
   else if(status.running)head+=`<p class="hint">Reading Coaches messages · ${plural(status.pages,'page')} received</p>`;
   else if(S.coachesError||late)head+=`<p class="lede red">${esc(status.problem||'Sync delayed')}. Showing the last available messages. Automatic checks run every five minutes.</p>`;
@@ -1676,10 +1676,19 @@ function vCoaches(){
   if(synced){
     if(C.missingCategories?.length)head+=`<p class="lede red">Missing Coaches categories · ${esc(C.missingCategories.join(', '))}. Refresh the sidebar to restore coverage.</p>`;
     if(C.unmapped)head+=`<p class="lede amb">Partial coverage · ${C.unmapped} channels missing from the map or MCP directory. Refresh the sidebar to check again.</p>`;
-    head+=`<h2>Campaigns and Ops <span class="sub">Last 24 hours · latest incoming message</span></h2><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:10px;margin-bottom:20px">${C.summaries.map(x=>`
-      <div class="card" style="min-width:0;overflow-wrap:anywhere"><div class="ihead"><b>${esc(x.name)}</b><span class="sp"></span><span class="meta">${plural(x.channels,'channel')}</span></div>
-      <div class="hint">${plural(x.count,'message')} · ${x.mentions} @ you</div>
-      <div class="quote">${!x.channels?'No mapped channels':x.count?esc(x.channel)+' · '+esc(x.latest):'No new messages in mapped channels'}</div></div>`).join('')}</div>`;
+    head+=`<div class="coachTitle"><h2>Campaigns and Ops</h2><span>Latest conversations · 24 hours</span></div>
+      <div class="coachGrid">${C.summaries.map(x=>{
+        const valid=v=>/^\d{15,22}$/.test(v);
+        const link=valid(G)&&valid(x.channelId)?'https://discord.com/channels/'+G+'/'+x.channelId+(valid(x.messageId)?'/'+x.messageId:''):'';
+        const tag=link?'a':'div';
+        const body=String(x.latest||'').replace(/\*\*|__|~~/g,'').replace(/\s+/g,' ').trim();
+        return `<${tag} class="coachTile ${x.mentions?'ping':''}" ${link?'href="'+link+'" target="_blank" rel="noopener noreferrer"':''}>
+          <div><strong>${esc(x.name)}</strong>${x.mentions?'<b>'+x.mentions+' @ you</b>':''}</div>
+          <span>${plural(x.count,'message')} · ${plural(x.channels,'channel')}</span>
+          <p>${esc(body||(!x.channels?'No channels mapped':'No new messages'))}</p>
+          <footer><span>${x.count?esc(x.channel):'Open channel'}</span>${link?'<em>'+(x.at?ago(x.at)+' ':'')+'↗</em>':'<em>Unavailable</em>'}</footer>
+        </${tag}>`;
+      }).join('')}</div>`;
   }else head+='<p class="hint">Previous browser results · '+ago(C.scannedAt)+'</p>';
   head+=attendancePanel();
   const visible=new Set(all.filter(m=>COF==='all'||coGroup(m)===COF).map(m=>m.messageId));

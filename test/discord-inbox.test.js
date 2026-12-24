@@ -55,3 +55,11 @@ test('capped window shows available IDs and keeps polling forward with a coverag
   assert.equal(inbox.view(state).discordInbox.items.length,1);
   assert.ok(inbox.view(state).discordInbox.gap);
 });
+test('Coaches tracker suppressed in personal inbox, human format follow-up retained',async()=>{
+  const tracker={...tag,url:tag.url.replace(guild,GUILD),text:'Week of Jan 1 · 2 of 4 submitted · 2 approved · Due Saturday'};
+  const inbox=discordInbox({now:()=>time,load:()=>null,save:()=>{},call:async()=>({tags:[tracker]})});
+  inbox.onDirectory(new Map([[channel,{}]]));await inbox.poll();
+  assert.equal(inbox.view(state).discordInbox.items.length,0);
+  tracker.text+=' @Ty please review';
+  await inbox.poll();assert.equal(inbox.view(state).discordInbox.items.length,1);
+});

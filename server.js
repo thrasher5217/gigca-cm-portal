@@ -739,7 +739,7 @@ app.get('/api/coach-reports',(req,res)=>{
   const missing=inbox?.missingCategories?.filter(name=>reports.campaigns.includes(name));
   res.set('Cache-Control','no-store').json({...reports,unmapped:inbox?.unmapped,missing,problem:coachesStatus.problem});
 });
-const {coachesMessages,inboxCampaigns}=require('./coaches-messages');
+const {coachesMessages,inboxCampaigns,humanInbox}=require('./coaches-messages');
 const INBOX=path.join(DATA_DIR,'discord-inbox.json');
 const personal=require('./discord-inbox').discordInbox({
   call:transport.call,load:()=>readJson(INBOX,null),save:s=>writeJson(INBOX,s)
@@ -833,7 +833,8 @@ if (lpMcp.enabled()) {
   setInterval(tick, INTERVAL);
 }
 function portalState(){
-  const state=personal.view(messages.view(getState()));
+  const raw=messages.view(getState());
+  const state=personal.view({...raw,coaches:humanInbox(raw.coaches)});
   if(state.coaches) delete state.coaches.authorIds;
   return state;
 }
@@ -869,7 +870,7 @@ const portfolio=require('./portfolio-sync').portfolio({
   audits:()=>auditCampaigns().map(c=>({cid:c.id,id:reportPrograms.find(p=>p.cid===c.id)?.id||null,name:c.name})),
   signalsInput:()=>{
     const s=readJson(STATE,{});
-    return {reports:eod.view(),inbox:s.coaches,slack:s.slack||[],slackAt:s.scanStatus?.slackAt,slackStatus:s.scanStatus?.slack,
+    return {reports:eod.view(),inbox:humanInbox(s.coaches),slack:s.slack||[],slackAt:s.scanStatus?.slackAt,slackStatus:s.scanStatus?.slack,
       personal:readJson(INBOX,{}),issues:opsQueue.view().items,sends:getQueue()};
   }
 });

@@ -200,3 +200,16 @@ test('CapCut CM receives all Coaches messages without changing audit and support
   assert.ok(!reportChannels.some(c=>c.endsWith(':CapCut')));
   assert.equal(reportChannels.length,7);
 });
+test('weekly format bot and bot tags stay out of counts, support and cached previews, human questions stay linked',async()=>{
+  const {message:m,pages,sync,read,advance}=setup();
+  const bot='**Example, week of Dec 20**\n🟩 **1 of 10** submitted · ✅ 1 approved\nDue Saturday 11:59 PM EST';
+  pages.messages=[m(51,11,'Can you check this format?'),m(52,11,bot),{...m(53,11,'<@'+ty+'> platform issue?'),authorIsBot:true},m(54,11,bot,'1516872874512613446')];
+  advance();await sync.poll();
+  const {state,support}=read(),first=state.summaries[0];
+  assert.equal(first.count,1);assert.equal(first.mentions,0);
+  assert.equal(first.messageId,id(51));assert.equal(first.channelId,id(11));
+  assert.equal(state.summaries[6].channelId,id(20));
+  assert.equal(support.length,1);
+  const cached=require('../coaches-messages').humanInbox({...state,items:[{...state.items[0],text:bot},...state.items]});
+  assert.equal(cached.items.length,1);
+});

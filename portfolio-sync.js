@@ -153,23 +153,24 @@ function portfolio({call,extraSync,enabled,audits,programs=audits,signalsInput,c
       const source=health['Mapping · '+r.name]||health.Campaigns;
       const h=health['CPM · '+r.name];
       const delayed=[health.Accounting,health.Campaigns,crmHealth(r.clientId),source,h].some(h=>h?.failed);
-      const card=financialCard(r,data.month,data.summary?.deliveryRefreshedAt,delayed,asOf);
       const rates=periods.get(r.id);
-      return [r.cid,{...card,periods:rates?.day===asOf?rates:null,cpmAt:h?.at}];
+      const current=rates?.day===asOf?rates:null;
+      const card=financialCard(r,data.month,data.summary?.deliveryRefreshedAt,delayed,asOf,current?.monthSpend);
+      return [r.cid,{...card,programId:r.id,periods:current,cpmAt:h?.at}];
     }));
   }
   return {refresh,view,financials,started:()=>started};
 }
-// Accounting is client-level. Never divide shared spend by a single campaign's budget.
-function financialCard(r,month,at,delayed,asOf){
+// Performance spend is campaign-level. Accounting represents client charges.
+function financialCard(r,month,at,delayed,asOf,spend){
   const t=r.terms;
   const expired=t.end&&t.end<asOf,upcoming=t.start&&t.start>asOf;
   const shared=!!(r.shared||t.shared||t.otherContracts);
   const monthly=!upcoming&&!expired&&t.monthly>0?t.monthly:null;
-  const spend=r.account?.deliveredChargedCents;
-  return {month,at,delayed,shared,monthly,drain:t.drain,state:r.state,
+  const charged=r.account?.deliveredChargedCents;
+  return {month,at,delayed,shared,budgetShared:!!t.shared,charged,monthly,drain:t.drain,state:r.state,
     cost:r.cost,target:upcoming||expired?null:t.target,spend:Number.isFinite(spend)?spend:null,
-    note:upcoming?'Future contract':expired?'Contract ended':t.shared&&monthly?'Shared budget':shared&&monthly?'Campaign budget · client spend':
+    note:upcoming?'Future contract':expired?'Contract ended':t.shared&&monthly?'Shared budget':shared&&monthly?'Client charges shared':
       shared?'Allocation unverified':!monthly?'Budget unavailable':!Number.isFinite(spend)?'Spend unavailable':null};
 }
 module.exports={portfolio,signals,verifiedReply,financialCard};

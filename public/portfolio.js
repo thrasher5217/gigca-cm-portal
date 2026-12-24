@@ -46,14 +46,15 @@ const portfolioPage=(()=>{
   function row(r){
     const t=r.terms,a=r.account,w=r.series?.data[days],p=a?.deliveredGrossProfitCents;
     const cost=campaignCards.costOf(data.details?.[r.cid]?.finance);
-    const amt=a?.deliveredChargedCents;
+    const amt=data.details?.[r.cid]?.finance?.spend;
     const shared=r.shared||t.shared||t.otherContracts;
     const outside=t.end<data.asOf||t.start>data.asOf;
-    const comparable=!shared&&!outside&&t.monthly>0&&Number.isFinite(amt);
+    const comparable=!t.shared&&!outside&&t.monthly>0&&Number.isFinite(amt);
     return `<tr class="${r.cid===selected?'chosen':''}"><td><button class="pfname" data-pfc="${esc(r.cid)}">${esc(r.name)}</button><small>${r.state==='paused'?'Paused · ':''}${!r.id?'Unmapped':t.drain?'Drain · 1 mo estimate':t.months?t.months.toFixed(2)+' months':'Check terms'}${t.expired?' · expired':''}</small></td>
       <td>${cash(t.monthly)}<small>${t.shared?'Shared budget':t.start?esc(t.start)+' → '+esc(t.end||'open'):'CRM'}</small></td>
-      <td>${cash(amt)}<small>${shared?'Client total':outside?'Outside term':comparable?pct(amt,t.monthly)+' used':'No comparison'}</small>${comparable?meter(amt,t.monthly):''}</td>
+      <td>${cash(amt)}<small>${t.shared?'Shared budget':outside?'Outside term':comparable?pct(amt,t.monthly)+' used':'No comparison'}</small>${comparable?meter(amt,t.monthly):''}</td>
       <td>${cash(cost)} / ${cash(t.target)}<small>${pct(cost,t.target)} of target · ${esc(t.source)}</small>${meter(cost,t.target)}</td>
+      <td>${cash(a?.deliveredChargedCents)}<small>${shared?'Client-wide':'Accounting'}</small></td>
       <td class="${tone(p)}">${cash(p)}<small>${!Number.isFinite(p)?'Unavailable':r.shared?'Client total':p>0?'Profitable':p<0?'Loss':'Break-even'}</small></td>
       <td>${nfmt(w?.current.views)}<small>${change(w?.current.views,w?.previous.views)} vs prior</small></td>
       <td>${esc(campaignDetail.sentimentLabel(data.details?.[r.cid]?.sentiment))}</td>
@@ -96,8 +97,8 @@ const portfolioPage=(()=>{
   function details(r){
     if(!r)return '';
     const a=r.account;
-    return `<div class="card pfdetail" id="pfdetail"><div class="bar"><h2>${esc(r.name)}</h2><span class="sp"></span>${r.id?`<a href="https://internal.launchpointhq.com/internal-dashboard/campaigns/${esc(r.id)}" target="_blank" rel="noopener noreferrer">Launchpoint ↗</a>`:''}</div>
-      <p class="hint">${r.shared?'Shared or unverified allocation. All financial figures here are for the client.':'Client accounting · month to date'} Creator pay ${cash(a?.creatorPayCents)} · Coach pay ${cash(a?.coachPayCents)} · Gross margin ${pct(a?.deliveredGrossProfitCents,a?.deliveredChargedCents)}</p>
+    return `<div class="card pfdetail" id="pfdetail"><div class="bar"><h2>${esc(r.name)}</h2><span class="sp"></span>${campaignCards.dashboard(r.id)}</div>
+      <p class="hint">${r.shared?'Shared or unverified allocation. Charges and profit are client-wide.':'Client accounting · month to date'} Creator pay ${cash(a?.creatorPayCents)} · Coach pay ${cash(a?.coachPayCents)} · Gross margin ${pct(a?.deliveredGrossProfitCents,a?.deliveredChargedCents)}</p>
       ${trend(r)}${campaignDetail.sentiment(data.details?.[r.cid]?.sentiment)}<div class="bar pfbuttons">${[['work','Actions & blockers'],['insights','Campaign details'],['messages','Replies · '+pending(r)],['requests','Client requests']].map(([k,l])=>`<button data-pfp="${k}" class="${panel===k?'pri':''}">${l}</button>`).join('')}</div>
       ${panel==='insights'?campaignDetail.render(data.details?.[r.cid],r):panel==='work'?work(r):panel==='messages'?replies(r):tracking(r)}</div>`;
   }
@@ -132,7 +133,7 @@ const portfolioPage=(()=>{
       ${kpi('Replies to check',data.discordAt||data.slackAt?data.rows.reduce((n,x)=>n+pending(x),0):'—','Discord & Slack')}</div>
       <div class="bar pfbuttons">${['All','Questions','Losses'].map(x=>`<button data-pff="${x}" class="${filter===x?'pri':''}">${x}</button>`).join('')}<span class="sp"></span>
       <span class="hint">Completed-day trends</span>${[1,7,30].map(x=>`<button data-pfd="${x}" class="${days===x?'pri':''}">${x}d</button>`).join('')}</div>
-      ${campaignCards.selector()}<div class="tw"><table><thead><tr><th>Campaign</th><th>Monthly target</th><th>Delivered MTD</th><th>${campaignCards.label()} / target</th><th>Gross profit</th><th>Views</th><th>Client sentiment</th><th>Replies</th></tr></thead><tbody>${rows.map(row).join('')}</tbody></table></div>
+      ${campaignCards.selector()}<div class="tw"><table><thead><tr><th>Campaign</th><th>Monthly target</th><th>Campaign spend MTD</th><th>${campaignCards.label()} / target</th><th>Client charges MTD</th><th>Gross profit</th><th>Views</th><th>Client sentiment</th><th>Replies</th></tr></thead><tbody>${rows.map(row).join('')}</tbody></table></div>
       <p class="hint">Click a campaign to inspect it. Monthly target uses signed CRM terms divided by calendar months or 30-day equivalents. Open terms use one month. Client totals can repeat across campaigns and only count once when fully covered. Gross profit excludes company overhead. A dash means unavailable.</p>
       ${data.rows.some(x=>x.shared||!x.account)?no('Excluded from audit subtotal · '+esc(data.rows.filter(x=>!x.account||!x.inSubtotal).map(x=>x.name).join(', ')||'None')):''}
       ${details(r)}${companyImpact.render(data.impact)}${company()}

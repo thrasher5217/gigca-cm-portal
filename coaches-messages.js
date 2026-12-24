@@ -10,6 +10,29 @@ const iso=t=>new Date(t).toISOString();
   const SUP_PLAT = /\b(dashboard|platform|portal|launch ?point|lp|app|site|website|link(s|ed|ing)?|log ?in|login|sign(ed)? ?in|password|access|invite|account|payouts?|payments?|paid|pay|stripe|invoice|views?|analytics|stats|leaderboard|track(ed|ing)?|sync(ed|ing)?|submi(t|ts|tted|ssions?)|upload(ed|ing)?|approv(e|al|als|ed)|relays?|formats?|brief|onboarding|bot|tiktok|instagram|ig|youtube|connect(ed|ing)?|button|tab|page|settings?|export|data|spend|cpm|feature|tool)\b/i;
   const SUP_PROB = /\?|\b((aren|isn|wasn|weren|don|doesn|didn|hasn|haven)'?t|what if|not work(ing)?|(is|was|does|did)n'?t work(ing)?|won'?t|can'?t|cannot|unable|error|errors|bug|bugged|glitch(ed|ing)?|broken|issues?|problem|stuck|missing|not (showing|loading|updating|tracking|syncing|counting|appearing|letting|going through)|blank|crash(ed|ing)?|wrong|help|how do (i|we|you)|anyone know|is there a way|keeps?)\b/i;
 
+// Some Discord audit responses omit bot flags. Match only the structured
+// weekly tracker, never the formats channel or a human question by itself.
+function automated(m,author=m.authorId){
+  if(m.authorIsBot===true||m.bot===true||m.author?.bot===true||m.webhookId||author==='1516872874512613446')return true;
+  const body=String(m.content||m.text||'').replace(/[*_`]/g,'').replace(/\s+/g,' ');
+  if(tag.test(body)||body.includes('@Ty')||m.kind==='mention')return false;
+  return /\bweek of\b/i.test(body)&&/\b\d+ (?:of|\/) \d+ submitted\b/i.test(body)&&
+    /\b\d+ approved\b/i.test(body)&&/\bdue\b/i.test(body)&&!body.includes('?');
+}
+function humanInbox(snapshot){
+  if(snapshot?.source!=='mcp')return snapshot;
+  const items=(snapshot.items||[]).filter(m=>!automated(m,snapshot.authorIds?.[m.messageId]));
+  const cutoff=Date.parse(snapshot.scannedAt)-DAY;
+  const summaries=(snapshot.summaries||[]).map(({name,channels,channelId})=>{
+    const group=items.filter(m=>m.category===name&&Date.parse(m.lastAt)>=cutoff);
+    const latest=group[0];
+    return {name,channels,count:group.length,mentions:group.filter(m=>m.kind==='mention').length,
+      latest:latest?.text?.slice(0,240),channel:latest?.channel,channelId:latest?.channelId||channelId,
+      messageId:latest?.messageId,at:latest?.lastAt};
+  });
+  return {...snapshot,items,summaries};
+}
+
 function directory(channels, map, campaigns) {
   const parents=new Map(channels.filter(c=>c.type===4).map(c=>[c.id,c.name]));
   const known=new Set(channels.map(c=>c.id));
@@ -83,7 +106,7 @@ function coachesMessages({call,load,save,mapping,campaigns,resolveNames,answered
         if(!dir.known.has(m.channelId)) dir.missing.add(m.channelId);
         const c=dir.allowed.get(m.channelId);
         if(c&&m.authorId===TY&&m.replyToMessageId&&!m.deletedAt)replies.push(m);
-        if(!c||m.authorId===TY||m.deletedAt) continue;
+        if(!c||m.authorId===TY||m.deletedAt||automated(m)) continue;
         const body=String(m.content||''), mention=tag.test(body);
         if(!c.watch&&!mention) continue;
         authorIds[m.messageId]=m.authorId;
@@ -100,7 +123,7 @@ function coachesMessages({call,load,save,mapping,campaigns,resolveNames,answered
     for(const m of old.items||[]) {
       const t=Date.parse(m.lastAt);
       const current=dir.allowed.get(m.channelId);
-      if(old.source==='mcp' && t>=end-7*DAY && t<start && current && (current.watch||m.kind==='mention'))
+      if(old.source==='mcp' && !automated(m,old.authorIds?.[m.messageId]) && t>=end-7*DAY && t<start && current && (current.watch||m.kind==='mention'))
         rows.set(m.messageId,{...m,...current});
     }
     const items=[...rows.values()].sort((a,b)=>Date.parse(b.lastAt)-Date.parse(a.lastAt));
@@ -120,10 +143,8 @@ function coachesMessages({call,load,save,mapping,campaigns,resolveNames,answered
     for(const m of replies)answered(GUILD,m.channelId,m.replyToMessageId);
     const recent=items.filter(m=>Date.parse(m.lastAt)>=end-DAY);
     const summaries=[...active,{name:'Ops'}].map(p=>{
-      const group=recent.filter(m=>m.category===p.name);
-      return {name:p.name,channels:[...dir.allowed.values()].filter(c=>c.category===p.name).length,
-        count:group.length,mentions:group.filter(m=>m.kind==='mention').length,
-        latest:group[0]?.text.slice(0,180),channel:group[0]?.channel};
+      const group=[...dir.allowed.values()].filter(c=>c.category===p.name);
+      return {name:p.name,channels:group.length,channelId:dir.generals[p.id]?.channelId||group[0]?.channelId};
     });
     // Directory names are for the portal. Preserve the relay's original label.
     const relayLabel=m=>authorIds[m.messageId]?'Discord · '+authorIds[m.messageId].slice(-4):m.from;
@@ -131,11 +152,11 @@ function coachesMessages({call,load,save,mapping,campaigns,resolveNames,answered
     const support=recent.filter(m=>m.watch && (m.category==='Ops'||auditNames.has(m.category)) && end-Date.parse(m.lastAt)<10800000 &&
       m.text.length>=15 && SUP_PLAT.test(m.text)&&SUP_PROB.test(m.text)).map(m=>({
         ...m,id:m.messageId,from:relayLabel(m),author:relayLabel(m),at:m.lastAt,url:'https://discord.com/channels/'+GUILD+'/'+m.channelId+'/'+m.messageId}));
-    save({windowStart:iso(start),guildId:GUILD,source:'mcp',mapKey:key,authorIds,mappedAt:map.at,scannedAt:iso(end),readAt,completedAt:iso(now()),items,summaries,
+    save(humanInbox({windowStart:iso(start),guildId:GUILD,source:'mcp',mapKey:key,authorIds,mappedAt:map.at,scannedAt:iso(end),readAt,completedAt:iso(now()),items,summaries,
       generals:dir.generals,channels:dir.allowed.size,unmapped:dir.missing.size,
-      missingCategories:summaries.filter(p=>!p.channels).map(p=>p.name)},support,[...dir.allowed.values()].filter(c=>c.watch&&auditNames.has(c.category)).map(c=>c.channelId+':'+c.category).sort());
+      missingCategories:summaries.filter(p=>!p.channels).map(p=>p.name)}),support,[...dir.allowed.values()].filter(c=>c.watch&&auditNames.has(c.category)).map(c=>c.channelId+':'+c.category).sort());
     return true;
   }
   return {poll:until=>running ||= sync(until).finally(()=>{running=null;})};
 }
-module.exports={inboxCampaigns,coachesMessages,directory,GUILD,TY,readPage};
+module.exports={automated,humanInbox,inboxCampaigns,coachesMessages,directory,GUILD,TY,readPage};

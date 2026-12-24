@@ -80,7 +80,7 @@ const opsQueueView=(()=>{
     dialog.innerHTML=`<form><div class="bar"><b>${esc(i.campaign)}</b><span class="sp"></span><button type="button" aria-label="Close">✕</button></div>
       <h3>${esc(i.title)}</h3><p>${age(i)}</p>
       <p class="hint">First seen ${stamp(i.first)} · Suggested ${i.level}${i.opsOwner?' · Ops owner '+esc(i.opsOwner):''}</p>
-      <p><a href="https://internal.launchpointhq.com/internal-dashboard/campaigns/${encodeURIComponent(i.id)}" target="_blank" rel="noopener noreferrer">Open campaign ↗</a></p>
+      <p><a href="https://dashboard.launchpointhq.com/campaigns/${encodeURIComponent(i.id)}" target="_blank" rel="noopener noreferrer">Open campaign ↗</a></p>
       <fieldset ${i.cleared?'disabled':''}>
       <label>Waiting on<select name="role">${options(['Ops','CM','Coach'],role(i))}</select></label>
       <label>Owner<input name="owner" maxlength="60" placeholder="Staff name" value="${esc(i.owner)}"></label>
