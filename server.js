@@ -606,7 +606,13 @@ app.post('/api/runner/ingest-form', express.urlencoded({ extended: false, limit:
 });
 
 // --- user API ---
+const workLink=require('./ops-work');
+const workFile=path.join(DATA_DIR,'ops-work-link.json');
+const workConfig={enabled:()=>!!PASS,load:()=>readJson(workFile,{}),save:value=>writeJson(workFile,value),
+  read:()=>{startPortfolio();return workLink.summary(portfolio.view(),opsQueue.view().items)}};
+workLink.routes(app,workConfig);
 app.use(userAuth);
+workLink.manage(app,workConfig);
 app.post('/api/lpstats/run', (req, res) => { const q = getQueue();
   if (q.some(a => a.type === 'lp_stats' && ['pending', 'running'].includes(a.status))) return res.status(409).json({ error: 'already waiting for the Mac Mini' });
   const id = crypto.randomUUID(); q.push({ id, type: 'lp_stats', source: String((req.body || {}).source || 'Ops POC').slice(0, 40), status: 'pending', createdAt: new Date().toISOString() }); writeJson(QUEUE, q); res.json({ queued: true, id }); });
@@ -789,6 +795,37 @@ function portalState(){
 }
 app.get('/api/state', (req, res) => res.json({ ...portalState(), capcutVideos:videos.view(), coachesStatus, coachesError:!!coachesStatus.problem, mcpConfigured:lpMcp.enabled(), mcpOAuth:oauth?.status(), mcpMini:mini && !transport.direct() && oauth?.status()!=='reauthorize' ? {online:mini.online()} : null, mcpWrites:lpMcp.writes(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), autoWelcome: { enabled: (readJson(SETTINGS, {}) || {}).autoWelcome !== false, status: welcomeStatus(), sent: Object.entries(readJson(WELCOMES, {})).slice(-20).map(([id, v]) => ({ channelId: id, ...v })) }, mineCheck: mineCfg(), devinReminder: { cfg: remindCfg(), log: (readJson(SLACKLOG, { items: [] }).items || []).slice(0, 10), job: getQueue().filter(a => a.type === 'slack_msg').slice(-1)[0] || null }, videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg(), job: getQueue().filter(a => a.type === 'approve_videos').slice(-1)[0] || null }, applications: readJson(APPS, null), ops: readJson(OPS, {}), texts: textsInfo(), capcutPause: ccPause(), lpDash: readJson(LPDASH, null), support: supportInfo(), nudges: { cfg: nudgeCfg(), slots: Object.entries((readJson(NUDGES, {}) || {}).slots || {}).sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, 6).map(([k, v]) => ({ key: k, ...v })) }, settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
 // Ops POC tab: one JSON doc (checklists, clients, strikes, payouts, approvals, EOD). Each save replaces one top-level key.
+const portfolio=require('./portfolio-sync').portfolio({
+  call:transport.call,enabled:()=>!!PASS&&transport.enabled()&&(!mini||transport.direct()),
+  audits:()=>auditCampaigns().map(c=>({cid:c.id,id:reportPrograms.find(p=>p.cid===c.id)?.id||null,name:c.name})),
+  signalsInput:()=>{
+    const s=readJson(STATE,{});
+    return {reports:eod.view(),inbox:s.coaches,slack:s.slack||[],slackAt:s.scanStatus?.slackAt,
+      personal:readJson(INBOX,{}),issues:opsQueue.view().items,sends:getQueue()};
+  }
+});
+function startPortfolio(){
+  if(!portfolio.started()){portfolio.refresh();scanOpsQueue()}
+}
+setInterval(()=>{if(portfolio.started()||workConfig.load()?.at){portfolio.refresh();scanOpsQueue()}},60000).unref();
+const requestFile=path.join(DATA_DIR,'client-request-status.json');
+app.get('/api/portfolio',(req,res)=>{
+  if(!PASS&&process.env.PORTAL_URL?.startsWith('http://127.0.0.1:')!==true)return res.sendStatus(403);
+  startPortfolio();
+  res.set('Cache-Control','no-store').json({...portfolio.view(),tracking:readJson(requestFile,{})});
+});
+app.post('/api/portfolio/track',(req,res)=>{
+  if(!PASS||!req.is('application/json'))return res.sendStatus(403);
+  const {key,status,metric,goal,campaign,label}=req.body||{};
+  if(!auditCampaigns().some(c=>c.id===campaign)||typeof label!=='string'||label.length>120||
+      /[@$€£]|\d{7}/.test(label))return res.sendStatus(400);
+  if(!/^[a-f0-9]{24}$/.test(key)||!['Review','Open','In progress','Met','Not a request'].includes(status)||
+    !['','posts','views','cpm'].includes(metric)||(metric&&(!Number.isFinite(goal)||goal<=0)))return res.sendStatus(400);
+  const store=readJson(requestFile,{});
+  store[key]={campaign,label,status,metric,goal:metric?goal:null,at:Date.now()};
+  writeJson(requestFile,store);
+  res.sendStatus(204);
+});
 const OPS = path.join(DATA_DIR, 'ops.json');
 const opsQueueFile=path.join(DATA_DIR,'ops-queue.json');
 const opsQueue=require('./ops-queue').queue({
@@ -971,6 +1008,11 @@ app.post('/api/actions', async (req, res) => {
     const live = a.type === 'discord_send' && a.live === true;
     if (live && (!/^\d{15,22}$/.test(String(a.channelId || '')) || !/^\d{15,22}$/.test(String(a.guildId || ''))))
       return res.status(400).json({ error: 'sending needs the Discord server and channel ids; rescan the campaign first' });
+    if (a.portfolioReply) {
+      if(!PASS || !live || list.length!==1 || a.campaign!=='coaches' ||
+          !require('./portfolio-sync').verifiedReply(a,readJson(STATE,null)?.coaches,auditCampaigns()))
+        return res.status(409).json({error:'Check the current author and channel before replying.'});
+    }
     if (live && a.campaign==='coaches' && a.replyItem!=null) {
       if (typeof a.replyItem!=='string' || !/^\d{15,22}$/.test(a.replyItem))
         return res.status(400).json({error:'Invalid Coaches message'});

@@ -132,7 +132,8 @@ async function call(name, args) {
     const inbox = direct() && require('./discord-inbox').isDiscordInboxRead(name,args);
     const queueRead = direct() && (require('./ops-queue').isQueueRead(name,args) ||
       require('./application-inbox').isApplicationRead(name,args));
-    if (!queueRead && !coaches && !names && !videos && !roster && !inbox && !reads.has(name)) throw Error('Mini and Railway OAuth only permit reads');
+    const portfolioRead = direct() && require('./portfolio').permit(name,args);
+    if (!portfolioRead && !queueRead && !coaches && !names && !videos && !roster && !inbox && !reads.has(name)) throw Error('Mini and Railway OAuth only permit reads');
     if (oauth?.status() === 'reauthorize') throw Error('Launchpoint pairing required');
     if (!direct()) {
       if(name==='list_posts'&&!args.changed_since)await pacePosts();

@@ -461,6 +461,7 @@ main{padding-bottom:110px}
 @media(max-width:640px){.eodnote{display:block}.eodnote ul{margin-top:5px}.eodbar>*{flex:1 1 42%}}
 </style>
 <link rel="stylesheet" href="ops-queue.css">
+<link rel="stylesheet" href="portfolio.css">
 </head>
 <body>
 <nav id="nav"></nav><div id="navshade"></div>
@@ -480,6 +481,7 @@ main{padding-bottom:110px}
 <div id="tipbox" role="tooltip"></div>
 <div id="jobpanel"></div>
 <div id="detpanel"></div>
+<script src="portfolio.js"></script>
 <script src="ops-queue.js"></script>
 <script>
 /* ---------- constants ---------- */
@@ -497,7 +499,7 @@ const ICON={
   shield:'<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
   gear:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'};
 const svg=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICON[k]}</svg>`;
-const VIEWS=[['today','Today','today'],['capcut','CapCut','camp'],['artlist','Artlist','camp'],['creatify','Creatify','camp'],['melius','Melius','camp'],['stash','Stash','camp'],['atria','Atria','camp'],['astrocade','Astrocade','camp'],['yri','YRI','camp'],['calendar','Calendar','today'],['formats','Relay formats','film'],['coaches','Coaches server','chat'],['reports','End-of-day reports','doc'],['creators','Creators & flags','people'],['slack','Slack & DMs','chat'],['audits','Weekly audits','doc'],['brief','Daily brief','sun'],['ops','Ops POC','shield'],['ops-queue','Ops Queue','doc'],['settings','Settings','gear']];
+const VIEWS=[['today','Today','today'],['capcut','CapCut','camp'],['artlist','Artlist','camp'],['creatify','Creatify','camp'],['melius','Melius','camp'],['stash','Stash','camp'],['atria','Atria','camp'],['astrocade','Astrocade','camp'],['yri','YRI','camp'],['calendar','Calendar','today'],['formats','Relay formats','film'],['coaches','Coaches server','chat'],['reports','End-of-day reports','doc'],['creators','Creators & flags','people'],['slack','Slack & DMs','chat'],['audits','Weekly audits','doc'],['brief','Daily brief','sun'],['ops','Ops POC','shield'],['portfolio','Portfolio','shield'],['ops-queue','Ops Queue','doc'],['settings','Settings','gear']];
 // CapCut Discord channels used in the welcome message (<#id> renders as a channel link in Discord).
 const CH={startHere:'1569757043642867835',tyAnn:'1570964214728630322'};
 const CHNAME={[CH.startHere]:'🏁-start-here',[CH.tyAnn]:'team-ty-announcements'};
@@ -990,10 +992,10 @@ function ccPauseUi(){const b=$('#ccpause');if(!b)return;const p=(S.capcutPause||
 function ccBanner(){const P=S.capcutPause||{};return P.paused?`<div class="ccbanner"><b>⏸ CapCut automations are paused</b><span class="hint">since ${P.at?ago(P.at):'now'}: no automatic CapCut scans, auto welcomes, check-in nudges, video approvals or warm-up approvals. Messages you send yourself still go out.</span><span class="sp"></span><button class="pri sm" data-ccpause="1">▶ Resume</button></div>`:''}
 function render(){
   const {v,sub}=route(), cc=camp('capcut'); try{ccPauseUi()}catch(e){}
-  const badges={slack:S.slack.length+(S.dms||[]).length,coaches:(S.coachItems||[]).length};CAMPS.forEach(k=>badges[k]=waitingOn(camp(k)).length);badges.ops=opsBadge();
+  const badges={slack:S.slack.length+(S.dms||[]).length,coaches:(S.coachItems||[]).length};CAMPS.forEach(k=>badges[k]=waitingOn(camp(k)).length);badges.ops=opsBadge();badges.portfolio=portfolioPage.count();
   const link=([k,l,i])=>`<a href="#${k}" class="${k===v?'on':''}">${svg(i)}${l}${badges[k]?`<span class="cnt ${(k==='ops'&&opsHot())||MINE.includes(k)||k==='slack'||k==='coaches'||(CAMPS.includes(k)&&tagsOf(camp(k)).length)?'hot':''}" ${CAMPS.includes(k)&&!MINE.includes(k)&&tagsOf(camp(k)).length?`title="${tagsOf(camp(k)).length} tagged you"`:''}>${badges[k]}</span>`:''}</a>`;
   const nC=1+CAMPS.length;
-  $('#nav').innerHTML=`<div class="brand"><div class="logo">G</div>GigaCM</div>`+link(VIEWS[0])+link(VIEWS.find(x=>x[0]==='ops'))+link(VIEWS.find(x=>x[0]==='ops-queue'))+'<div class="navsec">Campaigns</div>'+VIEWS.slice(1,nC).map(link).join('')+'<div class="navsec">Everything else</div>'+VIEWS.slice(nC).filter(x=>x[0]!=='ops'&&x[0]!=='ops-queue').map(link).join('')+
+  $('#nav').innerHTML=`<div class="brand"><div class="logo">G</div>GigaCM</div>`+link(VIEWS[0])+link(VIEWS.find(x=>x[0]==='ops'))+link(VIEWS.find(x=>x[0]==='portfolio'))+link(VIEWS.find(x=>x[0]==='ops-queue'))+'<div class="navsec">Campaigns</div>'+VIEWS.slice(1,nC).map(link).join('')+'<div class="navsec">Everything else</div>'+VIEWS.slice(nC).filter(x=>x[0]!=='ops'&&x[0]!=='ops-queue'&&x[0]!=='portfolio').map(link).join('')+
     `<div class="foot">${statusLines().map(stLine).join('')}<span>Full check every 3 hours</span><div class="me"><i>TM</i>Ty McGuire</div></div>`;
   const ttl=CAMPS.includes(v)?(camp(v)||{}).name||NAMES[v]:(VIEWS.find(x=>x[0]===v)||VIEWS[0])[1];
   $('#title').textContent=ttl;$('#ptitle').textContent=ttl;$('.ptitle').style.display=v==='today'?'none':'';
@@ -1006,7 +1008,7 @@ function render(){
   const probs=statusLines().filter(l=>l.k!=='on');
   $('#banner').innerHTML=(probs.length?`<div class="mstatus ${probs.some(l=>l.k==='bad')?'':probs.some(l=>l.k==='off')?'warn':'info'}">${probs.map(stLine).join('')}</div>`:'')+(offline?'<div class="sample"><b>Can\'t reach the portal server right now</b> (it may be restarting). Showing the last data loaded; retrying every few seconds.</div>':S.sample?'<div class="sample"><b>Sample data.</b> Names and numbers are made up to show the layout.</div>':'');
   try{opsVisit(v,sub)}catch(e){}
-  $('#view').innerHTML=CAMPS.includes(v)?vCampaign(v,sub):({today:vToday,calendar:vCalendar,formats:vFormats,coaches:vCoaches,reports:vReports,creators:vCreators,slack:vSlack,audits:vAudits,brief:vBrief,ops:()=>vOps(sub),'ops-queue':opsQueueView,settings:vSettings}[v]||vToday)();
+  $('#view').innerHTML=CAMPS.includes(v)?vCampaign(v,sub):({today:vToday,calendar:vCalendar,formats:vFormats,coaches:vCoaches,reports:vReports,creators:vCreators,slack:vSlack,audits:vAudits,brief:vBrief,ops:()=>vOps(sub),'ops-queue':opsQueueView,portfolio:portfolioPage.render,settings:vSettings}[v]||vToday)();
   if($('#menu').classList.contains('on'))renderMenu();
   renderProgress();renderJob();if(!$('#chatpanel'))renderChat();renderRespBar();
 }

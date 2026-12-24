@@ -1,0 +1,24 @@
+#portfolio small,.pfmodal label{font-size:12px;color:var(--t2);display:block;line-height:1.55}
+#portfolio .bar{flex-wrap:wrap}
+#portfolio table td{font-variant-numeric:tabular-nums;vertical-align:top}
+#portfolio tr.chosen{background:var(--accbg)}
+#portfolio .pfname{padding:0;border:0;background:none;color:var(--acc);font-weight:650}
+#portfolio .pfbell.flag{color:var(--ambfg);background:var(--ambbg)}
+.pfmeter{height:4px;background:var(--line);border-radius:4px;overflow:hidden;margin-top:6px}
+.pfmeter i{display:block;height:100%}
+.pfmetrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:14px 0}
+.pfmetrics strong{display:block;font-size:clamp(18px,2vw,26px);letter-spacing:-.04em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;margin:4px 0}
+.pfmetrics>div+div{border-left:1px solid var(--line2);padding-left:14px}
+.pfbuttons{margin:18px 0 12px}
+.pfsplit{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:16px 0}
+.pfdetail{margin:20px 0}
+#portfolio h2{margin:4px 0 10px}
+#portfolio h3{margin:16px 0 6px}
+.pfitem{border-bottom:1px solid var(--line);padding:11px 0;display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px;line-height:1.55}
+.pfitem>div{flex:1 1 160px;overflow-wrap:anywhere}
+.pfitem small{margin-top:5px}
+.pfmodal{background:var(--s1);color:var(--text);border:1px solid var(--line2);margin:auto;border-radius:16px;padding:22px;width:min(460px,92vw);overflow-wrap:anywhere}
+.pfmodal::backdrop{background:#08140e66}
+.pfmodal :is(textarea,input,select){width:100%;margin:8px 0 14px}
+#pfstatus{padding:12px 0}
+@media(max-width:920px){.pfmetrics{grid-template-columns:repeat(2,minmax(0,1fr))}.pfmetrics>div:nth-child(3){border:0;padding:0}.pfsplit{grid-template-columns:minmax(0,1fr)}}
