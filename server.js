@@ -410,7 +410,12 @@ function portalDigest() {
     slack: (st.slack || []).map(m => ({ channel: m.channel, from: m.from, hoursWaiting: Math.round((m.waitingMin || 0) / 60), text: String(m.text || '').slice(0, 300) })),
     discordDms: (st.dms || []).map(m => ({ from: m.from, hoursWaiting: Math.round((m.waitingMin || 0) / 60), text: String(m.text || '').slice(0, 200) })) };
 }
-app.get('/api/runner/brief-input', runnerAuth, async (req, res) => { await syncCal(); res.json(portalDigest()); }); // fresh calendar for the brief
+app.get('/api/runner/brief-input', runnerAuth, async (req, res) => { await syncCal(); const coachReports=eod.view().rows.filter(r=>Date.parse(r.at)>Date.now()-7*86400000).slice(0,60)
+    .map(r=>({campaign:r.campaign,coach:r.coach,at:r.at,notes:r.notes,
+      url:'https://discord.com/channels/'+require('./coaches-messages').GUILD+'/'+r.channelId+'/'+r.id}));
+  const previousOutcomes=Object.fromEntries(Object.entries(detailEngine.mergeHistory(readJson(reviewFile,{}),{},reviewIds()))
+    .map(([id,r])=>[id,r.events.map(({owner,agreement,basis})=>({owner,agreement,basis}))]));
+  res.json({...portalDigest(),coachReports,previousOutcomes}); }); // fresh calendar for the brief
 app.post('/api/runner/brief', runnerAuth, (req, res) => {
   const b = req.body || {}, q = getQueue(), a = q.find(x => x.id === b.id && x.type === 'brief'), now = new Date().toISOString();
   if (!b.brief || typeof b.brief !== 'object' || Array.isArray(b.brief)) return res.status(400).json({ error: 'brief must be an object' });
@@ -418,6 +423,10 @@ app.post('/api/runner/brief', runnerAuth, (req, res) => {
   const prev = readJson(BRIEF, null), nb = { ...clip(b.brief, 4000), generatedAt: now, mode: (a && a.mode) || b.mode || null };
   // a daytime refresh has no EOD report: keep the one written earlier today
   if (!nb.eod && prev && prev.eod && Date.now() - Date.parse(prev.generatedAt) < 16 * 36e5) { nb.eod = prev.eod; nb.eodAt = prev.eodAt || prev.generatedAt; }
+  if(nb.campaignReview){
+    writeJson(reviewFile,detailEngine.mergeHistory(readJson(reviewFile,{}),nb.campaignReview,reviewIds()));
+    delete nb.campaignReview;
+  }
   writeJson(BRIEF, nb);
   if (a) { a.status = 'done'; a.finishedAt = now; writeJson(QUEUE, q); }
   res.json({ ok: true });
@@ -609,7 +618,17 @@ app.post('/api/runner/ingest-form', express.urlencoded({ extended: false, limit:
 const workLink=require('./ops-work');
 const workFile=path.join(DATA_DIR,'ops-work-link.json');
 const workConfig={enabled:()=>!!PASS,load:()=>readJson(workFile,{}),save:value=>writeJson(workFile,value),
-  read:()=>{startPortfolio();return workLink.summary(portfolio.view(),opsQueue.view().items)}};
+  read:()=>{
+    startPortfolio();
+    const view=portfolio.view(),queue=opsQueue.view();
+    const priorities=impactEngine.impact(view,queue).ideas.map(({category,title})=>({category,title}));
+    const observed=campaignDetails();
+    const coverage=view.rows.map(r=>{
+      const d=observed[r.cid];
+      return {team:!!d?.pay?.people.length,formats:!!d?.formats,notion:!!d?.links?.length,audits:!!d?.calls?.length};
+    });
+    return {...workLink.summary(view,queue.items),priorities,coverage};
+  }};
 workLink.routes(app,workConfig);
 app.use(userAuth);
 workLink.manage(app,workConfig);
@@ -795,12 +814,25 @@ function portalState(){
 }
 app.get('/api/state', (req, res) => res.json({ ...portalState(), capcutVideos:videos.view(), coachesStatus, coachesError:!!coachesStatus.problem, mcpConfigured:lpMcp.enabled(), mcpOAuth:oauth?.status(), mcpMini:mini && !transport.direct() && oauth?.status()!=='reauthorize' ? {online:mini.online()} : null, mcpWrites:lpMcp.writes(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), autoWelcome: { enabled: (readJson(SETTINGS, {}) || {}).autoWelcome !== false, status: welcomeStatus(), sent: Object.entries(readJson(WELCOMES, {})).slice(-20).map(([id, v]) => ({ channelId: id, ...v })) }, mineCheck: mineCfg(), devinReminder: { cfg: remindCfg(), log: (readJson(SLACKLOG, { items: [] }).items || []).slice(0, 10), job: getQueue().filter(a => a.type === 'slack_msg').slice(-1)[0] || null }, videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg(), job: getQueue().filter(a => a.type === 'approve_videos').slice(-1)[0] || null }, applications: readJson(APPS, null), ops: readJson(OPS, {}), texts: textsInfo(), capcutPause: ccPause(), lpDash: readJson(LPDASH, null), support: supportInfo(), nudges: { cfg: nudgeCfg(), slots: Object.entries((readJson(NUDGES, {}) || {}).slots || {}).sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, 6).map(([k, v]) => ({ key: k, ...v })) }, settings: getSettings(), pings: getPings(), chat: { enabled: !!process.env.ANTHROPIC_API_KEY } }));
 // Ops POC tab: one JSON doc (checklists, clients, strikes, payouts, approvals, EOD). Each save replaces one top-level key.
+const detailEngine=require('./campaign-detail');
+const detailFile=path.join(DATA_DIR,'campaign-observations.json');
+const reviewFile=path.join(DATA_DIR,'campaign-review.json');
+const reviewIds=()=>getSettings().campaigns.map(c=>c.id).filter(id=>/^[a-z0-9_-]+$/.test(id));
+const intelligence=detailEngine.details({call:transport.call,programs:reportPrograms,
+  load:()=>readJson(detailFile,{}),save:x=>writeJson(detailFile,x)});
+function campaignDetails(){
+  const result=intelligence.view();
+  const history=detailEngine.mergeHistory(readJson(reviewFile,{}),{},reviewIds());
+  for(const [cid,h] of Object.entries(history))result[cid]={...result[cid],...h};
+  return result;
+}
 const portfolio=require('./portfolio-sync').portfolio({
+  extraSync:intelligence.sync,
   call:transport.call,enabled:()=>!!PASS&&transport.enabled()&&(!mini||transport.direct()),
   audits:()=>auditCampaigns().map(c=>({cid:c.id,id:reportPrograms.find(p=>p.cid===c.id)?.id||null,name:c.name})),
   signalsInput:()=>{
     const s=readJson(STATE,{});
-    return {reports:eod.view(),inbox:s.coaches,slack:s.slack||[],slackAt:s.scanStatus?.slackAt,
+    return {reports:eod.view(),inbox:s.coaches,slack:s.slack||[],slackAt:s.scanStatus?.slackAt,slackStatus:s.scanStatus?.slack,
       personal:readJson(INBOX,{}),issues:opsQueue.view().items,sends:getQueue()};
   }
 });
@@ -809,10 +841,42 @@ function startPortfolio(){
 }
 setInterval(()=>{if(portfolio.started()||workConfig.load()?.at){portfolio.refresh();scanOpsQueue()}},60000).unref();
 const requestFile=path.join(DATA_DIR,'client-request-status.json');
+const impactFile=path.join(DATA_DIR,'impact-baselines.json');
+const impactEngine=require('./impact');
+function impactView(data,records){
+  return impactEngine.impact(data,opsQueue.view(),records);
+}
+app.post('/api/portfolio/impact',(req,res)=>{
+  if(!PASS||!req.is('application/json'))return res.sendStatus(403);
+  const {key,action}=req.body||{};
+  if(typeof key!=='string'||!/^[a-f0-9]{24}$/.test(key))return res.sendStatus(400);
+  const records=readJson(impactFile,{});
+  if(!impactEngine.record(impactView(portfolio.view(),records),records,key,action))return res.sendStatus(409);
+  writeJson(impactFile,records);
+  res.sendStatus(204);
+});
+app.post('/api/campaign-details/evidence',(req,res)=>{
+  if(!PASS||!req.is('application/json'))return res.sendStatus(403);
+  const {key,excluded}=req.body||{};
+  if(typeof excluded!=='boolean'||typeof key!=='string'||!/^[a-f0-9]{24}$/.test(key))return res.sendStatus(400);
+  const reviews=readJson(reviewFile,{});
+  const event=Object.values(reviews).flatMap(r=>r.events).find(e=>e.key===key);
+  if(!event)return res.sendStatus(404);
+  event.excluded=excluded;
+  writeJson(reviewFile,reviews);
+  res.sendStatus(204);
+});
+app.get('/api/campaign-details',(req,res)=>{
+  if(!PASS&&process.env.PORTAL_URL?.startsWith('http://127.0.0.1:')!==true)return res.sendStatus(403);
+  startPortfolio();
+  res.set('Cache-Control','no-store').json(campaignDetails());
+});
 app.get('/api/portfolio',(req,res)=>{
   if(!PASS&&process.env.PORTAL_URL?.startsWith('http://127.0.0.1:')!==true)return res.sendStatus(403);
   startPortfolio();
-  res.set('Cache-Control','no-store').json({...portfolio.view(),tracking:readJson(requestFile,{})});
+  const view=portfolio.view(),impact=impactView(view,readJson(impactFile,{}));
+  const {gaps,clients,...display}=view;
+  res.set('Cache-Control','no-store').json({...display,impact,details:campaignDetails(),tracking:readJson(requestFile,{})});
 });
 app.post('/api/portfolio/track',(req,res)=>{
   if(!PASS||!req.is('application/json'))return res.sendStatus(403);

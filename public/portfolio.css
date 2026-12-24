@@ -22,3 +22,18 @@
 .pfmodal :is(textarea,input,select){width:100%;margin:8px 0 14px}
 #pfstatus{padding:12px 0}
 @media(max-width:920px){.pfmetrics{grid-template-columns:repeat(2,minmax(0,1fr))}.pfmetrics>div:nth-child(3){border:0;padding:0}.pfsplit{grid-template-columns:minmax(0,1fr)}}
+.impact{margin:18px 0}
+.impactgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr));gap:12px;margin:14px 0}
+.impactgrid article{border:1px solid var(--line2);border-radius:var(--r);display:flex;flex-direction:column;align-items:start;padding:16px;overflow-wrap:anywhere}
+.impactgrid article:first-child{border-color:var(--acc);background:var(--accbg)}
+.impactgrid article strong{color:var(--acc);font-size:17px;font-weight:640}
+.impactgrid details{margin:auto 0 12px;padding-top:10px}
+.impactgrid summary{font-weight:600;color:var(--acc);cursor:pointer}
+.impact p{margin:10px 0;line-height:1.55}
+.impactnote{border-top:1px solid var(--line);padding-top:14px}
+.reviewBlock {overflow-wrap:anywhere; min-width:0; font-size:14px; line-height:1.5}
+.reviewBlock h3 {margin:20px 0 8px}
+.reviewBlock .tw {max-width:100%;overflow-x:auto}
+.reviewBlock .bar {flex-wrap:wrap;gap:16px}
+.reviewBlock p {margin:8px 0}
+.reviewBlock small {color:var(--muted);font-size:12px}

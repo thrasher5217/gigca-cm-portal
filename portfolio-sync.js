@@ -45,7 +45,7 @@ async function slackRequests(read,channel,now){
       url:m.permalink,title:'Slack · #'+channel})).slice(0,16);
 }
 function okMessages(messages){if(!Array.isArray(messages))throw Error('No Slack results')}
-function portfolio({call,enabled,audits,signalsInput,clock=Date.now,sleep=pause}){
+function portfolio({call,extraSync,enabled,audits,signalsInput,clock=Date.now,sleep=pause}){
   const read=P.reader(call),extras=new Map(),crm=new Map(),notes=new Map(),series=new Map(),stats=new Map(),slack=new Map();
   const health={},minute=60000;
   let list=[],accounts,ranking,busy,rankDay,started=false,rankCursor=0,rankRefresh=0;
@@ -97,6 +97,7 @@ function portfolio({call,enabled,audits,signalsInput,clock=Date.now,sleep=pause}
         notes.set(clientId,{at:events[0]?.occurredAt,requests:P.requests(events).slice(0,24)});
       });
     }
+    if(extraSync)await step('Campaign details',0,extraSync);
     if(!list.length||health.Campaigns.failed){ranking=null;return}
     if(rankDay!==end){stats.clear();rankDay=end;ranking=null;rankRefresh=clock()}
     else if(clock()-rankRefresh>3600000){stats.clear();rankRefresh=clock()}
@@ -124,6 +125,8 @@ function portfolio({call,enabled,audits,signalsInput,clock=Date.now,sleep=pause}
     const input=signalsInput(),now=clock();
     const data=P.build({list,extras,audits:audits(),accounts,crm,series,notes,ranking,asOf:P.date(now)});
     return {...data,rows:signals(data.rows,{...input,now}).map(r=>({...r,slackRequests:slack.get(r.clientId)||[]})),health,enabled:enabled(),running:!!busy,
+      slackStatus:input.slackStatus,clientMappingReady:data.rows.length>0&&data.rows.every(r=>r.id&&r.channel&&
+        !health['Mapping · '+r.name]?.failed)&&Object.entries(health).filter(([k])=>k.startsWith('CRM · ')).every(([,v])=>!v.failed&&now-v.at<40*minute),
       discordAt:input.inbox?.scannedAt,reportsAt:input.reports.through,slackAt:input.slackAt};
   }
   return {refresh,view,started:()=>started};

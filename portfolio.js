@@ -151,12 +151,12 @@ function build({list,extras=new Map(),audits,accounts,crm,series,notes,ranking,a
     return {...p,inSubtotal:seen.has(clientId),state:c?.lifecycleState,account,shared,terms,cost,clientId,channel:client?.channel,series:current,actions,notes:notes.get(clientId)};
   });
   const movers=(finance?.clients||[]).filter(c=>num(c.deliveredGrossProfitCents)).sort((a,b)=>a.deliveredGrossProfitCents-b.deliveredGrossProfitCents);
-  const opportunities=list.flatMap(c=>{
+  const gaps=list.flatMap(c=>{
     const rate=c['numbers.money.contractedCpm'],cost=c['numbers.money.cpmCents'],views=c['numbers.money.views'];
-    if(!(rate?.cpmMaxCents>0&&cost>rate.cpmMaxCents&&views>0))return [];
-    return [{name:c.name,excess:Math.round((cost-rate.cpmMaxCents)*views/1000)}];
-  }).sort((a,b)=>b.excess-a.excess).slice(0,6);
-  return {rows,summary:finance?.summary,month,ranking,active:list.length,opportunities,
+    if(!(rate?.cpmMaxCents>0&&num(cost)&&views>0))return [];
+    return [{id:c.id,name:c.name,cost,excess:Math.round((cost-rate.cpmMaxCents)*views/1000)}];
+  }).sort((a,b)=>b.excess-a.excess);
+  return {rows,summary:finance?.summary,month,ranking,active:list.length,gaps,clients:finance?.clients||[],opportunities:gaps.filter(x=>x.excess>0).slice(0,6),
     loss:movers.filter(c=>c.deliveredGrossProfitCents<0).slice(0,6),wins:movers.filter(c=>c.deliveredGrossProfitCents>0).slice(-5).reverse(),
     covered:covered.length,auditProfit:total(covered,'deliveredGrossProfitCents')};
 }

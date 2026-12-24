@@ -1,0 +1,69 @@
+const campaignDetail=(()=>{
+  let loaded=0,busy=false,data={};
+  const money=n=>Number.isFinite(n)?(n/100).toLocaleString('en-US',{style:'currency',currency:'USD'}):'—';
+  const units=n=>Number.isFinite(n)?n.toFixed(2):'—';
+  const stamp=t=>t?new Date(t).toLocaleString('en-US',{timeZone:'America/Chicago',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+' CT':'—';
+  const link=(url,title)=>url?'<a class="lk" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+esc(title)+' ↗</a>':'';
+  function read(id){
+    if(live&&!busy&&Date.now()-loaded>25000){
+      busy=true;
+      fetch('api/campaign-details',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.json()})
+        .then(x=>{data=x}).catch(()=>{data={}}).finally(()=>{
+          loaded=Date.now();busy=false;
+          if(!typing()&&route().v!=='portfolio')render();
+        });
+    }
+    return data[id]||{};
+  }
+  function accountability(d,r){
+    const events=d.events||[],wins=events.filter(e=>!e.excluded&&e.kind==='win'),misses=events.filter(e=>!e.excluded&&e.kind==='miss');
+    const people=new Set(['Ty',...(d.pay?.people||[]).map(p=>p.name),...events.map(e=>e.owner)].filter(Boolean));
+    const share=(rows,name)=>{
+      const n=rows.filter(e=>e.owner===name).length;
+      return n?Math.round(100*n/rows.length)+'% · '+n+'/'+rows.length:'—';
+    };
+    const w=r?.series?.data?.[7],risks=[];
+    if(r?.terms?.target>0&&r.cost>r.terms.target)risks.push('CPM above target');
+    if(r&&!r.shared&&r.account?.deliveredGrossProfitCents<0)risks.push('negative monthly gross profit');
+    if(w&&w.current.posts<w.previous.posts)risks.push('posts down week over week');
+    return '<h3>Team accountability · 30 days</h3>'+
+      (risks.length?'<p class="red">Review needed · '+risks.join(' · ')+'</p>':'')+
+      '<p class="hint">Share of documented wins and missed commitments, one vote per sourced outcome. These are review notes, not causal shares of profit or loss. Open items and external blockers are excluded. A dash means no attributed evidence.</p>'+
+      (wins.length+misses.length?'<div class="tw"><table><thead><tr><th>Owner</th><th>Wins</th><th>Misses</th></tr></thead><tbody>'+
+        [...people].map(name=>'<tr><td>'+esc(name)+'</td><td>'+share(wins,name)+'</td><td>'+share(misses,name)+'</td></tr>').join('')+'</tbody></table></div>':'<p>No attributable outcomes found.</p>')+
+      events.map(e=>'<p><b>'+esc(e.owner||'Unassigned')+' · '+esc(e.excluded?'excluded':e.kind)+'</b> '+esc(e.what)+'<br><small>'+esc(e.basis)+' '+link(e.agreement,'Commitment')+' · '+link(e.url,e.day+' evidence')+'</small> <button class="sm" data-exclude="'+esc(e.key)+'" data-state="'+!!e.excluded+'">'+(e.excluded?'Restore':'Exclude')+'</button></p>').join('');
+  }
+  function renderDetails(d={},r){
+    const p=d.pay,f=d.formats;
+    const partial=f&&f.at-f.start<7*86400000;
+    return `<section class="reviewBlock"><h3>Creators & formats</h3>
+      <div class="bar"><b>${units(p?.acu)} ACUs${p?.mixed?'*':''}</b><b>${money(p?.projected)} projected</b>
+      <b>${f?f.added+' newly active · '+(partial?'partial week':'7 days')+' · '+f.active+' active now':'Format history pending'}</b></div>
+      <p class="hint">Launchpoint · distinct formats observed becoming active, including reactivations. ${f?(partial?'Collecting since '+stamp(f.start)+'. ':'')+'Last scan '+stamp(f.at):''} ${d.formatError?'Scan failed. Showing last available observations.':''}</p>
+      <h3>Coach pay ${esc(p?.month)}</h3>
+      ${d.payError?'<p class="red">Pay refresh failed. Check dates before use.</p>':''}
+      ${p?.people?.length?`<div class="tw"><table><thead><tr><th>Team member</th><th>Plan</th><th>ACUs</th><th>Projected</th><th>Pay updated</th></tr></thead><tbody>${p.people.map(x=>`<tr><td>${esc(x.name)} · ${esc(x.role?.replace(/_/g,' '))}</td><td>${esc(x.mode==='none'?'Unspecified':x.mode?.replace(/_/g,' ')||'—')}</td><td>${units(x.acu)}${x.derived?'*':''}</td><td>${money(x.projected)}</td><td>${stamp(x.at)}</td></tr>`).join('')}</tbody></table></div>
+      <p class="hint">Launchpoint Pay projections include CM seats. Totals require all listed values. ${p.mixed?'* Estimated from the 30-day scorecard ratio × pod size when Pay omits units.':''}</p>`:'<p>Team statements not found yet.</p>'}
+      <h3>Notion · campaign Discord</h3>
+      ${(d.links||[]).map(l=>'<p>'+link(l.url,l.title)+' <small>'+stamp(l.at)+(l.branded?'':' · check relevance')+'</small></p>').join('')||'<p>No matching page found yet.</p>'}
+      <small>${d.discordError?'Discord search incomplete.':d.searching?'Checking earlier messages…':''}</small>
+      <h3>Previous audits & next call</h3>
+      ${(d.calls||[]).map(c=>`<p>${link(c.url,c.day+' · Granola')} · ${esc(c.summary)}</p>${c.tasks.map(t=>`<p><b>${esc(t.owner||'Confirm owner')} · ${esc(t.state)}</b> ${esc(t.task)} ${esc(t.due)}<br><small>${t.state==='verify'?'Ask for the result and a link. ':''}${esc(t.proof)} ${link(t.url,'Evidence')}</small></p>`).join('')}`).join('')||'<p>No linked Granola audit found in the daily brief yet.</p>'}
+      ${accountability(d,r)}</section>`;
+  }
+  document.addEventListener('click',async event=>{
+    const b=event.target.closest('[data-exclude]');
+    if(!b)return;
+    b.disabled=true;
+    try{
+      const res=await fetch('api/campaign-details/evidence',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({key:b.dataset.exclude,excluded:b.dataset.state!=='true'})});
+      if(!res.ok)throw Error();
+      loaded=0;
+      if(route().v==='portfolio')document.querySelector('[data-pfrefresh]')?.click();
+      else render();
+    }catch{toast('Unable to update evidence. Please reload.')}
+    finally{b.disabled=false}
+  });
+  return {render:renderDetails,read,money,units};
+})();

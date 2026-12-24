@@ -567,6 +567,8 @@ button.pri:hover{filter:brightness(.91)}
 <div id="tipbox" role="tooltip"></div>
 <div id="jobpanel"></div>
 <div id="detpanel"></div>
+<script src="impact.js"></script>
+<script src="campaign-detail.js"></script>
 <script src="portfolio.js"></script>
 <script src="ops-queue.js"></script>
 <script>
@@ -1216,6 +1218,7 @@ function vToday(){
   const checked=cc?.messageCheckedAt||cc?.discordScannedAt;
   const campaignStatus=checked?'CapCut checked '+ago(checked):'CapCut needs a manual check';
   let h=glowHome(waitN,co,sl,campaignStatus)+askHome();
+  h+='<div class="bar card"><b>Company impact</b><span class="hint">Profit opportunities, cross-team blockers and your seven-day reviews</span><span class="sp"></span><a href="#portfolio/impact">See priorities →</a></div>';
   h+=discordMentions()+channelActivity()+campOverview();
   const off=cc?offList(cc).length:0;
   h+=`<div class="duo">${calendarCard()}<div class="card"><h3>Creator activity</h3>
@@ -1224,7 +1227,7 @@ function vToday(){
     <a class="actrow" href="#capcut/new">${HI.hand}<span>New CapCut creators to welcome</span><b>${cc?newJoiners(cc).filter(r=>r.needs).length:0}</b></a>
     <a class="actrow" href="#capcut/offboard">${HI.out}<span>CapCut ready to offboard</span><b class="${off?'red':''}">${off}</b></a>
     <a class="actrow" href="#creators">${HI.cut}<span>Cut candidates</span><b>${rows.filter(r=>has(r,'cut')).length}</b></a></div></div>`;
-  h+=payTable();
+
 
   const b=B_();
   h+=`<div class="bar" style="margin-top:22px"><h2 style="margin:0">Today <span class="sub">${b?`brief ${ago(S.brief.generatedAt)}${b.summary?'':''}`:'no brief yet'}</span></h2><span class="sp"></span><a class="lk" href="#brief">Daily brief →</a></div>${b&&b.summary?`<p class="lede" style="margin-top:0">${esc(b.summary)}</p>`:''}`;
@@ -1240,7 +1243,7 @@ function vToday(){
     const bars=c.postsByDay?c.postsByDay.map(d=>d.posts):[], mx=Math.max(1,...bars.map(n=>n||0));
     h+=`<div class="card"><h3>${esc(c.name)} <span class="tag ${c.role==='cm'?'acc':''}">${c.role==='cm'?'You CM':'Auditing'}</span><span class="sp"></span><a class="lk" href="#${c.id}">Open →</a></h3>
     <div class="row"><span>CPM all-time / target</span><b class="num ${c.cpmAllTime==null?'':c.cpmAllTime>c.targetCpm?'red':'grn'}">${money(c.cpmAllTime)} / ${money(c.targetCpm)}</b></div>
-    <div class="row"><span>ACU (est.) <span class="faint">on pace for 30+ posts/mo</span></span><b class="num">${acuOf(c)} / ${c.creators.length}</b></div>
+    <div class="row"><span>ACU · Launchpoint</span><b class="num">${acuOf(c)}</b></div>
     <div class="row"><span>CPM 7d</span><b class="num ${c.cpm==null?'':c.cpm>c.targetCpm?'red':'grn'}">${money(c.cpm)}</b></div>
     <div class="row"><span>Posted today</span><b class="num">${posted} creators · ${posts}/${exp} posts</b></div>
     <div class="row"><span>Missed yesterday <span class="faint">(active only)</span></span><b class="num ${missed?'red':''}">${missed}</b></div>
@@ -1255,16 +1258,17 @@ function vToday(){
 
 /* ---------- campaign pages ---------- */
 function vCampaign(id,sub){
-  const c=camp(id); if(!c)return `<div class="empty">No ${NAMES[id]} data yet.</div>`;
+  const c=camp(id); if(!c)return campaignDetail.render(campaignDetail.read(id));
   const cap=MINE.includes(id), audits=c.coachNames.map(n=>fullAudit(c,n));
   const tabs=[...(cap?[['reply','Needs reply',replyQueue(c).length,true],...(id==='capcut'?[['videos','Videos to review',myVideos().length,true]]:[]),...(c.creators.length||newJoiners(c).length?[['new','New creators',newJoiners(c).filter(r=>r.needs&&(!WHO[id]||r.x.coach===WHO[id])).length,false]]:[])]:[...(tagsOf(c).length?[['tagged','Tagged you',tagsOf(c).length,true]]:[]),['inbox','Waiting on reply',c.unanswered.length,c.unanswered.some(u=>u.waitingMin>=900)]]),
-    ['summary','Coach audit',audits.filter(a=>a.bad).length,audits.some(a=>a.bad)],['caudit','Campaign audit',null],
+    ['insights','Campaign details',null],['summary','Coach audit',audits.filter(a=>a.bad).length,audits.some(a=>a.bad)],['caudit','Campaign audit',null],
     ...audits.map(a=>['coach:'+a.name,first(a.name),a.bad,a.bad>0]),
     ['apps','Applications',(appsOf(id)||{}).pending||null,false],['fmtviews','Views by format',null],['cuts','Cut recommendations',c.creators.filter(x=>{const r=cutRec(c,x);return r&&r.level==='cut'}).length||null,true],['posts',"Didn't post",null],['warm','Warming up',c.creators.filter(x=>cstat(c,x).k==='warming').length,false],
     ...(id==='capcut'?[['approvals','Approvals',null],['scale','Offer 5/day',null],['mass','Mass message',null],['offboard','Ready to offboard',offList(c).length,offList(c).length>0]]:[]),...(cap?[['queue','Queue',null]]:[])];
   const cur=sub&&tabs.some(t=>t[0]===sub)?sub:(cap?'reply':tagsOf(c).length?'tagged':'summary');
   let h=(id==='capcut'?ccBanner():'')+`<div class="tabs">${tabs.map(([k,l,n,hot])=>`<a href="#${id}/${encodeURIComponent(k)}" class="${k===cur?'on':''}">${esc(l)}${n?`<span class="cnt ${hot?'hot':''}">${n}</span>`:''}</a>`).join('')}</div>`;
   h+=`<div class="bar" style="margin-top:-8px"><span class="hint">Analytics ${ago(c.scannedAt)} · ${c.messageCheckedAt?'MCP messages '+ago(c.messageCheckedAt)+' · ':''}${id==='capcut'?'MCP only':'Discord audit '+(c.discordScannedAt?ago(c.discordScannedAt):'not scanned yet')}</span><span class="sp"></span>${id==='capcut'?'<button class="sm ghost" data-rescan="mine" title="Refresh CapCut via MCP">↻ My channels</button>':''}<button class="sm ghost" data-rescan="parts:dc.${id}">↻ Messages</button><button class="sm ghost" data-rescan="parts:lp.${id}">↻ Analytics</button></div>${id==='yri'&&!c.scannedAt?'<p class="hint" style="margin-top:-4px">No LaunchPoint analytics for YRI yet, so posting checks are empty. Replies come from Team Ty in the UGC University Discord.</p>':''}`;
+  if(cur==='insights')return h+'<div class="card">'+campaignDetail.render(campaignDetail.read(id))+'</div>';
   if(cur==='videos')return h+vPendingVideos(c);
   if(cur==='reply'){
     if(id==='capcut'&&myVideos().length)h+=`<div class="bar"><a class="lk" href="#capcut/videos">${plural(myVideos().length,'video')} waiting for your review →</a></div>`;
@@ -1724,42 +1728,8 @@ function coachStatus(C,cur){const P=(C.people||[]).filter(x=>cur==='all'||x.camp
 const isDark=()=>document.documentElement.dataset.theme==='dark'||(!document.documentElement.dataset.theme&&matchMedia('(prefers-color-scheme: dark)').matches);
 const themeIcon=()=>isDark()?'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>':'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';
 function toggleTheme(){const t=isDark()?'light':'dark';document.documentElement.dataset.theme=t;try{localStorage.setItem('gk_theme',t)}catch(e){}$('#themebtn').innerHTML=themeIcon();$('#themebtn').title=t==='dark'?'Switch to light mode':'Switch to dark mode'}
-/* ---------- ACU: creators on pace for 30+ posts a month ---------- */
-// Pace = unique videos over the last 30 days (or over the days since they joined, if newer), scaled to 30 days.
-const paceOf=x=>{const d=x.d30&&x.d30.length?x.d30:null,days=Math.max(1,Math.min(d?d.length:7,x.daysOnCampaign||99));
-  const n=d?d.slice(-days).reduce((a,b)=>a+(b||0),0):(x.posts7d||0)*Math.min(7,days)/7;return Math.round(n/days*30)};
-const acuOf=c=>c?c.creators.filter(x=>paceOf(x)>=30).length:null;
-/* ---------- estimated pay: ACU x rate by role (CM $200, coach $160 by default) ---------- */
-const RATES=()=>Object.assign({cm:200,coach:160},(S.settings||{}).rates||{});
-const CLOSE=20; // on pace for 20-29 posts a month = close to an ACU
-const cmsOf=id=>((S.settings||{}).cms||{})[id]||[];
-function payRows(c){
-  const o=oversee().find(x=>x.id===c.id)||{}, r=RATES(), by={};
-  c.creators.forEach(x=>{const n=x.coach&&x.coach!=='Unassigned'?x.coach:null;if(!n)return;(by[n]=by[n]||[]).push(x)});
-  return Object.entries(by).map(([name,xs])=>{const cm=cmsOf(c.id).some(m=>m.toLowerCase()===name.toLowerCase())||(isTy(name)&&o.role==='CM'),acu=xs.filter(x=>paceOf(x)>=30).length;
-    const rate=cm?r.cm:r.coach, close=xs.filter(x=>{const p=paceOf(x);return p>=CLOSE&&p<30}).map(x=>({x,pace:paceOf(x),perWeek:Math.round(paceOf(x)/30*7*10)/10,need:Math.max(1,Math.ceil(7-paceOf(x)/30*7))})).sort((a,b)=>b.pace-a.pace);
-    return {name,role:cm?'CM':'Coach',creators:xs.length,acu,rate,pay:acu*rate,close,could:(acu+close.length)*rate}}).sort((a,b)=>b.pay-a.pay||a.name.localeCompare(b.name));
-}
+const acuOf=c=>c?campaignDetail.units(campaignDetail.read(c.id).pay?.acu):'—';
 const usd=n=>'$'+Math.round(n).toLocaleString('en-US');
-const INCOPEN={};
-// The incentive message for one coach: where they are, and what a few more posts from their close creators would add.
-const incMsg=(c,x)=>`Hey ${first(x.name)}! Quick ${c.name} update: you're at ${x.acu} active creator unit${x.acu===1?'':'s'} right now (creators on pace for 30+ posts a month), about ${usd(x.pay)}/mo.\n\n${x.close.length} of your creators ${x.close.length===1?'is':'are'} close:\n${x.close.map(k=>`• ${k.x.name}: posting ~${k.perWeek}/week, needs ${k.need} more a week`).join('\n')}\n\nGet them posting daily and you'd be at ${x.acu+x.close.length} ACU, about ${usd(x.could)}/mo (+${usd(x.could-x.pay)}).`;
-function incRow(c,x){
-  const id='inc_'+(c.id+'_'+x.name).replace(/[^a-z0-9]/gi,'_');
-  return `<tr><td colspan="9" style="padding:6px 18px 16px 62px;white-space:normal"><div class="card" style="box-shadow:none;padding:14px 16px">
-    <div style="font-weight:700;margin-bottom:6px">${esc(x.name)}: ${usd(x.pay)} now → <span class="grn">${usd(x.could)}</span> if ${x.close.length===1?'this creator posts':'these '+x.close.length+' creators post'} daily</div>
-    <div class="tw" style="box-shadow:none;margin:8px 0"><table><thead><tr><th>Creator</th><th class="n">Pace / month</th><th class="n">Posting / week</th><th class="n">Needs / week</th><th class="n">Adds</th></tr></thead><tbody>${x.close.map(k=>`<tr><td><b>${esc(k.x.name)}</b> <span class="faint">${esc(k.x.channel||'')}</span></td><td class="n">${k.pace}</td><td class="n">${k.perWeek}</td><td class="n amb">+${k.need}</td><td class="n grn">+${usd(x.rate)}</td></tr>`).join('')}</tbody></table></div>
-    <textarea id="${id}" rows="6">${esc(incMsg(c,x))}</textarea><div class="actions"><button class="sm pri" data-copyta="${id}">Copy message for ${esc(first(x.name))}</button><span class="hint">Close = on pace for ${CLOSE}–29 posts a month. An ACU is 30+.</span></div></div></td></tr>`;
-}
-const payOf=c=>c?payRows(c).reduce((a,r)=>a+r.pay,0):null;
-const PAYOPEN={};
-function payTable(){
-  const camps=oversee().filter(o=>o.active).map(o=>camp(o.id)).filter(c=>c&&c.creators.length), r=RATES();
-  if(!camps.length)return '';
-  return `<h2>Estimated pay <span class="sub">per month · ACU × $${r.cm} for CMs, × $${r.coach} for coaches · <a class="lk" href="#settings">rates &amp; CMs</a></span></h2><div class="tw"><table><thead><tr><th>Campaign / person</th><th>Role</th><th class="n">Creators</th><th class="n">ACU (est.)</th><th class="n">Rate</th><th class="n">Est. pay</th><th class="n" title="Creators on pace for 20 to 29 posts a month: a few more posts each and they count as an ACU">Close to ACU</th><th class="n">Could make</th><th></th></tr></thead><tbody>${camps.map(c=>{const rows=payRows(c),open=!!PAYOPEN[c.id],tot=rows.reduce((a,x)=>a+x.pay,0),un=c.creators.filter(x=>!x.coach||x.coach==='Unassigned').length;
-    return `<tr data-payopen="${esc(c.id)}" style="cursor:pointer"><td><div class="cname"><span class="chev" style="display:inline-block;transform:rotate(${open?90:0}deg)">›</span><span class="clogo">${esc(c.name[0])}</span>${esc(c.name)} <span class="faint" style="font-weight:400;font-size:12.5px">${rows.length===1?'1 person':rows.length+' people'}</span></div></td><td></td><td class="n">${c.creators.length}</td><td class="n"><b>${acuOf(c)}</b></td><td></td><td class="n" style="font-weight:800;font-size:16px">${usd(tot)}</td><td class="n">${rows.reduce((a,x)=>a+x.close.length,0)||''}</td><td class="n grn" style="font-weight:700">${rows.some(x=>x.close.length)?usd(rows.reduce((a,x)=>a+x.could,0)):''}</td><td></td></tr>`+
-      (open?rows.map(x=>`<tr><td style="padding-left:62px">${esc(x.name)}</td><td><span class="tag ${x.role==='CM'?'acc':'blu'}">${x.role}</span></td><td class="n">${x.creators}</td><td class="n">${x.acu}</td><td class="n mute">$${x.rate}</td><td class="n"><b>${usd(x.pay)}</b></td><td class="n">${x.close.length||'—'}</td><td class="n">${x.close.length?`<b class="grn">${usd(x.could)}</b> <span class="tag grn">+${usd(x.could-x.pay)}</span>`:'—'}</td><td>${x.close.length?`<button class="sm ghost" data-incopen="${esc(c.id+'|'+x.name)}">${INCOPEN[c.id+'|'+x.name]?'Hide':'Who'}</button>`:''}</td></tr>${x.close.length&&INCOPEN[c.id+'|'+x.name]?incRow(c,x):''}`).join('')+(un?`<tr><td colspan="9" class="hint" style="padding-left:62px">${plural(un,'creator')} with no coach in LaunchPoint are left out</td></tr>`:''):'')}).join('')}</tbody></table></div>`;
-}
 /* ---------- campaigns I oversee (Settings) + overview ---------- */
 const DEFCAMPS=[{id:'capcut',name:'CapCut',role:'CM',active:true},{id:'yri',name:'YRI',role:'Coach',active:true},{id:'artlist',name:'Artlist',role:'GigaCM',active:true},{id:'creatify',name:'Creatify',role:'GigaCM',active:true},{id:'melius',name:'Melius',role:'GigaCM',active:true},{id:'stash',name:'Stash',role:'GigaCM',active:true},{id:'atria',name:'Atria',role:'GigaCM',active:true},{id:'weave',name:'Weave (Figma)',role:'GigaCM',active:false},{id:'astrocade',name:'Astrocade',role:'GigaCM',active:true}];
 const oversee=()=>(S.settings&&S.settings.campaigns&&S.settings.campaigns.length?S.settings.campaigns:DEFCAMPS);
@@ -1768,11 +1738,11 @@ let OVF='active';
 function campOverview(){
   const all=oversee().map(o=>({o,c:camp(o.id)})), act=all.filter(r=>r.o.active), rows=(OVF==='active'?act:all).sort((a,b)=>b.o.active-a.o.active);
   return `<div class="bar" style="margin:34px 0 14px"><h2 style="margin:0">Campaign performance</h2><select class="ovsel" id="ovsel"><option value="active" ${OVF==='active'?'selected':''}>Active (${act.length})</option><option value="all" ${OVF==='all'?'selected':''}>All (${all.length})</option></select><span class="sp"></span><a class="lk" href="#settings">Edit campaigns</a></div>
-  <div class="tw perf"><table><thead><tr><th>Campaign</th><th class="n">Creators</th><th class="n" title="Active creator units: creators on pace to post 30+ times a month, from their average daily posting over the last 30 days">ACU (est.)</th><th class="n">Posted today</th><th class="n">All-time CPM</th><th class="n">Target</th><th class="n">7d CPM</th><th class="n" title="ACU × rate for each coach and CM (see Estimated pay)">Est. pay / mo</th><th class="n" title="Creators waiting in LaunchPoint's application queue">Applications</th><th class="c">Waiting</th></tr></thead><tbody>${rows.map(({o,c})=>{
+  <div class="tw perf"><table><thead><tr><th>Campaign</th><th class="n">Creators</th><th class="n" title="See Campaign details for estimates and source dates">ACU</th><th class="n">Posted today</th><th class="n">All-time CPM</th><th class="n">Target</th><th class="n">7d CPM</th><th class="n" title="Launchpoint Pay projections, including CM seats">Est. pay / mo</th><th class="n" title="Creators waiting in LaunchPoint's application queue">Applications</th><th class="c">Waiting</th></tr></thead><tbody>${rows.map(({o,c})=>{
     const at=c&&c.cpmAllTime, tg=c?c.targetCpm:null, posted=c?c.creators.filter(x=>x.postsToday>0).length:null, w=c?waitingOn(c).length:null, acu=acuOf(c);
     return `<tr class="${o.active?'':'off'}"><td><div class="cname"><span class="clogo">${esc((o.name.match(/\p{L}|\d/u)||['?'])[0].toUpperCase())}</span>${c&&o.active?`<a href="#${o.id}">${esc(o.name)}</a>`:esc(o.name)}<span class="tag ${ROLETAG[o.role]||''}">${esc(o.role)}</span>${o.active?'':'<span class="tag">Not active</span>'}</div></td>
-      <td class="n">${c?c.creators.length:'—'}</td><td class="n" title="${c?`${acu} of ${c.creators.length} creators on pace for 30+ posts a month`:''}"><b>${c?acu:'—'}</b></td><td class="n">${c?posted:'—'}</td>
-      <td class="n cpm ${at==null?'':at>tg?'red':'grn'}">${c&&at!=null?money(at):'—'}</td><td class="n mute">${c?money(tg):'—'}</td><td class="n ${!c||c.cpm==null?'':c.cpm>tg?'red':'grn'}">${c?money(c.cpm):'—'}</td><td class="n"><b>${c?usd(payOf(c)):'—'}</b></td><td class="n">${appCell(o.id)}</td>
+      <td class="n">${c?c.creators.length:'—'}</td><td class="n" ><a class="lk" href="#${esc(o.id)}/insights">${acu}</a></td><td class="n">${c?posted:'—'}</td>
+      <td class="n cpm ${at==null?'':at>tg?'red':'grn'}">${c&&at!=null?money(at):'—'}</td><td class="n mute">${c?money(tg):'—'}</td><td class="n ${!c||c.cpm==null?'':c.cpm>tg?'red':'grn'}">${c?money(c.cpm):'—'}</td><td class="n"><b>${campaignDetail.money(campaignDetail.read(o.id).pay?.projected)}</b></td><td class="n">${appCell(o.id)}</td>
       <td class="c">${c?`<span class="wpill ${w?'':'z'}">${w}</span>`:'—'}</td></tr>`}).join('')}</tbody></table></div>${lpDashCard()}`;
 }
 // Numbers read straight from the LaunchPoint dashboard (total spend ÷ views, every creator ever, removed ones included).
@@ -1805,10 +1775,6 @@ function vSettings(){
   <h2>Check-in texts</h2><div class="card">${pingCard()}</div>
   <h2>Check-in nudges to your CapCut creators</h2><div class="card">${nudgeCard()}</div>
   <h2>Text alerts (Twilio)</h2><div class="card">${textCard()}</div>
-  <h2>Estimated pay</h2><div class="card"><div class="bar"><label>CM $ per ACU <input id="rate_cm" type="number" class="num" value="${RATES().cm}" style="width:90px"></label><label>Coach $ per ACU <input id="rate_coach" type="number" class="num" value="${RATES().coach}" style="width:90px"></label></div>
-    <div class="hint" style="margin:6px 0 10px">LaunchPoint MCP lists each creator's coach but has no CM role, so name the CMs on each campaign here (comma separated). Everyone else with creators counts as a coach. You count as CM on campaigns where your role is CM.</div>
-    ${oversee().filter(o=>o.active).map(o=>`<div class="bar" style="margin:6px 0"><span style="width:130px;font-weight:600">${esc(o.name)}</span><input data-cms="${esc(o.id)}" placeholder="CM names, e.g. Jane Doe" value="${esc(cmsOf(o.id).join(', '))}" style="flex:1"></div>`).join('')}
-    <div class="bar"><button class="pri sm" data-saverates="1">Save pay settings</button></div></div>
   <h2>Ask the portal</h2><div class="card"><div class="hint">${S.chat&&S.chat.enabled?'The Ask button (bottom right) is on. It answers from the data the portal holds.':'The Ask button needs an Anthropic API key: add <b>ANTHROPIC_API_KEY</b> in Railway → your service → Variables, then redeploy.'}</div></div>`;
 }
 
@@ -2818,7 +2784,6 @@ document.addEventListener('click',async e=>{
   if(d.fmf){FMF=d.fmf;render();return}
   if(d.fmopen){FMOPEN[d.fmopen]=!FMOPEN[d.fmopen];render();return}
   if(d.fmrefresh){if(!live)return toast('Preview: formats load on the live portal');toast('Loading Relay formats from LaunchPoint…');try{const r=await fetch('api/formats/refresh',{method:'POST'}),j=await r.json();if(!r.ok||j.error)throw new Error(j.error||'failed');toast('Relay formats updated');await load()}catch(err){toast('Could not load: '+err.message)}return}
-  if(d.incopen){INCOPEN[d.incopen]=!INCOPEN[d.incopen];render();return}
   if(d.txsave){const alerts={};document.querySelectorAll('.tx_a').forEach(i=>alerts[i.dataset.k]=i.checked);saveSettings({texts:{alerts}},'Text alerts saved');return}
   if(d.txtest){if(!live)return toast('Preview: works on the live portal');try{const r=await fetch('api/texts/test',{method:'POST'}),j=await r.json();toast(r.ok?'Test text sent':'Failed: '+(j.error||''));load()}catch(err){toast('Failed: '+err.message)}return}
   if(d.pgsave){const times=[...document.querySelectorAll('.pg_t')].map(i=>i.value).filter(Boolean);saveSettings({pings:{enabled:$('#pg_on').checked,allClear:$('#pg_clear').checked,times}},'Check-in texts saved');return}
@@ -2837,8 +2802,6 @@ document.addEventListener('click',async e=>{
   if(d.vasave){saveSettings({autoApproveVideos:$('#va_on').checked,videoApproveTime:$('#va_time').value},'Video approvals saved');return}
   if(d.vapprnow){if(!live)return toast('Preview: works on the live portal');if(!confirm("Have the Mac Mini click Approve in Discord on every video review you haven't approved in your CapCut creators' channels, now?"))return;try{const r=await fetch('api/videos/approve-now',{method:'POST'}),j=await r.json();if(!r.ok)throw new Error(j.error);toast(`Queued · the Mac Mini goes through ${j.channels} channels`);await load()}catch(err){toast('Failed: '+err.message)}return}
   if(d.apsave){saveSettings({autoApproveWarmups:$('#ap_on').checked},$('#ap_on').checked?'Warm-up auto-approve on':'Warm-up auto-approve off');return}
-  if(d.payopen){PAYOPEN[d.payopen]=!PAYOPEN[d.payopen];render();return}
-  if(d.saverates){const cms={};document.querySelectorAll('[data-cms]').forEach(i=>cms[i.dataset.cms]=i.value);saveSettings({rates:{cm:+$('#rate_cm').value,coach:+$('#rate_coach').value},cms},'Pay settings saved');return}
   if(d.weeklysend){weeklySend();return}
   if(d.savetpl){const v=($('#tpl_'+d.savetpl)||{}).value||'';delete TPLD[d.savetpl];saveSettings({templates:{[d.savetpl]:v}},'Template saved');return}
   if(d.ccsave){const v=(document.querySelector(`[data-ccmatch="${CSS.escape(d.ccsave)}"]`)||{}).value||'';saveSettings({clientCallMatch:{[d.ccsave]:v}},v?'Saved: matching “'+v+'”':'Back to matching by campaign name');return}

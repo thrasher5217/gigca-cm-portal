@@ -94,8 +94,8 @@ const portfolioPage=(()=>{
     const a=r.account;
     return `<div class="card pfdetail" id="pfdetail"><div class="bar"><h2>${esc(r.name)}</h2><span class="sp"></span>${r.id?`<a href="https://internal.launchpointhq.com/internal-dashboard/campaigns/${esc(r.id)}" target="_blank" rel="noopener noreferrer">Launchpoint ↗</a>`:''}</div>
       <p class="hint">${r.shared?'Shared or unverified allocation. All financial figures here are for the client.':'Client accounting · month to date'} Creator pay ${cash(a?.creatorPayCents)} · Coach pay ${cash(a?.coachPayCents)} · Gross margin ${pct(a?.deliveredGrossProfitCents,a?.deliveredChargedCents)}</p>
-      ${trend(r)}<div class="bar pfbuttons">${[['work','Actions & blockers'],['messages','Replies · '+pending(r)],['requests','Client requests']].map(([k,l])=>`<button data-pfp="${k}" class="${panel===k?'pri':''}">${l}</button>`).join('')}</div>
-      ${panel==='work'?work(r):panel==='messages'?replies(r):tracking(r)}</div>`;
+      ${trend(r)}<div class="bar pfbuttons">${[['work','Actions & blockers'],['insights','Campaign details'],['messages','Replies · '+pending(r)],['requests','Client requests']].map(([k,l])=>`<button data-pfp="${k}" class="${panel===k?'pri':''}">${l}</button>`).join('')}</div>
+      ${panel==='insights'?campaignDetail.render(data.details?.[r.cid],r):panel==='work'?work(r):panel==='messages'?replies(r):tracking(r)}</div>`;
   }
   function company(){
     const b=data.ranking;
@@ -114,12 +114,13 @@ const portfolioPage=(()=>{
   }
   function body(){
     if(!data)return no(error?'Portfolio unavailable. Check sign-in and reload.':'Loading portfolio…');
+    if(location.hash==='#portfolio/impact')return '<div class="bar"><a href="#portfolio">← Full portfolio</a><span class="sp"></span><span class="hint">'+(error?'Offline · last readings only':data.running?'Updating…':'Accounting through '+stamp(data.summary?.deliveryRefreshedAt)+' ET')+'</span></div>'+companyImpact.render(data.impact)+company();
     const failed=Object.keys(data.health).filter(k=>data.health[k].failed);
     const rows=data.rows.filter(r=>filter==='All'||(filter==='Questions'?pending(r):r.account?.deliveredGrossProfitCents<0));
     const r=rows.find(x=>x.cid===selected)||rows[0];
     selected=r?.cid||'';
     const sum=data.summary;
-    return `<div class="bar"><b>${esc(data.month)} · Month to date</b><span class="sp"></span><small>${data.running?'Updating · ':''}Accounting through ${stamp(sum?.deliveryRefreshedAt)} ET</small><button data-pfrefresh>Reload</button></div>
+    return `<div class="bar"><b>${esc(data.month)} · Month to date</b><span class="sp"></span><small>${data.running?'Updating · ':''}Accounting through ${stamp(sum?.deliveryRefreshedAt)} ET</small><a href="#portfolio/impact">Company impact →</a><button data-pfrefresh>Reload</button></div>
       ${error||failed.length||!data.enabled?`<p class="amb">${error?'Portal unavailable. Showing cached results. ':''}${!data.enabled?'Direct access unavailable. ':''}${failed.length?'Missing or stale · '+esc(failed.join(', ')):''}</p>`:''}
       <div class="card pfmetrics">${kpi('Audited gross profit',cash(data.auditProfit),data.covered+' fully covered clients · '+data.rows.length+' audits',tone(data.auditProfit))}
       ${kpi('Launchpoint gross profit',cash(sum?.deliveredGrossProfitCents),pct(sum?.deliveredGrossProfitCents,sum?.deliveredChargedCents)+' gross margin',tone(sum?.deliveredGrossProfitCents))}
@@ -130,7 +131,7 @@ const portfolioPage=(()=>{
       <div class="tw"><table><thead><tr><th>Campaign</th><th>Monthly target</th><th>Delivered MTD</th><th>30d CPM / target</th><th>Gross profit</th><th>Posts</th><th>Views</th><th>Replies</th></tr></thead><tbody>${rows.map(row).join('')}</tbody></table></div>
       <p class="hint">Click a campaign to inspect it. Monthly target uses signed CRM terms divided by calendar months or 30-day equivalents. Open terms use one month. Client totals can repeat across campaigns and only count once when fully covered. Gross profit excludes company overhead. A dash means unavailable.</p>
       ${data.rows.some(x=>x.shared||!x.account)?no('Excluded from audit subtotal · '+esc(data.rows.filter(x=>!x.account||!x.inSubtotal).map(x=>x.name).join(', ')||'None')):''}
-      ${details(r)}${company()}
+      ${details(r)}${companyImpact.render(data.impact)}${company()}
       <details id="pfstatus" ${expanded?'open':''}><summary>Sources & private connection</summary>
       <p>Discord · ${stamp(data.discordAt)} · EOD · ${stamp(data.reportsAt)} · Slack inbox · ${stamp(data.slackAt)} ET</p>
       ${Object.entries(data.health).map(([k,v])=>`<small>${esc(k)} · ${stamp(v.at)} ${v.failed?' · delayed':''}</small>`).join('')}
@@ -190,6 +191,18 @@ const portfolioPage=(()=>{
     if(!button)return;
     const b=button.dataset;
     if('pfrefresh' in b)return fetchData();
+    if(b.pfstart||b.pfstop){
+      if(b.pfstop&&!confirm('Remove this baseline and stop tracking it?'))return;
+      button.disabled=true;
+      try{
+        const res=await fetch('api/portfolio/impact',{method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({key:b.pfstart||b.pfstop,action:b.pfstart?'start':'archive'})});
+        if(!res.ok)throw Error();
+        toast(b.pfstart?'Baseline saved':'Tracking stopped');
+      }catch{toast('Could not update tracking. Review the latest signals.')}
+      finally{button.disabled=false;await fetchData()}
+      return;
+    }
     if('pfrevoke' in b){
       if(confirm('Disconnect Ops Work from this portal?')){
         const r=await fetch('api/ops-work/revoke',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
