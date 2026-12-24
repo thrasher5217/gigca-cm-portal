@@ -46,3 +46,26 @@ test('shared call can support distinct outcomes and exclusions persist when evid
   assert.equal(b.x.events.length,2);
   assert.equal(b.x.events.find(x=>x.kind==='win').excluded,true);
 });
+test('coach pay archives exact zero only, preserves totals and isolates the toggle by campaign and month',()=>{
+  const listeners=[];
+  const detail=require('node:vm').runInNewContext(require('node:fs').readFileSync(require.resolve('../public/campaign-detail.js'),'utf8')+';campaignDetail',{
+    document:{addEventListener:(type,fn)=>listeners.push(fn)},esc:String
+  });
+  const people=[{name:'Zero',acu:0,projected:500},{name:'Tiny',acu:.001},{name:'Unknown',acu:null}];
+  const show=(id='sample',month='2026-12',rows=people)=>detail.render({finance:{programId:id},pay:{month,projected:500,people:rows}});
+  const [main,archive]=show().split('<div class="payArchive">');
+  assert.match(main,/Tiny.*&lt;0.01.*Unknown/s);
+  assert.doesNotMatch(main,/Zero/);
+  assert.match(main,/\$5.00 projected/);
+  assert.match(archive,/aria-expanded="false".*hidden.*Zero/s);
+  const button={dataset:{payArchive:'sample-2026-12'},getAttribute:()=>String(!button.nextElementSibling.hidden),setAttribute(){},nextElementSibling:{hidden:true}};
+  const click=()=>listeners.forEach(fn=>fn({target:{closest:s=>s==='[data-pay-archive]'?button:null}}));
+  click();
+  assert.match(show(),/aria-expanded="true"/);
+  assert.match(show('other'),/aria-expanded="false"/);
+  assert.match(show('sample','2027-01'),/aria-expanded="false"/);
+  click();
+  assert.equal(button.nextElementSibling.hidden,true);
+  assert.match(show('a','2026-12',people.slice(0,1)),/All team members have zero/);
+  assert.doesNotMatch(show('a','2026-12',people.slice(1)),/data-pay-archive/);
+});

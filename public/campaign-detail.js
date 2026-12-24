@@ -46,6 +46,31 @@ const campaignDetail=(()=>{
       <p class="hint">Estimated from external, non-bot accounts in the CRM channel. These may include client partners. ${s.older?'Latest feedback is over three days old.':'Explicit feedback from the last three days takes priority.'} Requests and silence alone do not indicate dissatisfaction.</p>
       ${prior.length?'<details><summary>Previous daily readings</summary>'+prior.map(x=>'<p>'+esc(x.day)+' · '+esc(x.label)+'</p>').join('')+'</details>':''}`;
   }
+  const expandedPay=new Set();
+  function payTable(people){
+    return `<div class="tw"><table><thead><tr><th>Team member</th><th>Plan</th><th>ACUs</th><th>Projected</th><th>Pay updated</th></tr></thead><tbody>${people.map(x=>`<tr><td>${esc(x.name)} · ${esc(x.role?.replace(/_/g,' '))}</td><td>${esc(x.mode==='none'?'Unspecified':x.mode?.replace(/_/g,' ')||'—')}</td><td>${x.acu>0&&x.acu<0.005?'&lt;0.01':units(x.acu)}${x.derived?'*':''}</td><td>${money(x.projected)}</td><td>${stamp(x.at)}</td></tr>`).join('')}</tbody></table></div>`;
+  }
+  function coachPay(p,id){
+    const active=p.people.filter(x=>x.acu!==0);
+    const archived=p.people.filter(x=>x.acu===0);
+    const key=esc((id||'unknown')+'-'+p.month);
+    const open=expandedPay.has(key);
+    const main=active.length?payTable(active):'<p class="hint">All team members have zero ACUs.</p>';
+    if(!archived.length)return main;
+    return main+`<div class="payArchive">
+      <button type="button" data-pay-archive="${key}" aria-expanded="${open}" aria-controls="archived-${key}">Archived coaches (${archived.length})</button>
+      <div id="archived-${key}" ${open?'':'hidden'}>${payTable(archived)}</div>
+    </div>`;
+  }
+  document.addEventListener('click',event=>{
+    const button=event.target.closest('[data-pay-archive]');
+    if(!button)return;
+    const key=button.dataset.payArchive;
+    const open=button.getAttribute('aria-expanded')!=='true';
+    if(open)expandedPay.add(key);else expandedPay.delete(key);
+    button.setAttribute('aria-expanded',String(open));
+    button.nextElementSibling.hidden=!open;
+  });
   function renderDetails(d={},r){
     const p=d.pay,f=d.formats;
     const partial=f&&f.at-f.start<7*86400000;
@@ -55,8 +80,8 @@ const campaignDetail=(()=>{
       <p class="hint">Launchpoint · distinct formats observed becoming active, including reactivations. ${f?(partial?'Collecting since '+stamp(f.start)+'. ':'')+'Last scan '+stamp(f.at):''} ${d.formatError?'Scan failed. Showing last available observations.':''}</p>
       <h3>Coach pay ${esc(p?.month)}</h3>
       ${d.payError?'<p class="red">Pay refresh failed. Check dates before use.</p>':''}
-      ${p?.people?.length?`<div class="tw"><table><thead><tr><th>Team member</th><th>Plan</th><th>ACUs</th><th>Projected</th><th>Pay updated</th></tr></thead><tbody>${p.people.map(x=>`<tr><td>${esc(x.name)} · ${esc(x.role?.replace(/_/g,' '))}</td><td>${esc(x.mode==='none'?'Unspecified':x.mode?.replace(/_/g,' ')||'—')}</td><td>${units(x.acu)}${x.derived?'*':''}</td><td>${money(x.projected)}</td><td>${stamp(x.at)}</td></tr>`).join('')}</tbody></table></div>
-      <p class="hint">Launchpoint Pay projections include CM seats. Totals require all listed values. ${p.mixed?'* Estimated from the 30-day scorecard ratio × pod size when Pay omits units.':''}</p>`:'<p>Team statements not found yet.</p>'}
+      ${p?.people?.length?`${coachPay(p,d.finance?.programId||r?.cid)}
+      <p class="hint">Launchpoint Pay totals include campaign managers and archived coaches. Totals require all listed values. ${p.mixed?'* Estimated from the 30-day scorecard ratio × pod size when Pay omits units.':''}</p>`:'<p>Team statements not found yet.</p>'}
       <h3>Notion · campaign Discord</h3>
       ${(d.links||[]).map(l=>'<p>'+link(l.url,l.title)+' <small>'+stamp(l.at)+(l.branded?'':' · check relevance')+'</small></p>').join('')||'<p>No matching page found yet.</p>'}
       <small>${d.discordError?'Discord search incomplete.':d.searching?'Checking earlier messages…':''}</small>

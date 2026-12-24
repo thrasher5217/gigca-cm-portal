@@ -114,3 +114,9 @@ a.coachTile:hover{border-color:var(--acc);background:var(--s2);color:var(--text)
 .chargeRow{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:12px 0;color:var(--t2);font-size:14px}
 .chargeRow b{margin-left:5px;color:var(--text)}
 .chargeRow .campaignLink{font-weight:700}
+.payArchive{margin:12px 0}
+.payArchive button{display:inline-flex;align-items:center;gap:9px;color:var(--t2);background:var(--s2);border:1px solid var(--line2);border-radius:10px;padding:10px 14px;font-weight:650}
+.payArchive button::before{content:'▸';color:var(--acc)}
+.payArchive button[aria-expanded=true]::before{content:'▾'}
+.payArchive button:hover{border-color:var(--acc)}
+.payArchive>div{margin-top:10px}
