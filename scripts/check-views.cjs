@@ -1,0 +1,57 @@
+// Run with playwright-core and a server started by the local fixture wrapper.
+const {chromium}=require('playwright-core');
+const assert=require('node:assert/strict');
+(async()=>{
+ const browser=await chromium.launch({channel:'chrome'});
+ try{
+  for(const width of [390,1440]){
+   const page=await browser.newPage({viewport:{width,height:900}});
+   page.setDefaultTimeout(5000);
+   const errors=[];
+   page.on('pageerror',()=>errors.push('script error'));
+   await page.route('**/*',r=>{
+    const req=r.request();
+    if(new URL(req.url()).hostname!=='127.0.0.1')return r.abort();
+    if(req.method()!=='GET')return r.fulfill({status:204});
+    return r.continue();
+   });
+   await page.goto('http://127.0.0.1:'+(Number(process.argv[2])||3010)+'/#campaigns');
+   await page.waitForSelector('.moneyCard');
+   const result=await page.evaluate(()=>{
+    if(!S.sample)throw Error('Sample state required');
+    live=false;S.sample=false;
+    const template=S.campaigns[0];
+    S.campaigns=CAMPS.map(id=>{
+      const c=structuredClone(template);
+      c.id=id;c.name=NAMES[id];c.discord={channels:{},coachStats:{}};c.coachNames=['Example'];c.lpId=id==='yri'?null:'fixture';
+      c.creators=[{...c.creators[0],channelId:null,coach:'Example',daysOnCampaign:1}];
+      c.unanswered=[];c.tagged=[];WHO[id]='';
+      return c;
+    });
+    const paths=new Set([...VIEWS.map(([v])=>v),...OTABS.map(([k])=>'ops/'+k)]);
+    for(const id of CAMPS){
+      for(const group of ['insights','summary','posts',MINE.includes(id)?'reply':'inbox']){
+        window.history.replaceState(null,'','#'+id+'/'+group);render();
+        paths.add(id+'/'+group);
+        for(const opt of document.querySelectorAll('[data-campaign-view] option'))paths.add(opt.value.slice(1));
+      }
+    }
+    const failed=[];
+    for(const path of paths){
+      window.history.replaceState(null,'','#'+path);
+      try{renderPage();if(!document.querySelector('#view').textContent.trim())failed.push([path,'empty'])}
+      catch(e){failed.push([path,e.name,e.stack.split('\n')[1]?.match(/at (\w+)/)?.[1]])}
+    }
+    window.history.replaceState(null,'','#capcut/insights');render();
+    return {count:paths.size,failed};
+   });
+   console.log(width,result.count,'views');
+   assert.deepEqual(result.failed,[]);
+   await page.locator('.campaignBar a').filter({hasText:'Team'}).click();
+   await page.waitForSelector('[data-campaign-view] option:checked[value="#capcut/summary"]',{state:'attached'});
+   assert.equal(await page.locator('#retryView').count(),0);
+   assert.deepEqual(errors,[]);
+   await page.close();
+  }
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

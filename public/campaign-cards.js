@@ -73,7 +73,7 @@ const campaignCards=(()=>{
       const hot=alerts.some(t=>t[3]);
       const description=alerts.map(([,l,n])=>l+' ('+n+')').join(', ');
       const count=alerts.length===1?alerts[0][2]:alerts.length?'•':'';
-      const first=alerts.find(t=>t[3])||alerts[0]||items[0];
+      const first=name==='Team'?items[0]:alerts.find(t=>t[3])||alerts[0]||items[0];
       if(active&&items.length>1)select=`<label class="campaignSwitch">${name} view <select data-campaign-view>${items.map(([k,l,n])=>`<option value="${esc(url(k))}" ${k===cur?'selected':''}>${esc(k.startsWith('coach:')?k.slice(6):l)}${n?' ('+n+')':''}</option>`).join('')}</select></label>`;
       return `<a href="${esc(url(first[0]))}" ${active?'aria-current="page"':''}>${name}${count?`<small class="${hot?'hot':''}" title="${esc(description)}" aria-label="${esc(description)}">${count}</small>`:''}</a>`;
     }).join('');

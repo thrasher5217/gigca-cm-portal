@@ -59,3 +59,8 @@ test('original campaign dashboard uses only a verified program identifier',()=>{
   const id='11111111-2222-3333-4444-555555555555';
   assert.ok(api.dashboard(id).includes('https://dashboard.launchpointhq.com/campaigns/'+id+'"'));
 });
+
+test('Team always opens the coach summary even with individual strike alerts',()=>{
+  const nav=cards({}).group('sample',[['summary','Coach audit'],['coach:Example','Example',2,true]],'insights');
+  assert.match(nav,/href="#sample\/summary"[^>]*>Team/);
+});
