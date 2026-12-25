@@ -170,18 +170,32 @@ async function pages(read, limit = 100) {
 
 function workspace(programs, invoke = call) {
   const cache = new Map();
-  async function brand(programId) {
+  async function brand(programId,readOnly=false) {
     const search = programs.find(p => p.id && p.id === programId)?.name;
     if (!search) throw Error('Unverified MCP program');
     if (cache.get(programId)?.expires > Date.now()) return cache.get(programId).brand;
-    const found = await pages(p => invoke('list_programs_across_brands', { ...p, search }));
+    let found;
+    const last=cache.get(programId);
+    for(let n=0;n<3;n++){
+      try{
+        found=await pages(p=>invoke('list_programs_across_brands',{...p,search}));
+        break;
+      }catch(e){
+        if([400,401,403,404].includes(e.status))throw e;
+        if(n===2||e.status===429){
+          if(readOnly&&last&&last.expires+23*3600000>Date.now())return last.brand;
+          throw e;
+        }
+        await new Promise(r=>setTimeout(r,500*2**n));
+      }
+    }
     const matches = found.filter(p => p.programId === programId && p.brandId);
     if (matches.length !== 1) throw Error('No unique MCP workspace for program');
     cache.set(programId, { brand:matches[0].brandId, expires:Date.now()+3600000 });
     return matches[0].brandId;
   }
   async function read(name, programId, args = {}) {
-    const brand_id = await brand(programId);
+    const brand_id = await brand(programId,true);
     const program = name === 'list_posts' ? { program_ids: [programId] } : { program_id: programId };
     return invoke(name, { ...args, ...program, brand_id });
   }

@@ -34,7 +34,7 @@ function rosterSync({call,read,pages,programs,campaigns,load,save,now=Date.now})
             if(!m.id||typeof m.name!=='string'||!m.name.trim())throw Error('incomplete roster');
             return {name:m.name.trim(),role:roles[m.roleTitle]};
           });
-          roster[c.id]={at:now(),members};
+          roster[c.id]={at:now(),members,ids:records.filter(m=>Object.hasOwn(roles,m.roleTitle)).map(m=>m.id)};
           save(roster);
         }catch{ /* Retain last successful roster and retry next cycle. */ }
       }

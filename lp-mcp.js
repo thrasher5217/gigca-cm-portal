@@ -18,6 +18,8 @@ const CAMPAIGNS = [
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const chiDate = t => new Date(t).toLocaleDateString('en-CA', { timeZone: TZ });
 const addDay = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+const earned=p=>Number.isFinite(p.payment?.earnedCents)?p.payment.earnedCents:
+  Number.isFinite(p.earnings)?Math.round(p.earnings*100):null;
 const cpm = (cents, views) => (views && cents ? +((cents / 100) / views * 1000).toFixed(2) : null);
 const slug = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_]+/g, '-');
 
@@ -73,9 +75,9 @@ function build(camp, programId, creators, posts, prev) {
   const chanOf = name => { const p = prevBy.get(name); if (p && p.channelId) return [p.channelId, p.channel]; const s = slug(name); const hit = chans.find(([, v]) => v.name === s) || chans.find(([, v]) => s && (v.name.startsWith(s) || s.startsWith(v.name))); return hit ? [hit[0], '#' + hit[1].name] : [null, '']; };
   // posts per creator; a "video" is one cross-post group (the strip counts unique videos per day)
   const by = new Map();
-  for (const p of posts) { if (!p.creatorId) continue; (by.get(p.creatorId) || by.set(p.creatorId, []).get(p.creatorId)).push({ g: p.crossPostGroupId || p.id, d: chiDate(p.uploadedAt), t: p.uploadedAt, v: p.views || 0, c: (p.payment && p.payment.earnedCents) || Math.round((p.earnings || 0) * 100), p }); }
+  for (const p of posts) { if (!p.creatorId) continue; (by.get(p.creatorId) || by.set(p.creatorId, []).get(p.creatorId)).push({ g: p.crossPostGroupId || p.id, d: chiDate(p.uploadedAt), t: p.uploadedAt, v: p.views || 0, c: earned(p), p }); }
   const win = (list, from, to) => list.filter(x => x.d >= from && x.d <= to);
-  const sum = (list, k) => list.reduce((a, x) => a + x[k], 0), uniq = list => new Set(list.map(x => x.g)).size;
+  const sum = (list, k) => list.some(x=>!Number.isFinite(x[k]))?null:list.reduce((a, x) => a + x[k], 0), uniq = list => new Set(list.map(x => x.g)).size;
   const rng = list => ({ v: sum(list, 'v'), posts: uniq(list), cpm: cpm(sum(list, 'c'), sum(list, 'v')) });
   const out = [];
   for (const cr of creators) {
@@ -99,12 +101,12 @@ function build(camp, programId, creators, posts, prev) {
       accounts: (ca.handles || []).filter(h => h.platform !== 'discord').map(h => ({ platform: h.platform[0].toUpperCase() + h.platform.slice(1), handle: h.handle, followers: h.followers ?? null, health: null, posts: null })),
     });
   }
-  const P = posts.filter(p => out.some(x => x.id === p.creatorId)), pw = list => ({ v: list.reduce((a, p) => a + (p.views || 0), 0), c: list.reduce((a, p) => a + ((p.payment && p.payment.earnedCents) || 0), 0), n: new Set(list.map(p => p.crossPostGroupId || p.id)).size });
+  const P = posts.filter(p => out.some(x => x.id === p.creatorId)), pw = list => ({ v: list.reduce((a, p) => a + (p.views || 0), 0), c: sum(list.map(p=>({c:earned(p)})),'c'), n: new Set(list.map(p => p.crossPostGroupId || p.id)).size });
   const inR = (from, to) => P.filter(p => { const d = chiDate(p.uploadedAt); return d >= from && d <= to; });
   const w7 = pw(inR(days7[0], today)), lw = pw(inR(lwStart, lwEnd)), prw = pw(inR(pwStart, pwEnd)), at = pw(P);
   return {
     formatViews: formatStats(posts, today, new Set(out.map(x => x.id))),
-    id: camp.cid, lpId: programId, name: camp.name, role: camp.role, targetCpm: (prev && prev.targetCpm) || 4, expectedPerDay: (prev && prev.expectedPerDay) || 3,
+    id: camp.cid, lpId: programId, name: camp.name, role: camp.role, targetCpm: prev?.targetCpm??null, expectedPerDay: (prev && prev.expectedPerDay) || 3,
     cpm: cpm(w7.c, w7.v), views7d: w7.v, cpmAllTime: cpm(at.c, at.v), viewsAllTime: at.v,
     days7, days30, postsByDay: days7.map(d => ({ date: d, posts: out.reduce((a, x) => a + x.daily[days7.indexOf(d)], 0) })),
     lastWeek: { start: lwStart, end: lwEnd, views: lw.v, prevViews: prw.v, posts: lw.n, prevPosts: prw.n, cpm: cpm(lw.c, lw.v), prevCpm: cpm(prw.c, prw.v),
@@ -138,8 +140,8 @@ async function sync({ readState, mergeState, dataDir, log = console.log } = {}) 
       } catch (e) { errs[camp.cid] = String(e.message || e).slice(0, 200); }
     }
     const status = Object.keys(errs).length ? 'partial: ' + Object.entries(errs).map(([k, v]) => `${k} ${v}`).join('; ') : 'ok';
-    if (done.length) mergeState({ campaigns: done, scanStatus: { lp: status, lpAt: new Date().toISOString(), lpSource: 'mcp' } });
-    else mergeState({ scanStatus: { lp: status, lpSource: 'mcp', lpError: new Date().toISOString() } });
+    if (done.length) mergeState({ campaigns: done, scanStatus: { lp:status, lpAttempt:new Date(t0).toISOString(), lpFailures:Object.keys(errs), lpAt: new Date().toISOString(), lpSource: 'mcp' } });
+    else mergeState({ scanStatus: { lp:status, lpAttempt:new Date(t0).toISOString(), lpFailures:Object.keys(errs), lpSource: 'mcp', lpError: new Date().toISOString() } });
     for (const save of checkpoints) save();
     const r = { ok: !Object.keys(errs).length, campaigns: done.map(c => `${c.name} ${c.creators.length}`), errs, notes, ms: Date.now() - t0 };
     log('launchpoint mcp sync', JSON.stringify(r));
@@ -246,4 +248,4 @@ async function relayFormats(programs) {
 }
 // Just the number of pending applications (one tiny request), for the near-real-time count.
 async function pendingCount(programId) { const j = await applicationPage(programId, { status: 'pending', limit: 1 }); return j.total ?? (j.data || []).length; }
-module.exports = { programs: () => CAMPAIGNS.filter(c => c.id).map(c => ({ cid: c.cid, name: c.name, id: c.id })), sync, previewRemoval, removeCreator, relayFormats, approveWarmups, applications, syncApplications, pendingCount, enabled, writes };
+module.exports = { build, earned, programs: () => CAMPAIGNS.filter(c => c.id).map(c => ({ cid: c.cid, name: c.name, id: c.id })), sync, previewRemoval, removeCreator, relayFormats, approveWarmups, applications, syncApplications, pendingCount, enabled, writes };

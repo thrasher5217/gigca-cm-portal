@@ -178,7 +178,7 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
   const ob = q.find(a => a.type === 'offboard' && a.status === 'pending');
   const target = ob && getState().campaigns.find(c=>c.id==='capcut' && c.lpId===ob.programId);
   if (ob && (!lpMcp.writes() || !ob.removalPreview || ob.campaign !== 'capcut' ||
-      !target?.creators?.some(x=>x.channelLinked && x.id===ob.creatorId && x.channelId===ob.channelId && x.name===ob.creator))) {
+      !target?.creators?.some(x=>!restricted(target,x) && x.channelLinked && x.id===ob.creatorId && x.channelId===ob.channelId && x.name===ob.creator))) {
     ob.status='failed'; ob.detail='MCP removal unavailable or preview missing'; ob.finishedAt=now; writeJson(QUEUE,q);
   } else if (ob) { ob.status = 'running'; ob.startedAt = now; writeJson(QUEUE, q); writeJson(RUNNER, rn);
     return res.json({ scope: null, offboard: { id: ob.id, guildId: ob.guildId, channelId: ob.channelId, channel: ob.channel, creator: ob.creator, discordName: ob.discordName, discordHandle: ob.discordHandle, text: ob.text } }); }
@@ -534,7 +534,7 @@ app.post('/api/formats/refresh', async (req, res) => { if (!lpMcp.enabled()) ret
 const removalPreviews = new Map();
 app.get('/api/offboard/preview', async (req, res) => {
   const st = readJson(STATE, null), c = st && (st.campaigns || []).find(x => x.id === req.query.campaign), x = c && (c.creators || []).find(y => y.id === req.query.creatorId);
-  if (!x) return res.status(404).json({ error: 'creator not found' });
+  if (restricted(c,x)) return res.status(404).json({ error: 'Creator unavailable or protected' });
   if (!lpMcp.writes() || !c.lpId) return res.json({ ok: false, error: 'MCP removals disabled' });
   try { const p = await lpMcp.previewRemoval(c.lpId, x.id);
     if (c.id !== 'capcut' || !x.channelLinked || p.creatorName !== x.name)
@@ -746,7 +746,7 @@ const refreshStaff=rosterSync({call:transport.call,programs:reportPrograms,campa
   load:()=>readJson(STAFF_FILE,{}),save:s=>writeJson(STAFF_FILE,s)});
 app.get('/api/coach-attendance',(req,res)=>{
   const inbox=readJson(STATE,null)?.coaches;
-  const rosters=readJson(STAFF_FILE,{}),campaigns=auditCampaigns();
+  const rosters=readJson(STAFF_FILE,{}),cards=portfolio.financials(),campaigns=auditCampaigns().filter(c=>cards[c.id]?.state!=='paused');
   const archive=eod.view(true);
   res.set('Cache-Control','no-store').json(attendance({archive,rosters,campaigns,
     missing:incomplete(campaigns,inbox,rosters.coverage,Date.now(),readJson(COACH_MAP,null),archive.mapped)}));
@@ -850,11 +850,23 @@ if (lpMcp.enabled()) {
   setTimeout(tick, 1000);
   setInterval(tick, INTERVAL);
 }
+const policy=require('./campaign-policy');
+function restricted(c,x){
+  if(!c||!x)return true;
+  const settings=getSettings();
+  const card=portfolio.financials()[c.id];
+  return !!(c.paused||c.lifecycleState==='paused'||card?.state==='paused'||(c.id==='capcut'&&ccPaused())||
+    policy.people(c,readJson(STAFF_FILE,{})[c.id],settings.people,settings.cms?.[c.id]).staff(x));
+}
 function portalState(){
   const raw=messages.view(getState());
   const state=personal.view({...raw,coaches:humanInbox(raw.coaches)});
   const archive=eod.view();
-  for(const c of state.campaigns||[])c.bottlenecks=require('./bottlenecks').signals(c,raw.coaches,archive);
+  const cards=portfolio.financials(),prefs=getSettings(),rosters=readJson(STAFF_FILE,{});
+  for(const c of state.campaigns||[]){
+    policy.prepare(c,cards[c.id],prefs.rules?.[c.id],rosters[c.id],prefs.people,prefs.cms?.[c.id]);
+    c.bottlenecks=require('./bottlenecks').signals(c,raw.coaches,archive);
+  }
   if(state.coaches) delete state.coaches.authorIds;
   return state;
 }
@@ -875,6 +887,8 @@ function campaignDetails(){
   for(const [cid,row] of Object.entries(result)){
     row.sentiment=sentiment.view(cid);
     row.finance=cards[cid];
+    const override=getSettings().rules?.[cid]?.target;
+    if(override&&row.finance)row.finance={...row.finance,target:Math.round(override*100)};
     row.meetings=meetings[cid];
   }
   const history=detailEngine.mergeHistory(readJson(reviewFile,{}),{},reviewIds());
@@ -1054,6 +1068,20 @@ app.post('/api/ops/slack', (req, res) => { const to = String((req.body || {}).to
   const id = crypto.randomUUID(); q.push({ id, type: 'slack_msg', source: String((req.body || {}).source || 'Ops POC').slice(0, 40), to, text, status: 'pending', createdAt: new Date().toISOString() }); writeJson(QUEUE, q); res.json({ queued: true, id }); });
 app.post('/api/settings', (req, res) => {
   const b = req.body || {}, cur = readJson(SETTINGS, {}), list = getSettings().campaigns;
+  if(b.rules)try{cur.rules=policy.settings(b.rules,CAMPS)}catch{return res.status(400).json({error:'Check time zone, targets, cutoff and coverage.'})}
+  if(b.people){
+    if(!Array.isArray(b.people)||b.people.length>200)return res.sendStatus(400);
+    const used=new Set();
+    for(const p of b.people){
+      if(!p||!Array.isArray(p.aliases)||p.aliases.length>30||p.discordId&&!/^\d{15,22}$/.test(p.discordId)||p.lpId&&!/^[\w-]{1,100}$/.test(p.lpId))return res.sendStatus(400);
+      for(const name of [p.name,...p.aliases,p.discordId,p.lpId].filter(n=>n!=='')){
+        if(typeof name!=='string'||!name.trim()||name.length>100||used.has(policy.key(name)))return res.status(400).json({error:'Duplicate or invalid identity'});
+        used.add(policy.key(name));
+      }
+      if(!p.name?.trim())return res.sendStatus(400);
+    }
+    cur.people=b.people.map(({name,aliases,lpId,discordId})=>({name,aliases,lpId,discordId}));
+  }
   if (Array.isArray(b.campaigns)) cur.campaigns = list.map(c => { const u = b.campaigns.find(x => x && x.id === c.id) || {};
     return { id: c.id, name: String(u.name || c.name).slice(0, 60), role: ['CM', 'Coach', 'GigaCM'].includes(u.role) ? u.role : c.role, active: typeof u.active === 'boolean' ? u.active : c.active }; });
   // estimated pay: $ per ACU for each role, and who is a CM on each campaign (the API only knows coaches)
@@ -1111,7 +1139,7 @@ app.post('/api/actions', async (req, res) => {
     if (a.type === 'offboard') { // "Offboarded <date>" note in their channel, kick from Discord, remove from LaunchPoint (CapCut only; Devin archives channels)
       const st = readJson(STATE, null), c = st && (st.campaigns || []).find(x => x.id === a.campaign), x = c && (c.creators || []).find(y => y.id === a.creatorId);
       const preview = removalPreviews.get(a.creatorId);
-      if (list.length !== 1 || !lpMcp.writes() || !preview || preview.previewId !== a.previewId ||
+      if (restricted(c,x) || list.length !== 1 || !lpMcp.writes() || !preview || preview.previewId !== a.previewId ||
           preview.expires <= Date.now() || preview.programId !== c?.lpId || preview.channelId !== x?.channelId ||
           !x?.channelLinked || preview.creatorName !== x.name)
         return res.status(400).json({error:'Refresh the MCP removal preview'});
@@ -1128,6 +1156,11 @@ app.post('/api/actions', async (req, res) => {
     if (a.type === 'discord_send' && (!SENDABLE.includes(a.campaign) || (!MINE.includes(a.campaign) && a.live !== true) || !a.channel || !String(a.text || '').trim()))
       return res.status(400).json({ error: 'discord_send needs campaign capcut, yri or coaches, a channel and text' });
     // live = really sent by the Mac Mini (replies). Without it the message only waits in the queue, as bulk messages always have.
+    if(a.type==='discord_send'&&MINE.includes(a.campaign)){
+      const c=getState().campaigns.find(c=>c.id===a.campaign);
+      const matches=c?.creators?.filter(x=>a.channelId?x.channelId===a.channelId:x.channel===a.channel)||[];
+      if(matches.some(x=>restricted(c,x))||(!a.live&&matches.length!==1))return res.status(409).json({error:'Check recipient, role and campaign status.'});
+    }
     const live = a.type === 'discord_send' && a.live === true;
     if (live && (!/^\d{15,22}$/.test(String(a.channelId || '')) || !/^\d{15,22}$/.test(String(a.guildId || ''))))
       return res.status(400).json({ error: 'sending needs the Discord server and channel ids; rescan the campaign first' });
@@ -1252,6 +1285,7 @@ function checkinNudges(force) {
   const ch = (c.discord && c.discord.channels) || {}, q = getQueue(), H24 = 864e5, recent = (...ts) => ts.some(t => t && now - Date.parse(t) < H24);
   const sent = [];
   for (const x of (c.creators || [])) {
+    if(restricted(c,x))continue;
     if (!/^Ty\b/i.test(x.coach || '') || !x.channelId) continue;
     const id = String(x.channelId), v = ch[id]; if (!v || v.general) continue;
     if (noAuto(x.name, v.name, v.creatorName)) continue;
@@ -1298,6 +1332,7 @@ function autoWelcome() {
     const typo = q.some(a => a.type === 'discord_send' && a.channelId === id && a.status === 'failed' && /could not type the message/.test(a.detail || ''));
     if (prev.some(a => a.status !== 'failed') || prev.length >= 3 || (sent[id] && !prev.length && !typo)) continue;
     const x = byCh[id] || creatorFor(c, id, v);
+    if(x&&restricted(c,x))continue;
     if (noAuto(x && x.name, v.name)) continue;
     q.push({ id: crypto.randomUUID(), type: 'discord_send', campaign: 'capcut', creator: x ? x.name : v.name, channel: '#' + v.name, channelId: id, guildId: String(c.guildId || '1569756845319520387'), live: true,
       text: welcomeText(x, v), source: 'auto welcome', status: 'pending', createdAt: new Date().toISOString() });

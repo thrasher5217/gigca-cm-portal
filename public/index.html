@@ -582,6 +582,7 @@ button.pri:hover{filter:brightness(.91)}
 <script src="impact.js"></script>
 <script src="campaign-detail.js"></script>
 <script src="campaign-ranks.js" defer></script>
+<script src="measurement.js"></script>
 <script src="coach-cards.js"></script>
 <script src="campaign-cards.js"></script>
 <script src="portfolio.js"></script>
@@ -715,7 +716,7 @@ function cstat(c,x){
   if(x.postsToday>0||x.postsYesterday>0||(last&&now-last<48*H))return {k:'posting'};
   // LaunchPoint says whether the warm-up video was submitted: that beats guessing from Discord
   if(x.warmup&&x.everPosted===false){
-    if(!x.warmup.submitted)return {k:'warming',why:`warm-up video not submitted yet${days?' · day '+days:''}`};
+    if(!x.warmup.submitted)return {k:'warming',why:`warm-up pending · accepted ${days??'unknown'} days ago · warming ${warmDays(c,x)??'unknown'} days`};
     if(days==null||days<=5)return {k:'firstpost',why:`warm-up video submitted ${ago(x.warmup.at)} · first post due by day 5`};
     return {k:'notstarted',why:`warm-up submitted ${ago(x.warmup.at)} but no first post · day ${days}`};
   }
@@ -730,13 +731,14 @@ const STAT={posting:['Posting','grn'],warming:['Warming up','blu'],firstpost:['W
 const joinedAt=x=>snow(x.channelId)||(x.daysOnCampaign?Date.now()-x.daysOnCampaign*DAY:null);
 
 function flags(c,x){
+  if(c.paused||x.isStaff)return [];
   const f=[], s=cstat(c,x), active=s.k==='posting'||s.k==='idle';
   if(!x.inDiscord)f.push({k:'nodiscord',t:'Not in Discord',c:'blu'});
-  if(s.k==='warming')f.push({k:'warming',t:'Warming up'+(x.daysOnCampaign>7?' · day '+x.daysOnCampaign:''),c:x.daysOnCampaign>7?'red':'blu'});
+  if(s.k==='warming')f.push({k:'warming',t:'Warming up'+(warmDays(c,x)?' · day '+warmDays(c,x):''),c:warmDays(c,x)>7?'red':'blu'});
   if(s.k==='firstpost')f.push({k:'noposts',t:'First post due · day '+x.daysOnCampaign,c:'blu'});
   if(s.k==='notstarted')f.push({k:'noposts',t:'No first post · day '+(x.daysOnCampaign||'?'),c:'red'});
   if(active&&x.postsYesterday===0)f.push({k:'missed',t:'Missed yesterday',c:'red'});
-  if(active&&x.postsToday===0)f.push({k:'today',t:'No post today',c:'amb'});
+  if(active&&cutoffReached(c)&&x.postsToday===0)f.push({k:'today',t:'No post today',c:'amb'});
   if(s.k==='idle'&&s.days>=3)f.push({k:'idle3',t:s.days+' days no post · escalate',c:'red'});
   const redA=(x.accounts||[]).filter(a=>a.health==='red');
   if(redA.length)f.push({k:'health',t:'Account health red: '+redA.map(a=>a.platform).join(', '),c:'amb'});
@@ -788,7 +790,7 @@ function tfWin(tf,now=Date.now()){const m=chiMid(now);if(String(tf).startsWith('
 const leftOut=(cs,t0,t1)=>{const inW=a=>(a||[]).filter(m=>m*6e4>=t0&&m*6e4<t1).length,a=inW(cs.acks),m=inW(cs.marked);
   return (a?` · ${plural(a,'acknowledgment')} (ok, thanks…) needed no reply`:'')+(m?` · ${m} timed at your Mark read click`:'')};
 const med=a=>{a=a.slice().sort((x,y)=>x-y);return a.length?a[Math.floor(a.length/2)]:null};
-const groupCpm=rows=>{let v=0,s=0;rows.forEach(([cpm,views])=>{if(cpm!=null&&views){v+=views;s+=cpm*views/1000}});return v?s/v*1000:null};
+const groupCpm=rows=>{if(rows.some(([v,n])=>n>0&&v==null))return null;let v=0,s=0;rows.forEach(([cpm,views])=>{if(cpm!=null&&views){v+=views;s+=cpm*views/1000}});return v?s/v*1000:null};
 // When did the creator start posting, as an index into the 7-day strip (0 = 6 days ago, 6 = today)? -1 = before the strip.
 const activeFrom=x=>{const d=x.daily||[];const sum=d.reduce((a,b)=>a+b,0);if(x.postsAllTime>sum)return 0;const i=d.findIndex(n=>n>0);return i<0?99:i};
 
@@ -877,10 +879,11 @@ function audit(c,name,tf=TF){
   if(RANGE)active.forEach(r=>{const d=days30(c,r.x);if(!d||r.s.k==='idle'&&r.s.days>=3)return;const sum=d.reduce((a,b)=>a+b.n,0),f=r.x.postsAllTime>sum?0:d.findIndex(o=>o.n>0);if(f<0)return;let run=0,mx=0;d.slice(f).filter(o=>inWin(o.date)).forEach(o=>{run=o.n?0:run+1;mx=Math.max(mx,run)});if(mx>=3)idle.push(`${nm(r)} · ${mx}-day gap`)});
   add({k:'idle',label:'Nobody 3+ days without a post after warm-up',state:idle.length?'bad':'ok',v:idle.length?String(idle.length):'0',detail:idle.length?plural(idle.length,'creator')+' · same-day escalation to the CM':'Nobody',items:idle});
   // 8. group CPM
-  const tgt=c.targetCpm||4, src=tf==='today'?'t':tf==='yday'?'y':tf==='30d'?'m':tf==='lw'?'w':null;
+  const tgt=c.targetCpm, src=tf==='today'?'t':tf==='yday'?'y':tf==='30d'?'m':tf==='lw'?'w':null;
   const g=groupCpm(cr.map(r=>src?(r.x.rng&&r.x.rng[src]?[r.x.rng[src].cpm,r.x.rng[src].v]:[null,0]):[r.x.cpm,r.x.views7d]));
+  const hasViews=cr.some(({x})=>src?x.rng?.[src]?.v>0:x.views7d>0);
   if(CUSTR)add({k:'cpm',label:`Coach group CPM under ${money(tgt)}`,state:'na',v:'n/a',detail:"LaunchPoint CPM isn't collected for custom dates. Use 7 days, Last week or 30 days for CPM."});
-  else add({k:'cpm',label:`Coach group CPM under ${money(tgt)}`,state:g==null?'na':g<=tgt?'ok':'warn',v:g==null?(src&&!cr.some(r=>r.x.rng)?'next scan':'no views'):money(g),detail:g==null?(src&&!cr.some(r=>r.x.rng)?'Per-timeframe CPM arrives with the next full scan':'No views in this window'):money(g)+(WK&&g<tgt?' · under target, removes a strike':''),bonus:WK&&g!=null&&g<tgt});
+  else add({k:'cpm',label:`Coach group CPM under ${money(tgt)}`,state:g==null||!tgt?'na':g<=tgt?'ok':'warn',v:g==null?(src&&!cr.some(r=>r.x.rng)?'Not measured':hasViews?'Spend unavailable':'No measured views'):money(g),detail:g==null?(src&&!cr.some(r=>r.x.rng)?'Per-timeframe CPM arrives with the next full scan':hasViews?'Spend unavailable':'No measured views'):money(g)+(WK&&g<tgt?' · under target, removes a strike':''),bonus:WK&&g!=null&&g<tgt});
   const end=Math.min(t1,now),grace=c.id==='yri'&&end===now?3*H:0;
   if(!S.sample&&!(scanAt<=now&&Date.parse(c.discordScannedAt)>=end-grace)){
     for(const k of checks)if(['reply','median','checkins','contact'].includes(k.k)){
@@ -893,7 +896,7 @@ function audit(c,name,tf=TF){
 /* checks that describe right now, whatever the timeframe */
 function nowChecks(c,name){
   const now=Date.now(), cr=c.creators.filter(x=>x.coach===name).map(x=>({x,s:cstat(c,x)})), nm=r=>r.x.channel||r.x.name, chans=(c.discord||{}).channels||{}, crCh=new Set(cr.map(r=>r.x.channelId).filter(Boolean)), out=[], add=o=>out.push({items:[],...o});
-  const w7=cr.filter(r=>r.s.k==='warming'&&r.x.daysOnCampaign>7);
+  const w7=cr.filter(r=>r.s.k==='warming'&&warmDays(c,r.x)>7);
   add({k:'warm',label:'Fewer than 2 creators warming up over 7 days',state:w7.length>=2?'bad':w7.length?'warn':'ok',v:String(w7.length),detail:w7.length?plural(w7.length,'creator')+' warming up longer than 7 days':'Nobody',items:w7.map(r=>`${nm(r)} · day ${r.x.daysOnCampaign}`),strike:w7.length>=2?'Strike 4 · '+w7.length+' creators warming up over 7 days':null});
   const ns=cr.filter(r=>r.s.k==='notstarted');
   add({k:'first',label:'Nobody past the 5-day first-post deadline',state:ns.length?'bad':'ok',v:String(ns.length),detail:ns.length?plural(ns.length,'creator')+' past day 5 with no first post':'Nobody',items:ns.map(r=>`${nm(r)} · day ${r.x.daysOnCampaign}`)});
@@ -902,7 +905,7 @@ function nowChecks(c,name){
   if(!S.sample&&(c.id!=='yri'||!(now-Date.parse(c.discordScannedAt)<=3*H)))Object.assign(out.find(k=>k.k==='quiet'),{state:'na',v:'Not measured',detail:'Recent channel history unavailable',items:[]});
   return out;
 }
-function fullAudit(c,name,tf=TF){const a=audit(c,name,tf),n=nowChecks(c,name);a.now=n;a.all=[...a.checks,...n];a.strikes=[...a.strikes,...n.filter(k=>k.strike).map(k=>k.strike)];a.bad+=n.filter(k=>k.state==='bad').length;a.warn+=n.filter(k=>k.state==='warn').length;return a}
+function fullAudit(c,name,tf=TF){const a=audit(c,name,tf),n=nowChecks(c,name);a.now=n;a.all=[...a.checks,...n];a.strikes=[...a.strikes,...n.filter(k=>k.strike).map(k=>k.strike)];a.bad+=n.filter(k=>k.state==='bad').length;a.warn+=n.filter(k=>k.state==='warn').length;return measure(c,a,tf)}
 const LINE={
   reply:k=>`${k.v} on replies. ${k.items.length?'Still waiting: '+k.items.slice(0,8).join(', '):k.detail}`,
   median:k=>`Median response is ${k.v}. It needs to be under 5h`,
@@ -931,7 +934,7 @@ async function load(){
     if(!/^(localhost|127\.0\.0\.1)$/.test(location.hostname)){offline=true;if(!S.campaigns.length&&!live)S={campaigns:[],slack:[],audits:[],queue:[]};render();clearTimeout(load.t);load.t=setTimeout(load,5000);return}
     try{S=await(await fetch('state.json')).json()}catch(e2){S={campaigns:[],slack:[],audits:[]}}live=false}
   S.queue=S.queue||[];S.slack=S.slack||[];S.audits=S.audits||[];S.read=S.read||{};S.allSlack=S.slack;S.allDms=S.dms||null;
-  S.campaigns.forEach(c=>{c.unanswered=c.unanswered||[];c.tagged=c.tagged||[];c.allTag=c.tagged;c.creators=c.creators||[];c.name=c.name||NAMES[c.id]||c.id;c.role=c.role||(MINE.includes(c.id)?'cm':'oversight');c.targetCpm=c.targetCpm||4;c.expectedPerDay=c.expectedPerDay||3;
+  S.campaigns.forEach(c=>{c.unanswered=c.unanswered||[];c.tagged=c.tagged||[];c.allTag=c.tagged;c.creators=c.creators||[];c.name=c.name||NAMES[c.id]||c.id;c.role=c.role||(MINE.includes(c.id)?'cm':'oversight');c.targetCpm=c.targetCpm??null;c.expectedPerDay=c.expectedPerDay||3;
     if(c.discord){const ch=c.discord.channels||{},byCh={};
       c.creators.forEach(x=>{const d=x.channelId&&ch[x.channelId];if(d){x.coach=d.coach||x.lpCoach||x.coach;x.responseRate=d.responseRate;if(d.name)x.channel='#'+d.name;byCh[x.channelId]=x}else if(c.messageCheckedAt||c.discordScannedAt)x.coach=x.lpCoach||'Unassigned'});
       c.unanswered.forEach(u=>{const x=byCh[u.channelId];if(x){u.creator=x.name;u.creatorId=x.id}});}
@@ -1164,7 +1167,7 @@ const OPENR=new Set();
 let RCAMP='all'; // all | group | <campaign id>
 function coachRanking(){
   const rows=[];CAMPS.forEach(k=>{const c=camp(k);if(c)c.coachNames.forEach(n=>{const a=fullAudit(c,n),w=TF==='7d'?a:fullAudit(c,n,'7d'),g=a.all.filter(x=>x.state!=='na'),ok=g.filter(x=>x.state==='ok').length,wn=g.filter(x=>x.state==='warn').length;
-    rows.push({c,a,strikes:w.strikes,score:g.length?Math.round((ok+wn/2)/g.length*100):null,ok,graded:g.length})})});
+    rows.push({c,a,strikes:w.strikes,score:g.length>=a.minimum?Math.round((ok+wn/2)/g.length*100):null,ok,graded:g.length})})});
   rows.sort((x,y)=>(y.score??-1)-(x.score??-1)||x.strikes.length-y.strikes.length||x.a.bad-y.a.bad||x.a.name.localeCompare(y.a.name));
   const camps=CAMPS.filter(k=>rows.some(r=>r.c.id===k)), mode=RCAMP==='all'||RCAMP==='group'||camps.includes(RCAMP)?RCAMP:'all';
   const seg=`<div class="seg">${[['all','Everyone'],['group','By campaign'],...camps.map(k=>[k,NAMES[k]])].map(([k,l])=>`<span class="${mode===k?'on':''}" data-rcamp="${k}">${esc(l)}${k!=='all'&&k!=='group'?`<i>${rows.filter(r=>r.c.id===k).length}</i>`:''}</span>`).join('')}</div>`;
@@ -1178,7 +1181,7 @@ function rankList(rows){
   return `<div class="list">${rows.map((r,i)=>{const {c,a}=r,key=c.id+'|'+a.name,open=OPENR.has(key),col=r.score==null?'var(--t3)':r.score>=85?'var(--grn)':r.score>=60?'var(--amb)':'var(--red)',ns=r.strikes.length,msg=coachMsg(a),fix=a.all.filter(k=>k.state==='bad'),watch=a.all.filter(k=>k.state==='warn');
     return `<div class="rank ${open?'open':''}"><div class="rhead" data-rank="${esc(key)}"><span class="rk ${i<3&&r.score!=null&&!ns?'lead':''}">${i+1}</span>
       <div style="min-width:0"><div class="rname">${esc(a.name)}<span>${esc(c.name)} · ${plural(a.cr.length,'creator')}</span></div>
-      <div class="rbar"><span class="tr"><i style="width:${r.score??0}%;background:${col}"></i></span><b style="color:${col}">${r.score==null?'—':r.score+'%'}</b><span class="faint">${r.graded?`${r.ok}/${r.graded} on track${fix.length?` · <span class="red">${fix.length} to fix</span>`:''}`:'no data yet'}</span></div></div>
+      <div class="rbar"><span class="tr"><i style="width:${r.score??0}%;background:${col}"></i></span><b style="color:${col}">${r.score==null?'—':r.score+'%'}</b><span class="faint">${r.graded} of 11 measured · ${r.graded?`${r.ok}/${r.graded} on track${fix.length?` · <span class="red">${fix.length} to fix</span>`:''}`:'no data yet'}</span></div></div>
       <div title="${esc(r.strikes.join('\n')||'No strike risks this week')}"><div class="pips">${Array.from({length:Math.max(3,ns)},(_,j)=>`<i class="${j<ns?'on':''}"></i>`).join('')}</div><div class="pipl">${ns?ns+' strike risk'+(ns>1?'s':''):'no strikes'}</div></div>
       <span class="chev">›</span></div>
       ${open?`<div class="rbody">${r.strikes.length?`<div class="hint" style="margin-bottom:6px"><b class="amb">Strike risks this week:</b> ${r.strikes.map(esc).join(' · ')}</div>`:''}
@@ -1287,9 +1290,14 @@ function vCampaign(id,sub){
   let h=(cur==='inbox'?'':coachNotice(id))+(id==='capcut'?ccBanner():'')+campaignCards.group(id,tabs,cur);
   if(cur==='insights')h+=campaignBottlenecks(c)+`<campaign-ranks data-cid="${esc(id)}"></campaign-ranks>`;
   if(cur==='insights')h+=campaignCards.selector()+campaignCards.card(campaignCards.metric(c),true,true);
-  h+=`<div class="bar" style="margin-top:-8px"><span class="hint">Analytics ${ago(c.scannedAt)} · ${id!=='yri'?'MCP messages · '+(c.messageCheckedAt?ago(c.messageCheckedAt):'no verified read yet'):'Discord audit '+(c.discordScannedAt?ago(c.discordScannedAt):'not scanned yet')}</span><span class="sp"></span>${id==='capcut'?'<button class="sm ghost" data-rescan="mine" title="Refresh CapCut via MCP">↻ My channels</button>':''}<button class="sm ghost" data-rescan="parts:dc.${id}">↻ Messages</button><button class="sm ghost" data-rescan="parts:lp.${id}">↻ Analytics</button></div>${id==='yri'&&!c.scannedAt?'<p class="hint" style="margin-top:-4px">No LaunchPoint analytics for YRI yet, so posting checks are empty. Replies come from Team Ty in the UGC University Discord.</p>':''}`;
+  h+=`<div class="bar" style="margin-top:-8px"><span class="hint">Analytics ${ago(c.scannedAt)} · ${id!=='yri'?'MCP messages · '+(c.messageCheckedAt?ago(c.messageCheckedAt):c.discordScannedAt?'cached Discord audit '+ago(c.discordScannedAt):'unverified · cached messages'):'Discord audit '+(c.discordScannedAt?ago(c.discordScannedAt):'not scanned yet')}</span><span class="sp"></span>${id==='capcut'?'<button class="sm ghost" data-rescan="mine" title="Refresh CapCut via MCP">↻ My channels</button>':''}<button class="sm ghost" data-rescan="parts:dc.${id}">↻ Messages</button><button class="sm ghost" data-rescan="parts:lp.${id}">↻ Analytics</button></div>${id==='yri'&&!c.scannedAt?'<p class="hint" style="margin-top:-4px">No LaunchPoint analytics for YRI yet, so posting checks are empty. Replies come from Team Ty in the UGC University Discord.</p>':''}`;
   if(id!=='yri'&&['summary','caudit','tagged'].includes(cur))
     h+='<p class="hint">Browser audit history, reactions and legacy tags are frozen. Last browser audit · '+(c.discordScannedAt?ago(c.discordScannedAt):'unavailable')+'. See Team → Coach responses for creator messages.</p>';
+  h+=`<div class="hint" style="margin:8px 0">Target ${money(c.targetCpm)} · ${esc(c.targetSource||'Unavailable')} · Stretch under ${money(c.stretch??4)} (${S.settings?.rules?.[id]?.stretch?'Settings':'Leadership'}) · ${esc(c.cpmSource||'Launchpoint')} ${ago(c.cpmAt||c.scannedAt)}</div>`;
+  if(c.paused){
+    h+='<p class="sample">Paused since '+(c.pausedSince?esc(coachesTime(c.pausedSince)):'date unavailable')+' · Posting, strike and EOD checks suspended</p>';
+    if(['posts','cuts','mass','offboard','scale','warm'].includes(cur))return h;
+  }
   if(cur==='insights')return h+'<div class="card">'+campaignDetail.render(campaignDetail.read(id))+'</div>';
   if(cur==='videos')return h+vPendingVideos(c);
   if(cur==='reply'){
@@ -1467,7 +1475,7 @@ function vCampAudit(c){
   const G={A:'grn',B:'grn',C:'amb',D:'red',F:'red'}[String(au&&au.grade||'').toUpperCase()]||'';
   if(au)h+=`<div class="card" style="margin-bottom:12px"><h3>${au.grade?`<span class="tag ${G}" style="font-size:14px;padding:2px 12px">${esc(au.grade)}</span>`:''}${esc(au.headline||'Campaign audit')}</h3><p style="margin:0;color:var(--text)">${esc(au.summary||'')}</p></div>`;
   else h+=`<div class="empty" style="margin-bottom:12px">The written audit runs every 2 days on the Mac Mini (or press Run audit now). The numbers and coach checks below are live.</div>`;
-  h+=`<h2>Numbers <span class="sub">${esc(tfLow(tf==='lw'?'lw':tf))}, from LaunchPoint</span></h2>`+(lw?`${lw.note?`<p class="hint" style="margin-top:-4px">${esc(lw.note)}</p>`:''}<div class="kpis">${kpi(lw.views==null?'—':fmtN(lw.views||0),'Views'+chg(lw.views,lw.prevViews))}${kpi(lw.posts??'—','Posts'+chg(lw.posts,lw.prevPosts))}${kpi(money(lw.cpm),'CPM (target '+money(c.targetCpm)+')'+chg(lw.cpm,lw.prevCpm,true),lw.cpm==null?'':lw.cpm>c.targetCpm?'red':'grn')}${kpi(lw.creators??'—','Creators posting')}${kpi(money(c.cpmAllTime),'All-time CPM',c.cpmAllTime==null?'':c.cpmAllTime>c.targetCpm?'red':'grn')}</div>`:`<div class="empty">No LaunchPoint numbers for this period yet${c.scannedAt?'':' (no LaunchPoint data for this campaign)'}. They arrive with the next full check.</div>`);
+  h+=`<h2>Numbers <span class="sub">${esc(tfLow(tf==='lw'?'lw':tf))}, from LaunchPoint</span></h2>`+(lw?`${lw.note?`<p class="hint" style="margin-top:-4px">${esc(lw.note)}</p>`:''}<div class="kpis">${kpi(lw.views==null?'—':fmtN(lw.views||0),'Views'+chg(lw.views,lw.prevViews))}${kpi(lw.posts??'—','Posts'+chg(lw.posts,lw.prevPosts))}${kpi(money(lw.cpm),'CPM (target '+money(c.targetCpm)+')'+chg(lw.cpm,lw.prevCpm,true),lw.cpm==null||!c.targetCpm?'':lw.cpm>c.targetCpm?'red':'grn')}${kpi(lw.creators??'—','Creators posting')}${kpi(money(c.cpmAllTime),'All-time CPM',c.cpmAllTime==null||!c.targetCpm?'':c.cpmAllTime>c.targetCpm?'red':'grn')}</div>`:`<div class="empty">No LaunchPoint numbers for this period yet${c.scannedAt?'':' (no LaunchPoint data for this campaign)'}. They arrive with the next full check.</div>`);
   if(au&&au.numbers)h+=`<p class="lede" style="margin-top:10px">${esc(au.numbers)}</p>`;
   if(lw&&lw.top&&lw.top.length)h+=`<h2>Top videos</h2><div class="tw"><table><thead><tr><th>Creator</th><th>Platform</th><th class="n">Views</th><th></th></tr></thead><tbody>${lw.top.map(v=>`<tr><td><b>${esc(v.creator||'')}</b></td><td class="mute">${esc(v.platform||'')}</td><td class="n">${fmtN(v.views||0)}</td><td>${v.url?`<a class="lk" href="${esc(v.url)}" target="_blank" rel="noopener">Watch ↗</a>`:''}</td></tr>`).join('')}</tbody></table></div>`;
   const rows=c.coachNames.map(n=>{const a=fullAudit(c,n,tf);return {a,sc:scoreOf(a),note:au&&(au.coaches||[]).find(x=>x.name===n)}}).sort((x,y)=>(y.sc.score??-1)-(x.sc.score??-1));
@@ -1482,17 +1490,17 @@ function vCampAudit(c){
 }
 
 /* ---------- coach summary (end of Coach checks) ---------- */
-const scoreOf=a=>{const g=a.all.filter(x=>x.state!=='na'),ok=g.filter(x=>x.state==='ok').length,wn=g.filter(x=>x.state==='warn').length;return {score:g.length?Math.round((ok+wn/2)/g.length*100):null,ok,graded:g.length}};
+const scoreOf=a=>{const g=a.all.filter(x=>x.state!=='na'),ok=g.filter(x=>x.state==='ok').length,wn=g.filter(x=>x.state==='warn').length;return {score:g.length>=a.minimum?Math.round((ok+wn/2)/g.length*100):null,ok,graded:g.length}};
 const SHORT=Object.fromEntries(CHECKCOLS);
 function coachSummary(c,a){
   const sc=scoreOf(a), bad=a.all.filter(k=>k.state==='bad'), warn=a.all.filter(k=>k.state==='warn'), good=a.all.filter(k=>k.state==='ok');
-  const v=sc.score==null?['No data yet','']:sc.score>=85&&!a.strikes.length?['Strong','grn']:sc.score>=70?['On track','blu']:sc.score>=50?['Needs attention','amb']:['Behind','red'];
+  const v=sc.score==null?['Insufficient coverage','']:sc.score>=85&&!a.strikes.length?['Strong','grn']:sc.score>=70?['On track','blu']:sc.score>=50?['Needs attention','amb']:['Behind','red'];
   const fn=first(a.name), col={grn:'var(--grn)',blu:'var(--blu)',amb:'var(--amb)',red:'var(--red)'}[v[1]]||'var(--t3)';
   const sent=sc.score==null?`Not enough data yet to judge ${fn} for ${tfLow(a.tf)}.`
     :`${fn} passes ${sc.ok} of ${sc.graded} checks for ${tfLow(a.tf)}${bad.length?`, with ${plural(bad.length,'problem')} to fix: ${bad.map(k=>SHORT[k.k]||k.label).join(', ')}`:warn.length?`; nothing failing, ${plural(warn.length,'thing')} to watch`:', with nothing failing'}.`+(a.strikes.length?` At risk of ${plural(a.strikes.length,'strike')} this week.`:'')
     +` Looks after ${plural(a.cr.length,'creator')}${a.un.length?`, ${a.un.length} waiting on a reply now`:''}.`;
   const aud=(S.campaignAudits||{})[c.id], note=aud&&(aud.coaches||[]).find(x=>x.name===a.name);
-  return `<div class="card sumc"><h3>${esc(a.name)}<span class="verdict" style="background:color-mix(in srgb,${col} 14%,transparent);color:${col}">${v[0]}</span><span class="sp"></span><span class="num" style="color:${col}">${sc.score==null?'—':sc.score+'%'}</span></h3>
+  return `<div class="card sumc"><h3>${esc(a.name)}<span class="hint">${sc.graded} of 11 measured</span><span class="verdict" style="background:color-mix(in srgb,${col} 14%,transparent);color:${col}">${v[0]}</span><span class="sp"></span><span class="num" style="color:${col}">${sc.score==null?'—':sc.score+'%'}</span></h3>
     <div class="rbar" style="margin:0"><span class="tr" style="max-width:none"><i style="width:${sc.score??0}%;background:${col}"></i></span></div>
     <p style="margin:10px 0 0;color:var(--text)">${esc(sent)}</p>
     <div class="lines">${bad.map(k=>`<div>${ck('bad')}<span><b>${esc(SHORT[k.k]||k.label)}</b> · ${esc(k.detail)}</span></div>`).join('')}${warn.map(k=>`<div>${ck('warn')}<span><b>${esc(SHORT[k.k]||k.label)}</b> · ${esc(k.detail)}</span></div>`).join('')}${good.length?`<div>${ck('ok')}<span class="mute">Doing well: ${esc(good.map(k=>SHORT[k.k]||k.label).join(', '))}</span></div>`:''}${a.strikes.map(s=>`<div><span class="ck warn">!</span><span class="amb">${esc(s)}</span></div>`).join('')}</div>
@@ -1542,7 +1550,7 @@ const STORDER={notstarted:0,idle:1,firstpost:2,warming:3,posting:4};
 function creatorTable(c,xs,showCoach=true){
   const rows=xs.map(x=>({x,s:cstat(c,x)})).sort((a,b)=>STORDER[a.s.k]-STORDER[b.s.k]||(b.x.daysOnCampaign||0)-(a.x.daysOnCampaign||0));
   if(!rows.length)return '<div class="empty">Nobody here.</div>';
-  return `<div class="tw"><table><thead><tr><th>Creator</th>${showCoach?'<th>Coach</th>':''}<th>Status</th><th>Joined Discord</th><th>Last post</th><th class="n">Today</th><th class="n">Yest.</th><th class="n">7d</th><th class="n">CPM 7d</th><th></th></tr></thead><tbody>${rows.map(({x,s})=>{const j=joinedAt(x);return `<tr><td><b>${esc(x.name)}</b> <span class="faint">${esc(x.channel||'')}</span></td>${showCoach?`<td class="mute">${esc(x.coach)}</td>`:''}<td><span class="tag ${STAT[s.k][1]}" title="${esc(s.why||'')}">${STAT[s.k][0]}</span>${s.why&&s.k!=='posting'?` <span class="faint">${esc(s.why)}</span>`:''}</td><td class="mute">${j?ago(new Date(j)):'—'}</td><td class="mute">${x.lastPostAt?ago(x.lastPostAt):'never'}</td><td class="n">${x.postsToday}</td><td class="n ${x.postsYesterday||s.k!=='posting'&&s.k!=='idle'?'':'red'}">${x.postsYesterday}</td><td class="n">${x.posts7d}</td><td class="n ${x.cpm==null?'':x.cpm>c.targetCpm?'red':'grn'}">${money(x.cpm)}</td><td>${x.channelId?openLink(chanUrl(c,x.channelId)):''}</td></tr>`}).join('')}</tbody></table></div>`;
+  return `<div class="tw"><table><thead><tr><th>Creator</th>${showCoach?'<th>Coach</th>':''}<th>Status</th><th>Joined Discord</th><th>Last post</th><th class="n">Today</th><th class="n">Yest.</th><th class="n">7d</th><th class="n">CPM 7d</th><th></th></tr></thead><tbody>${rows.map(({x,s})=>{const j=joinedAt(x);return `<tr><td><b>${esc(x.name)}</b> <span class="faint">${esc(x.channel||'')}</span></td>${showCoach?`<td class="mute">${esc(x.coach)}</td>`:''}<td><span class="tag ${STAT[s.k][1]}" title="${esc(s.why||'')}">${STAT[s.k][0]}</span>${s.why&&s.k!=='posting'?` <span class="faint">${esc(s.why)}</span>`:''}</td><td class="mute">${j?ago(new Date(j)):'—'}</td><td class="mute">${x.lastPostAt?ago(x.lastPostAt):'never'}</td><td class="n">${x.postsToday}</td><td class="n ${x.postsYesterday||s.k!=='posting'&&s.k!=='idle'?'':'red'}">${x.postsYesterday}</td><td class="n">${x.posts7d}</td><td class="n ${x.cpm==null||!c.targetCpm?'':x.cpm>c.targetCpm?'red':'grn'}">${x.cpm==null&&x.views7d>0?'Spend unavailable':money(x.cpm)}</td><td>${x.channelId?openLink(chanUrl(c,x.channelId)):''}</td></tr>`}).join('')}</tbody></table></div>`;
 }
 function vPosts(c){
   const rows=c.creators.filter(x=>byWho(c,x.coach)).map(x=>({x,s:cstat(c,x)}));
@@ -1559,7 +1567,7 @@ function vPosts(c){
 }
 function vWarm(c){
   const rows=c.creators.filter(x=>byWho(c,x.coach)).map(x=>({x,s:cstat(c,x)}));
-  const w=rows.filter(r=>r.s.k==='warming'), fp=rows.filter(r=>r.s.k==='firstpost'), long=w.filter(r=>r.x.daysOnCampaign>7);
+  const w=rows.filter(r=>r.s.k==='warming'), fp=rows.filter(r=>r.s.k==='firstpost'), long=w.filter(r=>warmDays(c,r.x)>7);
   let h=`<div class="bar">${whoSeg(c,rows,k=>c.creators.filter(x=>(k==='all'||x.coach===k)&&cstat(c,x).k==='warming').length)}</div>`;
   h+=`<p class="lede">Warming up = said something about warming up in their channel and hasn't posted since, or joined in the last 2 days (the SOP warm-up is about 2 days). They're not counted as missed posts.${long.length?` <span class="red">${plural(long.length,'creator')} past 7 days</span> (2+ per coach is a strike).`:''}</p>`;
   h+=`<h2>Warming up <span class="sub">${w.length}</span></h2>`+creatorTable(c,w.map(r=>r.x));
@@ -1573,7 +1581,7 @@ function vScale(c){
 const QNOTE='<p class="hint">Messages you Send go out from the Mac Mini as you, one at a time, each in that creator\'s channel.</p>';
 function bulk(id,rows,tpl){
   if(!rows.length)return '<div class="empty">Nobody right now.</div>';
-  return `<div class="tw" style="margin-top:12px"><table><thead><tr><th><input type="checkbox" data-all="${id}" checked></th><th>Creator</th><th>Coach</th><th class="n">CPM</th><th class="n">Today</th><th class="n">Yest.</th><th class="n">7d</th></tr></thead><tbody>${rows.map(({x})=>`<tr><td><input type="checkbox" class="pick_${id}" value="${esc(x.id)}" checked></td><td><b>${esc(x.name)}</b> <span class="faint">${esc(x.channel)}</span></td><td class="mute">${esc(x.coach)}</td><td class="n">${money(x.cpm)}</td><td class="n">${x.postsToday}</td><td class="n">${x.postsYesterday}</td><td class="n">${x.posts7d}</td></tr>`).join('')}</tbody></table></div>
+  return `<div class="tw" style="margin-top:12px"><table><thead><tr><th><input type="checkbox" data-all="${id}" checked></th><th>Creator</th><th>Coach</th><th class="n">CPM</th><th class="n">Today</th><th class="n">Yest.</th><th class="n">7d</th></tr></thead><tbody>${rows.map(({x})=>`<tr><td><input type="checkbox" class="pick_${id}" value="${esc(x.id)}" checked></td><td><b>${esc(x.name)}</b> <span class="faint">${esc(x.channel)}</span></td><td class="mute">${esc(x.coach)}</td><td class="n">${x.cpm==null&&x.views7d>0?'Spend unavailable':money(x.cpm)}</td><td class="n">${x.postsToday}</td><td class="n">${x.postsYesterday}</td><td class="n">${x.posts7d}</td></tr>`).join('')}</tbody></table></div>
   <div class="bar"><input id="bt_${id}" style="flex:1;min-width:240px" value="${esc(TEMPLATES[tpl].text)}"><button data-bulk="${id}">Send to selected</button></div>${QNOTE}`;
 }
 function vQueue(id){
@@ -1796,7 +1804,7 @@ function lpDashCard(){const D=S.lpDash,j=(S.queue||[]).filter(a=>a.type==='lp_st
 let SET=null; // settings being edited
 function vSettings(){
   if(!SET)SET=JSON.parse(JSON.stringify(oversee()));
-  return `<form method="post" action="/logout"><button>Sign out</button></form><p class="lede">Campaigns you oversee right now and your role on each. Inactive campaigns stay on the overview, greyed out, and are left out of the daily brief.</p>
+  return `${policyForm()}<form method="post" action="/logout"><button>Sign out</button></form><p class="lede">Campaigns you oversee right now and your role on each. Inactive campaigns stay on the overview, greyed out, and are left out of the daily brief.</p>
   <div class="tw"><table><thead><tr><th>Campaign</th><th>Your role</th><th>Active</th></tr></thead><tbody>${SET.map((o,i)=>`<tr><td><input data-setname="${i}" value="${esc(o.name)}" style="width:220px"></td>
     <td><select data-setrole="${i}">${['CM','Coach','GigaCM'].map(r=>`<option ${o.role===r?'selected':''}>${r}</option>`).join('')}</select></td>
     <td><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-setactive="${i}" ${o.active?'checked':''}> ${o.active?'Active':'Not active'}</label></td></tr>`).join('')}</tbody></table></div>
@@ -2123,10 +2131,10 @@ const MMG=[
 let MMD={}, MMOFF=new Set(), MMGOFF=new Set(MMG.filter(g=>!g.on).map(g=>g.k));
 function mmGroups(c){
   const seen=new Set(), out={};
-  const ok=x=>x.inDiscord&&x.channelId;
+  const ok=x=>!c.paused&&!x.isStaff&&x.inDiscord&&x.channelId;
   for(const g of MMG){
     out[g.k]=c.creators.filter(x=>{if(seen.has(x.id))return false;const s=cstat(c,x),f=flags(c,x),hv=k=>f.some(y=>y.k===k);
-      const m=g.k==='notstarted'?s.k==='notstarted':g.k==='warmlong'?s.k==='warming'&&x.daysOnCampaign>7:g.k==='idle3'?s.k==='idle'&&s.days>=3:g.k==='missed'?hv('missed'):g.k==='health'?hv('health'):g.k==='lowviews'?hv('lowviews'):hv('today');
+      const m=g.k==='notstarted'?s.k==='notstarted':g.k==='warmlong'?s.k==='warming'&&warmDays(c,x)>7:g.k==='idle3'?s.k==='idle'&&s.days>=3:g.k==='missed'?hv('missed'):g.k==='health'?hv('health'):g.k==='lowviews'?hv('lowviews'):hv('today');
       if(m)seen.add(x.id);return m}).map(x=>({x,s:cstat(c,x),ok:ok(x)}));
   }
   return out;
@@ -2145,7 +2153,7 @@ function vMass(c){
         <textarea data-mmtext="${esc(x.id)}" data-mmg="${g.k}" rows="2" ${busy?'disabled':''}>${esc(busy?sd.text:mmText(g,r))}</textarea></div></div>`}).join('')}</div>`;}
   if(!n&&!MMG.some(g=>G[g.k].length))h+='<div class="empty">Nobody needs a nudge right now.</div>';
   h+=`<div class="bar mmsend"><button class="pri" data-mmsend="1" ${n?'':'disabled'}>Send selected (${n})</button><span class="hint">{first}, {day}, {idle}, {platform}, {views} are filled in per creator</span></div>`;
-  h+=`<h2>Message everyone</h2><div class="card"><div class="bar"><label>To <select id="mm_aud"><option value="all">All CapCut creators in Discord (${c.creators.filter(x=>x.inDiscord&&x.channelId).length})</option><option value="today">Active, no post yet today (${c.creators.filter(x=>x.inDiscord&&x.channelId&&x.postsToday===0&&['posting','idle'].includes(cstat(c,x).k)).length})</option></select></label>
+  h+=`<h2>Message everyone</h2><div class="card"><div class="bar"><label>To <select id="mm_aud"><option value="all">All CapCut creators in Discord (${c.creators.filter(x=>x.inDiscord&&x.channelId).length})</option><option value="today">Active, no post yet today (${c.creators.filter(x=>x.inDiscord&&x.channelId&&cutoffReached(c)&&x.postsToday===0&&['posting','idle'].includes(cstat(c,x).k)).length})</option></select></label>
   <label>Template <select id="mm_tpl">${Object.entries(TEMPLATES).map(([k,t])=>`<option value="${k}" ${k==='checkin'?'selected':''}>${esc(t.label)}</option>`).join('')}</select></label></div>
   <textarea id="mm_text">${esc(TEMPLATES.checkin.text)}</textarea><div class="bar"><button id="mm_send">Send to each creator's channel</button><span class="hint">{first} becomes each creator's first name</span></div></div>`;
   return h;
@@ -2187,6 +2195,7 @@ const avgViewsOf=x=>{const m=x.rng&&x.rng.m;return m&&m.posts?m.v/m.posts:null};
 const MEDV={};
 const campMedViews=c=>{if(MEDV[c.id]!=null)return MEDV[c.id];const a=c.creators.filter(x=>x.rng&&x.rng.m&&x.rng.m.posts>=3).map(avgViewsOf).sort((p,q)=>p-q);return MEDV[c.id]=a.length?a[Math.floor(a.length/2)]:null};
 function cutRec(c,x){
+  if(c.paused||x.isStaff)return null;
   const days=x.daysOnCampaign||99, cons=consOf(x), av=avgViewsOf(x), med=campMedViews(c), rw=rewarmOf(c,x);
   if(days<T.cutMinDays||x.everPosted===false||cons==null)return null;
   const lowC=cons<T.cutCons/100, lowV=av!=null&&med?av<med*T.cutViewsPct/100:false, none=cons===0;
@@ -2230,7 +2239,7 @@ function vCutRecs(c){
 // Posted before, then nothing yesterday or the day before (and nothing today). New creators still warming up never show here.
 const offNote=()=>'Offboarded – '+new Date().toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'America/Chicago'});
 const offJob=x=>(S.queue||[]).filter(a=>a.type==='offboard'&&a.creatorId===x.id).sort((a,b)=>+new Date(b.createdAt)-+new Date(a.createdAt))[0];
-const offList=c=>c.creators.filter(x=>x.everPosted!==false&&(x.postsAllTime>0||x.lastPostAt)&&x.daily&&x.daily.length>=7&&!x.daily[6]&&!x.daily[5]&&!x.daily[4]).filter(x=>{const j=offJob(x);return !j||j.status!=='done'});
+const offList=c=>c.paused?[]:c.creators.filter(x=>!x.isStaff&&x.everPosted!==false&&(x.postsAllTime>0||x.lastPostAt)&&x.daily&&x.daily.length>=7&&!x.daily[6]&&!x.daily[5]&&!x.daily[4]).filter(x=>{const j=offJob(x);return !j||j.status!=='done'});
 let OFFD={};
 const offTag=j=>{if(!j)return '';const st=j.steps||{},parts=['message','kick','launchpoint'].filter(k=>st[k]).map(k=>`${k==='launchpoint'?'LaunchPoint':k[0].toUpperCase()+k.slice(1)}: ${st[k]}`);
   return j.status==='pending'?'<span class="tag amb">Queued · the Mac Mini offboards them shortly</span>':j.status==='running'?'<span class="tag acc">Offboarding on the Mac Mini…</span>':j.status==='failed'?`<span class="tag red" title="${esc(parts.join('\n')||j.detail||'')}">Offboard failed: ${esc((j.detail||'').slice(0,120))}</span>`:'<span class="tag grn">Offboarded ✓</span>'};
@@ -2273,7 +2282,7 @@ function etAt(d,hh,mm){const want=Date.UTC(+d.slice(0,4),+d.slice(5,7)-1,+d.slic
 const etWeek=t=>{const d=etDate(t),w=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].indexOf(etDow(t));return addDay(d,-w)};
 const etMonth=t=>etDate(t).slice(0,7);
 const oid=()=>Math.random().toString(36).slice(2,10);
-const OCAMPS=()=>oversee().filter(o=>o.active).map(o=>o.id).filter(k=>CAMPS.includes(k));
+const OCAMPS=()=>oversee().filter(o=>o.active&&!camp(o.id)?.paused).map(o=>o.id).filter(k=>CAMPS.includes(k));
 const ON=k=>NAMES[k]||k;
 const opsArr=k=>Array.isArray(OPS[k])?OPS[k]:(OPS[k]=[]);
 const opsObj=k=>OPS[k]&&typeof OPS[k]==='object'&&!Array.isArray(OPS[k])?OPS[k]:(OPS[k]={});
@@ -2313,10 +2322,10 @@ function clientStats(){const wk=Date.now()-7*DAY,r=opsArr('cmsgs').filter(m=>m.r
 
 /* --- team --- */
 function scoreRows(){const rows=[];OCAMPS().forEach(k=>{const c=camp(k);if(!c)return;(c.coachNames||[]).forEach(n=>{try{
-  const a=fullAudit(c,n,'7d'),g=a.all.filter(x=>x.state!=='na'),ok=g.filter(x=>x.state==='ok').length,wn=g.filter(x=>x.state==='warn').length,score=g.length?Math.round((ok+wn/2)/g.length*100):null;
+  const a=fullAudit(c,n,'7d'),g=a.all.filter(x=>x.state!=='na'),ok=g.filter(x=>x.state==='ok').length,wn=g.filter(x=>x.state==='warn').length,score=g.length>=a.minimum?Math.round((ok+wn/2)/g.length*100):null;
   const md=a.cs&&a.cs.medianResponseMin!=null?a.cs.medianResponseMin:null,old=Math.max(0,...(a.un||[]).map(u=>u.waitingMin||0)),cpm=a.all.find(x=>x.k==='cpm');
   const gc=score==null?'':score>=80?'grn':score>=50?'amb':'red',mc=md==null?'':md<=300?'grn':md<=900?'amb':'red',oc=old>900?'red':old>300?'amb':'grn',cc=!cpm||cpm.state==='na'?'':cpm.state==='ok'?'grn':cpm.state==='warn'?'amb':'red';
-  rows.push({k,c,n,a,score,md,old,cpm,gc,mc,oc,cc,green:[gc,mc,oc,cc].filter(Boolean).every(x=>x==='grn')&&[gc,mc].some(Boolean)})}catch(e){}})});return rows}
+  rows.push({k,c,n,a,score,md,old,cpm,gc,mc,oc,cc,green:score!=null&&[gc,mc,oc,cc].filter(Boolean).every(x=>x==='grn')&&[gc,mc].some(Boolean)})}catch(e){}})});return rows}
 const strikesOf=(who,month)=>opsArr('strikes').filter(s=>!s.void&&s.who.toLowerCase()===who.toLowerCase()&&String(s.date||'').slice(0,7)===month);
 const payEffect=n=>n>=3?['Escalate to Rich Lin (termination decision)','red']:n===2?['80% of Base Pay + CPM Savings Share','red']:n===1?['90% of Base Pay + CPM Savings Share','amb']:['Full pay','grn'];
 const lastMonth=()=>{const m=etMonth(Date.now());const d=new Date(m+'-15T12:00:00Z');d.setUTCMonth(d.getUTCMonth()-1);return d.toISOString().slice(0,7)};
@@ -2703,12 +2712,16 @@ document.addEventListener('click',async e=>{const t=e.target.closest('[data-opco
 function vCreators(){
   const FL=[['all','All'],['missed','Missed yesterday'],['idle3','3+ days idle'],['today','No post today'],['warming','Warming up'],['rewarm','Rewarming'],['noposts','No first post'],['health','Red health'],['nodiscord','Not in Discord'],['lowviews','Low views'],['cut','Recommend cut'],['cutwatch','Watch (cut)'],['scale','Offer 5/day']];
   let rows=all().filter(r=>F.camp==='all'||r.c.id===F.camp);
-  const count=k=>k==='all'?rows.length:rows.filter(r=>has(r,k)).length;
+  const count=k=>{
+    const field={health:'health',lowviews:'avgViews'}[k];
+    if(field&&!rows.some(r=>r.x.accounts?.some(a=>a[field]!=null)))return 'Not measured';
+    return k==='all'?rows.length:rows.filter(r=>has(r,k)).length;
+  };
   const shown=rows.filter(r=>F.flag==='all'||has(r,F.flag)).sort((a,b)=>b.f.length-a.f.length||(b.x.cpm||0)-(a.x.cpm||0));
   return `<div class="bar"><div class="seg">${[['all','All campaigns'],...S.campaigns.map(c=>[c.id,c.name])].map(([k,l])=>`<span class="${F.camp===k?'on':''}" data-fc="${esc(k)}">${esc(l)}</span>`).join('')}</div></div>
   <div class="bar"><div class="seg">${FL.map(([k,l])=>`<span class="${F.flag===k?'on':''}" data-ff="${k}">${l}<i>${count(k)}</i></span>`).join('')}</div></div>
   <div class="tw"><table><thead><tr><th>Creator</th><th>Campaign</th><th>Coach</th><th class="n">CPM 7d</th><th class="n">All-time</th><th class="n">Today</th><th class="n">Yest.</th><th class="n">7d</th><th class="n">Replies</th><th>Accounts</th><th>Flags</th></tr></thead><tbody>
-  ${shown.map(({c,x,f})=>`<tr><td><b>${esc(x.name)}</b> <span class="faint">${esc(x.handle)}</span></td><td class="mute">${esc(c.name)}</td><td class="mute">${esc(x.coach)}</td><td class="n ${x.cpm==null?'':x.cpm>c.targetCpm?'red':'grn'}">${money(x.cpm)}</td><td class="n ${x.cpmAllTime==null?'':x.cpmAllTime>c.targetCpm?'red':'grn'}">${money(x.cpmAllTime)}</td><td class="n">${x.postsToday}/${x.expectedPerDay}</td><td class="n">${x.postsYesterday}</td><td class="n">${x.posts7d}</td><td class="n">${x.responseRate==null?'—':x.responseRate+'%'}</td><td>${(x.accounts||[]).map(a=>`<span class="tag ${a.avgViews!=null?(a.avgViews<T.lowViews?'red':''):({red:'red',amber:'amb',green:'grn'}[a.health]||'')}" title="${esc(a.handle)}${a.health?' · health '+a.health:''}">${esc(a.platform.slice(0,2))}${a.avgViews!=null?' '+fmtN(a.avgViews):''}</span>`).join(' ')}</td><td class="wrapc">${f.map(g=>`<span class="tag ${g.c}">${esc(g.t)}</span>`).join(' ')}</td></tr>`).join('')||'<tr><td colspan="11" class="faint">Nobody matches.</td></tr>'}</tbody></table></div>
+  ${shown.map(({c,x,f})=>`<tr><td><b>${esc(x.name)}</b> <span class="faint">${esc(x.handle)}</span></td><td class="mute">${esc(c.name)}</td><td class="mute">${esc(x.coach)}</td><td class="n ${x.cpm==null||!c.targetCpm?'':x.cpm>c.targetCpm?'red':'grn'}">${x.cpm==null&&x.views7d>0?'Spend unavailable':money(x.cpm)}</td><td class="n ${x.cpmAllTime==null||!c.targetCpm?'':x.cpmAllTime>c.targetCpm?'red':'grn'}">${x.cpmAllTime==null&&x.viewsAllTime>0?'Spend unavailable':money(x.cpmAllTime)}</td><td class="n">${x.postsToday}/${x.expectedPerDay}</td><td class="n">${x.postsYesterday}</td><td class="n">${x.posts7d}</td><td class="n">${x.responseRate==null?'—':x.responseRate+'%'}</td><td>${(x.accounts||[]).map(a=>`<span class="tag ${a.avgViews!=null?(a.avgViews<T.lowViews?'red':''):({red:'red',amber:'amb',green:'grn'}[a.health]||'')}" title="${esc(a.handle)}${a.health?' · health '+a.health:''}">${esc(a.platform.slice(0,2))}${a.avgViews!=null?' '+fmtN(a.avgViews):''}</span>`).join(' ')}</td><td class="wrapc">${f.map(g=>`<span class="tag ${g.c}">${esc(g.t)}</span>`).join(' ')}</td></tr>`).join('')||'<tr><td colspan="11" class="faint">Nobody matches.</td></tr>'}</tbody></table></div>
   <h2>Cut recommendations</h2><div class="card"><div class="bar">
   <label>Posted on fewer than <input class="num" data-t="cutCons" type="number" value="${T.cutCons}" style="width:70px">% of days</label>
   <label>Avg views under <input class="num" data-t="cutViewsPct" type="number" value="${T.cutViewsPct}" style="width:70px">% of the campaign's typical creator</label>
@@ -2971,7 +2984,7 @@ document.addEventListener('click',async e=>{
   else if(d.welcome){const c=camp(d.camp),x=newJoiners(c).map(r=>r.x).find(y=>y.id===d.welcome),text=fill($('#wl_text').value,x.name,x.discordUserId);if(await copy(text)){copied.add('w'+x.id);toast('Welcome copied · paste it in '+(x.channel||'their channel'));const u=chanUrl(c,x.channelId);if(u)openPortalLink(u);render()}}
   else if(d.copyta){if(await copy($('#'+CSS.escape(d.copyta)).value))toast('Copied')}
   else if(d.bulk){sendTo([...document.querySelectorAll('.pick_'+d.bulk+':checked')].map(i=>i.value),$('#bt_'+d.bulk).value)}
-  else if(t.id==='mm_send'){const c=camp('capcut'),a=$('#mm_aud').value;sendTo(c.creators.filter(x=>x.inDiscord&&x.channel&&(a==='all'||(x.postsToday===0&&['posting','idle'].includes(cstat(c,x).k)))).map(x=>x.id),$('#mm_text').value)}
+  else if(t.id==='mm_send'){const c=camp('capcut'),a=$('#mm_aud').value;sendTo(c.creators.filter(x=>x.inDiscord&&x.channel&&(a==='all'||(cutoffReached(c)&&x.postsToday===0&&['posting','idle'].includes(cstat(c,x).k)))).map(x=>x.id),$('#mm_text').value)}
   else if(d.cancel){if(live){await fetch('api/actions/'+d.cancel,{method:'DELETE'});await load()}}
   else if(d.fc){F.camp=d.fc;render()}
   else if(d.ff){F.flag=d.ff;render()}
