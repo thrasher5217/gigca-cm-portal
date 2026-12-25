@@ -16,3 +16,9 @@ test('campaign payload excludes other campaign coaching messages and rosters',()
  const result=project(s,'a');
  assert.deepEqual(result.coaches.items,[{category:'A'}]);assert.equal(result.campaigns[1].creators,undefined);
 });
+test('campaign navigation retains other campaign alerts without other message bodies',()=>{
+ const s={campaigns:[{id:'a',name:'A'},{id:'b',name:'B'}],coaches:{items:[
+   {category:'B',kind:'mention'},{category:'B',answered:true},{category:'B',kind:'update',text:''}]}};
+ assert.deepEqual(project(s,'a').coachCounts,{b:1});
+ assert.deepEqual(s.coaches.items,[]);
+});

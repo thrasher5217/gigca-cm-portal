@@ -29,10 +29,26 @@ function overview(s,hash){
     queue:s.queue.slice(-40).map(x=>pick(x,'id status source type live startedAt finishedAt createdAt scope runScope campaign')),
     campaigns:cards,ops:{visits:s.ops?.visits}};
 }
+function coachCounts(s,hash=()=>0){
+  const counts={};
+  for(const m of s.coaches?.items||[]){
+    const key='co:'+m.channelId+':'+(m.watch!==undefined?m.messageId:(m.lastAt||'')+':'+hash(m.text));
+    if(s.read?.[key]||m.answered||s.coaches.replied?.[m.messageId])continue;
+    if(m.kind==='update'&&!/[?？]|\b(?:please|pls|can you|could you|would you|help|stuck|blocked|let me know|any update|thoughts on)\b/i.test(m.text||''))continue;
+    const c=s.campaigns.find(c=>c.name&&c.name.toLowerCase()===m.category?.toLowerCase());
+    if(!c)continue;
+    const sent=s.queue?.some(a=>a.campaign==='coaches'&&a.type==='discord_send'&&a.live&&a.status==='done'&&a.channelId===m.channelId&&
+      (m.watch===undefined||a.replyItem===m.messageId)&&Date.parse(a.createdAt)>=Date.parse(m.lastAt)-1000);
+    if(!sent)counts[c.id]=(counts[c.id]||0)+1;
+  }
+  return counts;
+}
 function project(s,view,hash){
-  if(view==='today')return overview(s,hash);
+  if(view==='today')return {...overview(s,hash),coachCounts:coachCounts(s,hash)};
   const selected=s.campaigns.find(c=>c.id===view);
   if(selected){
+    s.coachCounts=coachCounts(s,hash);
+    delete s.coachCounts[view];
     s.campaigns=s.campaigns.map(c=>c===selected?c:pick(c,'id name scannedAt messageCheckedAt discordScannedAt targetCpm cpm paused unanswered tagged'));
     if(s.coaches)s.coaches={...s.coaches,items:(s.coaches.items||[]).filter(m=>m.category===selected.name)};
     s.campaignAudits={[view]:s.campaignAudits?.[view]};

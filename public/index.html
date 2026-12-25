@@ -1608,6 +1608,8 @@ function coachRequests(id){
   });
 }
 function coachFlag(id,rows=coachRequests(id)){
+  const count=S.coachCounts?.[id];
+  if(count)return '<span class="coachFlag" role="img" aria-label="Coaches · '+count+' needing a reply"><i>!</i>'+count+'</span>';
   if(!rows.length)return '';
   const label=esc('Coaches · '+plural(rows.length,'message')+' needing a reply from '+[...new Set(rows.flatMap(m=>m.people?.length?m.people:[m.from]))].join(', '));
   return `<span class="coachFlag" role="img" aria-label="${label}" title="${label}"><i>!</i>${rows.length}</span>`;
