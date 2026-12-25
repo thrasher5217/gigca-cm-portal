@@ -642,7 +642,7 @@ async function markRead(key,label,on,extra){
 }
 // When the reply clock started for a waiting creator (older scans: worked out from the wait time).
 const startOf=(c,u)=>u.startAt||new Date(+new Date(c.discordScannedAt||Date.now())-u.waitingMin*6e4).toISOString();
-const readBtn=(key,label,c,u)=>`<button class="sm ghost" data-markread="${esc(key)}" data-label="${esc(label)}"${c&&u?` data-camp="${c.id}" data-uid="${esc(u.id)}"`:''}>✓ Mark read</button>`;
+const readBtn=(key,label,c,u)=>`<button class="sm ${key.startsWith('co:')?'danger':'ghost'}" data-markread="${esc(key)}" data-label="${esc(label)}"${c&&u?` data-camp="${c.id}" data-uid="${esc(u.id)}"`:''}>✓ Mark read</button>`;
 // Mark read counts as the reply: the response is timed from the creator's message to the click, unless a coach answered
 // sooner. If they wrote again after the click, the scan's own timing stands. Then the 7-day stats are recomputed.
 function adjustResp(){
@@ -1687,6 +1687,10 @@ function attendancePanel(){
     ${a.unavailable.length?`<div class="hint">Waiting for staff roster · ${esc(a.unavailable.join(', '))}</div>`:''}</section>`;
 }
 document.addEventListener('toggle',e=>{if(e.target.id==='attmore'&&e.target.isConnected)ATT.open=e.target.open},true);
+function unreadCoachMentions(name){
+  const since=Date.now()-86400000;
+  return (S.coachItems||[]).filter(m=>m.kind==='mention'&&coGroup(m)===name&&Date.parse(m.lastAt)>=since).length;
+}
 function vCoaches(){
   const C=S.coaches, all=S.coachItems||[], G=(C&&C.guildId)||'1552479657566142566';
   const synced=C?.source==='mcp', late=synced&&Date.now()-Date.parse(C.scannedAt)>600000;
@@ -1708,10 +1712,11 @@ function vCoaches(){
       <div class="coachGrid">${C.summaries.map(x=>{
         const valid=v=>/^\d{15,22}$/.test(v);
         const link=valid(G)&&valid(x.channelId)?'https://discord.com/channels/'+G+'/'+x.channelId+(valid(x.messageId)?'/'+x.messageId:''):'';
+        const unread=unreadCoachMentions(x.name);
         const tag=link?'a':'div';
         const body=String(x.latest||'').replace(/\*\*|__|~~/g,'').replace(/\s+/g,' ').trim();
-        return `<${tag} class="coachTile ${x.mentions?'ping':''}" ${link?'href="'+link+'" target="_blank" rel="noopener noreferrer"':''}>
-          <div><strong>${esc(x.name)}</strong>${x.mentions?'<b>'+x.mentions+' @ you</b>':''}</div>
+        return `<${tag} class="coachTile ${unread?'ping':''}" ${link?'href="'+link+'" target="_blank" rel="noopener noreferrer"':''}>
+          <div><strong>${esc(x.name)}</strong>${unread?'<b>'+unread+' unread @ you</b>':''}</div>
           <span>${plural(x.count,'message')} · ${plural(x.channels,'channel')}</span>
           <p>${esc(body||(!x.channels?'No channels mapped':'No new messages'))}</p>
           <footer><span>${x.count?esc(x.channel):'Open channel'}</span>${link?'<em>'+(x.at?ago(x.at)+' ':'')+'↗</em>':'<em>Unavailable</em>'}</footer>
@@ -1725,7 +1730,7 @@ function vCoaches(){
   const tracker=askTracker();
   const groups=[...new Set([...(C.summaries||[]).map(x=>x.name),...all.map(coGroup)])], cur=COF==='all'||groups.includes(COF)?COF:'all', list=all.filter(it=>cur==='all'||coGroup(it)===cur).sort((a,b)=>Date.parse(b.lastAt)-Date.parse(a.lastAt));
   let h=head+`<div class="bar"><div class="seg">${[['all','Everything'],...groups.map(g=>[g,g])].map(([k,l])=>{const n=all.filter(it=>k==='all'||coGroup(it)===k);return `<span class="${cur===k?'on':''}" data-cof="${esc(k)}">${esc(l)}<i class="${n.some(it=>it.kind==='mention'||it.kind==='your channel')?'red':''}">${n.length}</i></span>`}).join('')}</div></div>`;
-  if(synced&&list.length)h+=`<div class="bar"><button class="sm" data-coachread="${esc(cur)}">✓ Mark all as read · ${esc(cur==='all'?'Everything':cur)} (${list.length})</button></div>`;
+  if(synced&&list.length)h+=`<div class="bar"><button class="sm danger" data-coachread="${esc(cur)}">✓ Mark all as read · ${esc(cur==='all'?'Everything':cur)} (${list.length})</button></div>`;
   const pc={id:'coaches'}, row=(it,extra)=>{const url=`https://discord.com/channels/${G}/${it.channelId}${it.messageId?'/'+it.messageId:''}`,sd=sendOf(pc,it),sent=!!C.replied?.[it.messageId]||sd?.status==='done',busy=sent||sd?.status==='pending'||sd?.status==='running',k=COKIND[it.kind]||[it.kind,''];
     return `<div class="item">${av(it.from)}<div><div class="ihead"><b>${esc(it.people&&it.people.length>1?it.people.join(', '):it.from)}</b><span class="meta">${esc(it.channel)} · ${esc(it.category)}</span><span class="tag ${k[1]}">${esc(k[0])}</span><span class="sp"></span><span class="tag ${waitCls(it.waitingMin)}">${wait(it.waitingMin)}</span></div>
     <div class="quote">${mentions(it.text)}</div>${it.context?`<div class="ctx">You last said: ${esc(it.context)}</div>`:''}
