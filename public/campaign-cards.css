@@ -127,3 +127,12 @@ a.coachTile:hover{border-color:var(--acc);background:var(--s2);color:var(--text)
 .meetingRow>div{border-top:1px solid var(--line);padding:16px;line-height:1.6}
 .meetingRow ul{margin:5px 0 14px;padding-left:20px}
 .meetingRow li+li{margin-top:5px}
+.coachGrid{grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
+.coachTile.ping{border-color:color-mix(in srgb,var(--red) 48%,var(--line))}
+.coachTile.ping b{color:var(--red);background:var(--redbg)}
+.coachTile footer a{display:flex;min-width:0;gap:5px;text-decoration:none;color:var(--acc)}
+.coachTile footer a:hover{text-decoration:underline}
+.coachTile .coachActions{margin-top:12px;gap:6px;flex-wrap:wrap}
+.coachActions button{min-height:36px}
+.coachActions .ghost{padding-left:0}
+@media(max-width:620px){.coachActions button{min-height:44px}}

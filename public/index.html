@@ -582,6 +582,7 @@ button.pri:hover{filter:brightness(.91)}
 <script src="impact.js"></script>
 <script src="campaign-detail.js"></script>
 <script src="campaign-ranks.js" defer></script>
+<script src="coach-cards.js"></script>
 <script src="campaign-cards.js"></script>
 <script src="portfolio.js"></script>
 <script src="ops-queue.js"></script>
@@ -1712,10 +1713,6 @@ function attendancePanel(){
     ${a.unavailable.length?`<div class="hint">Waiting for staff roster · ${esc(a.unavailable.join(', '))}</div>`:''}</section>`;
 }
 document.addEventListener('toggle',e=>{if(e.target.id==='attmore'&&e.target.isConnected)ATT.open=e.target.open},true);
-function unreadCoachMentions(name){
-  const since=Date.now()-86400000;
-  return (S.coachItems||[]).filter(m=>m.kind==='mention'&&coGroup(m)===name&&Date.parse(m.lastAt)>=since).length;
-}
 function vCoaches(){
   const C=S.coaches, all=S.coachItems||[], G=(C&&C.guildId)||'1552479657566142566';
   const synced=C?.source==='mcp', late=synced&&Date.now()-Date.parse(C.scannedAt)>600000;
@@ -1733,20 +1730,7 @@ function vCoaches(){
   if(synced){
     if(C.missingCategories?.length)head+=`<p class="lede red">Missing Coaches categories · ${esc(C.missingCategories.join(', '))}. Refresh the sidebar to restore coverage.</p>`;
     if(C.unmapped)head+=`<p class="lede amb">Partial coverage · ${C.unmapped} channels missing from the map or MCP directory. Refresh the sidebar to check again.</p>`;
-    head+=`<div class="coachTitle"><h2>Campaigns and Ops</h2><span>Latest conversations · 24 hours</span></div>
-      <div class="coachGrid">${C.summaries.map(x=>{
-        const valid=v=>/^\d{15,22}$/.test(v);
-        const link=valid(G)&&valid(x.channelId)?'https://discord.com/channels/'+G+'/'+x.channelId+(valid(x.messageId)?'/'+x.messageId:''):'';
-        const unread=unreadCoachMentions(x.name);
-        const tag=link?'a':'div';
-        const body=String(x.latest||'').replace(/\*\*|__|~~/g,'').replace(/\s+/g,' ').trim();
-        return `<${tag} class="coachTile ${unread?'ping':''}" ${link?'href="'+link+'" target="_blank" rel="noopener noreferrer"':''}>
-          <div><strong>${esc(x.name)}</strong>${unread?'<b>'+unread+' unread @ you</b>':''}</div>
-          <span>${plural(x.count,'message')} · ${plural(x.channels,'channel')}</span>
-          <p>${esc(body||(!x.channels?'No channels mapped':'No new messages'))}</p>
-          <footer><span>${x.count?esc(x.channel):'Open channel'}</span>${link?'<em>'+(x.at?ago(x.at)+' ':'')+'↗</em>':'<em>Unavailable</em>'}</footer>
-        </${tag}>`;
-      }).join('')}</div>`;
+    head+=coachCards(C,all,G);
   }else head+='<p class="hint">Previous browser results · '+ago(C.scannedAt)+'</p>';
   head+=attendancePanel();
   const visible=new Set(all.filter(m=>COF==='all'||coGroup(m)===COF).map(m=>m.messageId));
@@ -2984,7 +2968,8 @@ document.addEventListener('click',async e=>{
     }catch(err){t.disabled=false;toast('Could not confirm delivery. Refresh to check status.')}
   }
   else if(d.coachread){
-    const section=d.coachread, rows=(S.coachItems||[]).filter(m=>section==='all'||m.category===section);
+    const section=d.coachread, ids=d.visibleIds?new Set(d.visibleIds.split(',')):null;
+    const rows=(S.coachItems||[]).filter(m=>(section==='all'||m.category===section)&&(!ids||ids.has(m.messageId)));
     if(!rows.length)return;
     const label=section==='all'?'all Coaches sections':section;
     const draft=rows.some(m=>document.getElementById('d_'+m.id)?.value.trim());
@@ -3002,7 +2987,13 @@ document.addEventListener('click',async e=>{
     }catch(err){toast(err.message||'Could not save read status')}
     finally{t.disabled=false}
   }
-  else if(d.cof){COF=d.cof;render()}
+  else if(d.cof){
+    COF=d.cof;render();
+    if(d.seeInbox){
+      const target=document.querySelector('#view [data-coachread]:not([data-visible-ids])');
+      target?.scrollIntoView({block:'center'});target?.focus({preventScroll:true});
+    }
+  }
   else if(d.rank){OPENR.has(d.rank)?OPENR.delete(d.rank):OPENR.add(d.rank);render()}
   else if(d.sendcoach){const it=(S.coachItems||[]).find(x=>x.id===d.sendcoach),ta=$('#d_'+CSS.escape(d.sendcoach)),text=ta?ta.value:'';
     if(!it)return;if(!text.trim())return toast('Write a reply first');if(text.length>2000)return toast('Too long: Discord allows 2000 characters');
