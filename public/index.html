@@ -1281,7 +1281,7 @@ function vCampaign(id,sub){
     ...(id==='capcut'?[['approvals','Approvals',null],['scale','Offer 5/day',null],['mass','Mass message',null],['offboard','Ready to offboard',offList(c).length,offList(c).length>0]]:[]),...(cap?[['queue','Queue',null]]:[])];
   const cur=sub&&tabs.some(t=>t[0]===sub)?sub:'insights';
   let h=coachNotice(id)+(id==='capcut'?ccBanner():'')+campaignCards.group(id,tabs,cur);
-  if(cur==='insights')h+=`<campaign-ranks data-cid="${esc(id)}"></campaign-ranks>`;
+  if(cur==='insights')h+=campaignBottlenecks(c)+`<campaign-ranks data-cid="${esc(id)}"></campaign-ranks>`;
   if(cur==='insights')h+=campaignCards.selector()+campaignCards.card(campaignCards.metric(c),true,true);
   h+=`<div class="bar" style="margin-top:-8px"><span class="hint">Analytics ${ago(c.scannedAt)} · ${id!=='yri'?'MCP messages · '+(c.messageCheckedAt?ago(c.messageCheckedAt):'no verified read yet'):'Discord audit '+(c.discordScannedAt?ago(c.discordScannedAt):'not scanned yet')}</span><span class="sp"></span>${id==='capcut'?'<button class="sm ghost" data-rescan="mine" title="Refresh CapCut via MCP">↻ My channels</button>':''}<button class="sm ghost" data-rescan="parts:dc.${id}">↻ Messages</button><button class="sm ghost" data-rescan="parts:lp.${id}">↻ Analytics</button></div>${id==='yri'&&!c.scannedAt?'<p class="hint" style="margin-top:-4px">No LaunchPoint analytics for YRI yet, so posting checks are empty. Replies come from Team Ty in the UGC University Discord.</p>':''}`;
   if(id!=='yri'&&['summary','caudit','tagged'].includes(cur))
@@ -1592,15 +1592,6 @@ function coachFlag(id,rows=coachRequests(id)){
   if(!rows.length)return '';
   const label=esc('Coaches · '+plural(rows.length,'message')+' needing a reply from '+[...new Set(rows.flatMap(m=>m.people?.length?m.people:[m.from]))].join(', '));
   return `<span class="coachFlag" role="img" aria-label="${label}" title="${label}"><i>!</i>${rows.length}</span>`;
-}
-function coachNotice(id){
-  const rows=coachRequests(id), C=S.coaches;
-  const stale=S.coachesError||S.coachesStatus?.problem||!(Date.parse(C?.scannedAt)>Date.now()-600000)||
-    (C?.source==='mcp'&&(!(Date.parse(S.coachesStatus?.sidebarAt||C.mappedAt)>Date.now()-86400000)||C.missingCategories?.includes(NAMES[id])||C.unmapped));
-  if(!rows.length&&!stale)return '';
-  return `<div class="coachNotice">${rows.length?coachFlag(id,rows)+'<b>Coaches · Needs reply</b>':''}
-    ${rows.map(m=>`<a class="lk" target="_blank" rel="noopener" title="${esc(m.text||'')}" href="https://discord.com/channels/${esc(C.guildId||'1552479657566142566')}/${esc(m.channelId)}/${esc(m.messageId||'')}">${esc(m.people?.length?m.people.join(', '):m.from)} · ${esc(m.channel)} ↗</a>`).join('')}
-    ${stale?'<a class="amb" href="#coaches">Coaches coverage may be incomplete · Check sync</a>':''}</div>`;
 }
 function coachesTime(at){
   return new Date(at).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit',timeZone:'America/Chicago',timeZoneName:'short'});

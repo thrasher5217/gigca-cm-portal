@@ -26,3 +26,45 @@ function coachCards(inbox, unread, guild, now=Date.now()){
       </article>`;
     }).join('')}</div>`;
 }
+
+const openCoachGroups=new Set();
+function coachNotice(id){
+  const rows=coachRequests(id),C=S.coaches;
+  const stale=S.coachesError||S.coachesStatus?.problem||!(Date.parse(C?.scannedAt)>Date.now()-600000)||
+    (C?.source==='mcp'&&(!(Date.parse(S.coachesStatus?.sidebarAt||C.mappedAt)>Date.now()-86400000)||C.missingCategories?.includes(NAMES[id])||C.unmapped));
+  if(!rows.length&&!stale)return '';
+  const groups=new Map();
+  for(const m of rows.sort((a,b)=>Date.parse(b.lastAt)-Date.parse(a.lastAt))){
+    const key=JSON.stringify([m.channelId,(m.from||'').trim().toLowerCase()]);
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push(m);
+  }
+  const summary=[...new Set(rows.map(m=>m.from))];
+  return `<section class="coachNotice">
+    ${rows.length?`<details data-coach-group="${id}" ${openCoachGroups.has(id)?'open':''}>
+      <summary>${coachFlag(id,rows)} <strong>Coaches · Needs reply</strong>
+        <span class="hint">${esc(summary.slice(0,2).join(', '))}${summary.length>2?' +'+(summary.length-2):''}</span></summary>
+      ${[...groups.values()].map(list=>`<div class="coachThread">
+        <strong>${esc(list[0].from)}</strong> <span class="hint">${esc(list[0].channel)} · ${plural(list.length,'message')}</span>
+        ${list.map(m=>`<div class="bar"><a class="lk" target="_blank" rel="noopener" href="https://discord.com/channels/${esc(C.guildId||'1552479657566142566')}/${esc(m.channelId)}/${esc(m.messageId||'')}">${esc((m.text||'Open message').slice(0,120))} ↗</a>
+          <span class="hint">${ago(m.lastAt)}</span>${readBtn(coKey(m),m.from+' '+m.channel)}</div>`).join('')}</div>`).join('')}
+    </details>`:''}
+    ${stale?'<a class="syncHint" href="#coaches">Partial Coaches coverage · Check sync →</a>':''}</section>`;
+}
+document.addEventListener('toggle',e=>{
+  const key=e.target.dataset?.coachGroup;
+  if(key&&e.target.isConnected)openCoachGroups[e.target.open?'add':'delete'](key);
+},true);
+
+function campaignBottlenecks(c){
+  const b=c.bottlenecks||{},rows=b.evidence||[];
+  return `<section class="card" style="margin:12px 0"><div class="bar"><strong>Bottlenecks</strong>
+    <span class="hint">${b.lastReport?'Latest coach EOD · '+ago(b.lastReport):'No coach EOD found in the last 7 days'}</span>
+    <span class="sp"></span><a class="lk" href="#reports">Reports →</a></div>
+    ${b.partial?'<div class="amb">Partial report coverage</div>':''}
+    ${rows.length?rows.map(r=>`<div class="bar" style="border-top:1px solid var(--line);padding-top:8px;overflow-wrap:anywhere">
+      <span class="tag ${r.stale?'':'amb'}">${esc(r.source)}${r.stale?' · stale':''}</span>
+      <span style="flex:1 1 260px">${r.coach?'<b>'+esc(r.coach)+'</b> · ':''}${esc(r.text)}</span>
+      <span class="hint">${r.at?esc(coachesTime(r.at)):'Date unavailable'}</span>
+      ${r.id&&r.channel?`<a class="lk" target="_blank" rel="noopener" href="https://discord.com/channels/${esc(S.coaches?.guildId||'1552479657566142566')}/${esc(r.channel)}/${esc(r.id)}">Source ↗</a>`:''}</div>`).join(''):'<p class="hint">No blockers identified in available reports or scans.</p>'}</section>`;
+}

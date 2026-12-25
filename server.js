@@ -852,6 +852,8 @@ if (lpMcp.enabled()) {
 function portalState(){
   const raw=messages.view(getState());
   const state=personal.view({...raw,coaches:humanInbox(raw.coaches)});
+  const archive=eod.view();
+  for(const c of state.campaigns||[])c.bottlenecks=require('./bottlenecks').signals(c,raw.coaches,archive);
   if(state.coaches) delete state.coaches.authorIds;
   return state;
 }
