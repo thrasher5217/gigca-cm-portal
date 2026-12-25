@@ -264,6 +264,7 @@ a.lk{color:var(--acc);text-decoration:none;font-size:12px;font-weight:500;white-
 #discordFallback{position:fixed;bottom:96px;left:50%;transform:translateX(-50%);z-index:10000;max-width:calc(100vw - 32px);width:max-content;padding:10px 14px;background:var(--s1);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow)}
 #discordFallback:not([hidden]){display:flex;align-items:center;gap:12px}
 #discordFallback a{white-space:nowrap;color:var(--acc)}
+.healthGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,295px),1fr));gap:12px}.healthGrid .lk{display:block;margin-top:10px}.scanline a.amb{color:var(--amb)}
 #toast.on{opacity:1;transform:translate(-50%,0)}
 
 @media(max-width:860px){
@@ -582,6 +583,7 @@ button.pri:hover{filter:brightness(.91)}
 <script src="impact.js"></script>
 <script src="campaign-detail.js"></script>
 <script src="campaign-ranks.js" defer></script>
+<script src="system-health.js"></script>
 <script src="measurement.js"></script>
 <script src="coach-cards.js"></script>
 <script src="campaign-cards.js"></script>
@@ -603,7 +605,7 @@ const ICON={
   shield:'<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
   gear:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'};
 const svg=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICON[k]}</svg>`;
-const VIEWS=[['today','Today','today'],['capcut','CapCut','camp'],['artlist','Artlist','camp'],['creatify','Creatify','camp'],['melius','Melius','camp'],['stash','Stash','camp'],['atria','Atria','camp'],['astrocade','Astrocade','camp'],['yri','YRI','camp'],['calendar','Calendar','today'],['formats','Relay formats','film'],['coaches','Coaches server','chat'],['reports','End-of-day reports','doc'],['creators','Creators & flags','people'],['slack','Slack & DMs','chat'],['audits','Weekly audits','doc'],['brief','Daily brief','sun'],['ops','Ops POC','shield'],['portfolio','Portfolio','shield'],['ops-queue','Ops Queue','doc'],['settings','Settings','gear'],['campaigns','Campaigns','camp']];
+const VIEWS=[['today','Today','today'],['capcut','CapCut','camp'],['artlist','Artlist','camp'],['creatify','Creatify','camp'],['melius','Melius','camp'],['stash','Stash','camp'],['atria','Atria','camp'],['astrocade','Astrocade','camp'],['yri','YRI','camp'],['calendar','Calendar','today'],['formats','Relay formats','film'],['coaches','Coaches server','chat'],['reports','End-of-day reports','doc'],['creators','Creators & flags','people'],['slack','Slack & DMs','chat'],['audits','Weekly audits','doc'],['brief','Daily brief','sun'],['ops','Ops POC','shield'],['portfolio','Portfolio','shield'],['ops-queue','Ops Queue','doc'],['health','System health','gear'],['settings','Settings','gear'],['campaigns','Campaigns','camp']];
 // CapCut Discord channels used in the welcome message (<#id> renders as a channel link in Discord).
 const CH={startHere:'1569757043642867835',tyAnn:'1570964214728630322'};
 const CHNAME={[CH.startHere]:'🏁-start-here',[CH.tyAnn]:'team-ty-announcements'};
@@ -991,7 +993,7 @@ function nextPill(){
   if(due)return `<span class="pillinfo" title="The Mac Mini starts it when it next checks in">Scheduled scan <b>due now</b>${off?' · Mac Mini offline':''}</span>`;
   const t=nextScan(); if(!t)return '';
   const tm=new Date(t).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}), tmr=new Date(t).toDateString()!==new Date().toDateString();
-  return `<span class="pillinfo" title="Full checks run at ${SCHED().hours.map(h=>(h%12||12)+':'+String(SCHED().minute).padStart(2,'0')+(h<12?' AM':' PM')).join(', ')} Central time">Next scan <b>${tmr?'tomorrow ':''}${esc(tm)}</b> · in ${wait(Math.max(1,Math.round((t-Date.now())/6e4)))}${off?' · Mac Mini offline':''}</span>`;
+  return `<span class="pillinfo" title="Full checks run at ${SCHED().hours.map(h=>(h%12||12)+':'+String(SCHED().minute).padStart(2,'0')+(h<12?' AM':' PM')).join(', ')} Central time">Next Mini batch <b>${tmr?'tomorrow ':''}${esc(tm)}</b> · in ${wait(Math.max(1,Math.round((t-Date.now())/6e4)))}${off?' · Mac Mini offline':''}</span>`;
 }
 
 /* ---------- scan history ---------- */
@@ -1132,24 +1134,20 @@ function renderPage(){
   const destination=k=>CAMPS.includes(k)&&badges[k]?k+'/'+(MINE.includes(k)?'reply':tagsOf(camp(k)).length?'tagged':'responses'):k;
   const link=([k,l,i])=>`<a href="#${destination(k)}" class="${k===v?'on':''}">${svg(i)}${l}${CAMPS.includes(k)?coachFlag(k):""}${badges[k]?`<span class="cnt ${(k==='ops'&&opsHot())||MINE.includes(k)||k==='slack'||k==='coaches'||(CAMPS.includes(k)&&tagsOf(camp(k)).length)?'hot':''}" ${CAMPS.includes(k)&&!MINE.includes(k)&&tagsOf(camp(k)).length?`title="${tagsOf(camp(k)).length} tagged you"`:''}>${badges[k]}</span>`:''}</a>`;
   const nC=1+CAMPS.length;
-  const quick=[['today','Overview','today'],['campaigns','Campaigns','camp'],['capcut/reply','Needs reply','chat'],['capcut/videos','Reviews','film'],['brief','Daily brief','sun'],['ops','Operations','shield']];
+  const quick=[['today','Overview','today'],['campaigns','Campaigns','camp'],['capcut/reply','Needs reply','chat'],['capcut/videos','Reviews','film'],['health','System','gear'],['ops','Operations','shield']];
   const current=CAMPS.includes(v)?(v==='capcut'&&(sub==='reply'||sub==='videos')?'capcut/'+(sub||'reply'):'campaigns'):v;
   $('#quicknav').innerHTML=quick.map(([url,label,i])=>`<a href="#${url}" ${current===url?'aria-current="page"':''}>${svg(i)}${label}</a>`).join('');
   $('#view').classList.toggle('replyView',MINE.includes(v)&&sub==='reply');
-  $('#nav').innerHTML=`<div class="brand"><div class="logo">G</div>GigaCM</div>`+link(VIEWS[0])+link(VIEWS.find(x=>x[0]==='ops'))+link(VIEWS.find(x=>x[0]==='portfolio'))+link(VIEWS.find(x=>x[0]==='ops-queue'))+link(VIEWS.find(x=>x[0]==='campaigns'))+VIEWS.slice(1,nC).map(link).join('')+'<div class="navsec">Everything else</div>'+VIEWS.slice(nC).filter(x=>x[0]!=='ops'&&x[0]!=='ops-queue'&&x[0]!=='portfolio'&&x[0]!=='campaigns').map(link).join('')+
-    `<div class="foot">${statusLines().map(stLine).join('')}<span>Full check every 3 hours</span><div class="me"><i>TM</i>Ty McGuire</div></div>`;
+  $('#nav').innerHTML=`<div class="brand"><div class="logo">G</div>GigaCM</div>`+link(VIEWS[0])+link(VIEWS.find(x=>x[0]==='ops'))+link(VIEWS.find(x=>x[0]==='portfolio'))+link(VIEWS.find(x=>x[0]==='ops-queue'))+link(VIEWS.find(x=>x[0]==='campaigns'))+VIEWS.slice(1,nC).map(link).join('')+'<div class="navsec">Everything else</div>'+VIEWS.slice(nC).filter(x=>x[0]!=='brief'&&x[0]!=='ops'&&x[0]!=='ops-queue'&&x[0]!=='portfolio'&&x[0]!=='campaigns').map(link).join('')+
+    `<div class="foot"><a href="#health">System health →</a><div class="me"><i>TM</i>Ty McGuire</div></div>`;
   const ttl=CAMPS.includes(v)?(camp(v)||{}).name||NAMES[v]:(VIEWS.find(x=>x[0]===v)||VIEWS[0])[1];
   $('#title').textContent=ttl;$('#ptitle').textContent=ttl;$('.ptitle').style.display=v==='today'?'none':'';
   $('#pdate').textContent=new Date().toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',timeZone:'America/Chicago'});
   $('#themebtn').innerHTML=themeIcon();
-  const ls=lastScans();
-  $('#stamp').innerHTML=(ls.full?`<span class="pillinfo" title="Everything: LaunchPoint, every campaign's Discord, the coaches server, DMs and Slack">Full check <b>${ago(ls.full.finishedAt)}</b>${ls.full.source==='schedule'?' · scheduled':''}</span>`:`<span class="pillinfo" title="Oldest part of the data">Full check <b>${ago(oldestScan())}</b></span>`)+
-    nextPill()+
-    (ls.part?`<span class="pillinfo" title="Only part of the data was refreshed">Recheck · ${esc(describeScope(ls.part.runScope||ls.part.scope))} <b>${ago(ls.part.finishedAt)}</b></span>`:'');
-  const probs=statusLines().filter(l=>l.k!=='on');
-  $('#banner').innerHTML=(probs.length?`<div class="mstatus ${probs.some(l=>l.k==='bad')?'':probs.some(l=>l.k==='off')?'warn':'info'}">${probs.map(stLine).join('')}</div>`:'')+(offline?'<div class="sample"><b>Can\'t reach the portal server right now</b> (it may be restarting). Showing the last data loaded; retrying every few seconds.</div>':S.sample?'<div class="sample"><b>Sample data.</b> Names and numbers are made up to show the layout.</div>':'');
+  $('#stamp').innerHTML=live?syncLabel():'';
+  $('#banner').innerHTML=''+(offline?'<div class="sample"><b>Can\'t reach the portal server right now</b> (it may be restarting). Showing the last data loaded; retrying every few seconds.</div>':S.sample?'<div class="sample"><b>Sample data.</b> Names and numbers are made up to show the layout.</div>':'');
 
-  $('#view').innerHTML=CAMPS.includes(v)?vCampaign(v,sub):({today:vToday,campaigns:()=>financialGrid()+campOverview(),calendar:vCalendar,formats:vFormats,coaches:vCoaches,reports:vReports,creators:vCreators,slack:vSlack,audits:vAudits,brief:vBrief,ops:()=>vOps(sub),'ops-queue':opsQueueView,portfolio:portfolioPage.render,settings:vSettings}[v]||vToday)();
+  $('#view').innerHTML=CAMPS.includes(v)?vCampaign(v,sub):({today:vToday,health:systemHealth,campaigns:()=>financialGrid()+campOverview(),calendar:vCalendar,formats:vFormats,coaches:vCoaches,reports:vReports,creators:vCreators,slack:vSlack,audits:vAudits,brief:vBrief,ops:()=>vOps(sub),'ops-queue':opsQueueView,portfolio:portfolioPage.render,settings:vSettings}[v]||vToday)();
   const reviewed=opsObj('visits')[etDate(Date.now())]?.[v==='ops'?'ops:'+sub:v];
   $('#view').insertAdjacentHTML('afterbegin','<div class="bar"><span class="sp"></span><button class="sm" id="markReviewed">Mark reviewed</button></div>');
   const button=$('#markReviewed');
@@ -1266,12 +1264,6 @@ function vToday(){
     <a class="actrow" href="#creators">${HI.cut}<span>Cut candidates</span><b>${rows.filter(r=>has(r,'cut')).length}</b></a></div></div>`;
 
 
-  const b=B_();
-  h+=`<div class="bar" style="margin-top:22px"><h2 style="margin:0">Today <span class="sub">${b?`brief ${ago(S.brief.generatedAt)}${b.summary?'':''}`:'no brief yet'}</span></h2><span class="sp"></span><a class="lk" href="#brief">Daily brief →</a></div>${b&&b.summary?`<p class="lede" style="margin-top:0">${esc(b.summary)}</p>`:''}`;
-  h+=`<div class="cards">${slackCard(false)||`<div class="card"><h3>Slack · last 48h</h3><div class="hint">${b?'Not in the latest brief.':'Waiting for the first brief.'}</div></div>`}${eodCard()}</div>`;
-  h+=bottleneckCards();
-  h+=askTracker(6);
-  h+=coachRanking();
   return h;
 }
 
