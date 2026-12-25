@@ -110,7 +110,7 @@ function build(camp, programId, creators, posts, prev) {
     cpmBreakdown:require('./cpm-breakdown').breakdown(out,P,chiDate,earned,pwStart,lwStart,lwEnd),
     formatViews: formatStats(posts, today, new Set(out.map(x => x.id))),
     id: camp.cid, lpId: programId, name: camp.name, role: camp.role, targetCpm: prev?.targetCpm??null, expectedPerDay: (prev && prev.expectedPerDay) || 3,
-    cpm: cpm(w7.c, w7.v), views7d: w7.v, cpmAllTime: cpm(at.c, at.v), viewsAllTime: at.v,
+    cpm: cpm(w7.c, w7.v), views7d: w7.v, cpmAllTime: cpm(at.c, at.v), viewsAllTime: at.v, postsAllTime:at.n,
     days7, days30, postsByDay: days7.map(d => ({ date: d, posts: out.reduce((a, x) => a + x.daily[days7.indexOf(d)], 0) })),
     lastWeek: { start: lwStart, end: lwEnd, views: lw.v, prevViews: prw.v, posts: lw.n, prevPosts: prw.n, cpm: cpm(lw.c, lw.v), prevCpm: cpm(prw.c, prw.v),
       creators: new Set(inR(lwStart, lwEnd).map(p => p.creatorId)).size, top: inR(lwStart, lwEnd).sort((a, b) => (b.views || 0) - (a.views || 0)).slice(0, 5).map(p => ({ creator: (out.find(x => x.id === p.creatorId) || {}).name || p.contractorName || '', platform: p.platform, views: p.views || 0, url: p.url || null })) },

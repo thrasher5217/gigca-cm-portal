@@ -56,6 +56,44 @@ const assert=require('node:assert/strict');
    await page.locator('.campaignBar a').filter({hasText:'Team'}).click();
    await page.waitForSelector('[data-campaign-view] option:checked[value="#capcut/summary"]',{state:'attached'});
    assert.equal(await page.locator('#retryView').count(),0);
+   await page.evaluate(()=>{
+    const c=camp('capcut'),w=lastWeek();
+    c.lastWeek={start:w.from,end:w.to,posts:0,views:800,prevViews:1000,cpm:4,prevCpm:4.5};
+    OPS.actions=[{camp:c.id,owner:'Sample',task:'Review a result',due:w.to,done:true}];
+    window.history.replaceState(null,'','#capcut/caudit');render();
+   });
+   await page.click('[data-audit-week] summary');
+   const editor=page.locator('#auditPrep');
+   assert.match(await editor.inputValue(),/Marked done · needs proof/);
+   assert.match(await editor.inputValue(),/−\$0\.50/);
+   await editor.fill('Edited sample');
+   await page.fill('.auditWorkspace [data-o]','Next action');
+   await page.evaluate(()=>{camp('capcut').lastWeek.views=999;render()});
+   assert.equal(await editor.inputValue(),'Edited sample');
+   await page.waitForSelector('[data-audit-notice]:not(:empty)');
+   assert.ok(await page.locator('.auditWorkspace').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+   const download=page.waitForEvent('download');
+   await page.click('[data-audit-export="file"]');
+   const file=await download;
+   assert.match(file.suggestedFilename(),/^internal-audit-capcut-.*\.md$/);
+   assert.equal(require('node:fs').readFileSync(await file.path(),'utf8'),'Edited sample\n\n## New commitments\nNext action');
+   await file.delete();
+   page.once('dialog',dialog=>dialog.accept());
+   await page.click('[data-audit-export="reset"]');
+   assert.match(await editor.inputValue(),/999/);
+   await page.evaluate(()=>{
+    const c=camp('capcut');
+    c.bottlenecks={evidence:[{source:'Coach EOD',coach:'Example',text:'Review source',at:new Date().toISOString()}]};
+    OPS.actions=[{camp:c.id,owner:'Example',task:'Verify next step',due:'2099-01-01',source:'https://notes.granola.ai/d/12345678-1234-1234-1234-123456789012'},
+      {camp:'artlist',owner:'Example',task:'Other campaign task',due:'2099-01-01'}];
+    window.history.replaceState(null,'','#capcut/coach:Example');render();
+   });
+   await page.click('[data-coach-prep] summary');
+   const prep=page.locator('[data-coach-prep]');
+   assert.match(await prep.innerText(),/Verify next step/);
+   assert.match(await prep.innerText(),/Review source/);
+   assert.doesNotMatch(await prep.innerHTML(),/granola|Other campaign task/);
+   assert.ok(await prep.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
    // No outbound requests. Simulate a lost confirmation response in the browser.
    await page.evaluate(()=>{
     const m={id:'fixture',messageId:'3'.repeat(18),channelId:'2'.repeat(18),from:'Example',text:'Question?',channel:'sample',kind:'mention',lastAt:new Date().toISOString()};

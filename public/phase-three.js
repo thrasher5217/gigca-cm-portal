@@ -122,34 +122,123 @@ function editPolicy(b){
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-quota],[data-rules]');if(b)editPolicy(b)});
 function coachPrep(c,a){
- const same=n=>String(n||'').toLowerCase()===a.name.toLowerCase();
- const blocks=(c.bottlenecks?.evidence||[]).filter(x=>same(x.coach));
- const tasks=opsArr('actions').filter(x=>same(x.owner)&&x.camp===c.id);
- const strikes=opsArr('strikes').filter(x=>same(x.who)&&x.camp===c.id&&!x.void);
- return '<details class="card"><summary>Coach 1:1 prep · '+esc(a.name)+'</summary><p>'+plural(a.un.length,'waiting creator')+' · '+plural(a.strikes.length,'risk')+' · '+plural(strikes.length,'logged strike')+'</p>'+
- [['EOD roadblocks',blocks.map(x=>x.text+' · '+ago(x.at))],['Agreed actions',tasks.map(x=>x.task+' · '+(x.done?'Done':x.due||'Undated'))],['Strike history',strikes.map(x=>x.date+' · '+x.trig)],['Waiting on a reply',a.un.map(x=>x.creator+' · '+wait(x.waitingMin))]].map(([title,list])=>'<h3>'+title+'</h3>'+(list.length?'<ul>'+list.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':'<p class="hint">No records found</p>')).join('')+
- '<a href="#ops/team" class="lk">Review commitments →</a></details>';
+ const same=n=>String(n||'').trim().toLowerCase()===a.name.trim().toLowerCase();
+ const blocks=(c.bottlenecks?.evidence||[]).filter(x=>x.source==='Coach EOD'&&same(x.coach));
+ const tasks=weeklyAudit.commitments(opsArr('actions').filter(x=>same(x.owner)),S.ops?.originalDeadlines||[],c.id,lastWeek(),etDate(Date.now()),true);
+ const strikes=opsArr('strikes').filter(x=>same(x.who)&&x.camp===c.id&&!x.void).sort((x,y)=>String(y.date).localeCompare(String(x.date)));
+ const count=strikes.filter(x=>x.date?.startsWith(etMonth(Date.now()))).length;
+ const score=scoreOf(a),unknown=a.tf==='lw'&&!weeklyAudit.period(c,lastWeek());
+ const key=c.id+'-'+hh(a.name),show=document.querySelector('[data-coach-prep]')?.dataset.coachPrep===key&&document.querySelector('[data-coach-prep]').open;
+ const link=(url,label)=>url?' <a class="lk" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+label+' ↗</a>':'';
+ const section=(name,items)=>'<h3>'+esc(name)+'</h3>'+(items.length?items.slice(0,20).map(s=>'<article>'+s+'</article>').join('')+(items.length>20?'<p>Showing 20 of '+items.length+'</p>':''):'<p class="hint">No records found</p>');
+ const fields=[['median','Median reply'],['checkins','Check-ins'],['volume','Post volume'],['cpm','Pod CPM']];
+ const when=t=>t?ago(t):'unavailable';
+ return '<details class="card auditWorkspace" data-coach-prep="'+esc(key)+'" '+(show?'open':'')+'><summary>Coach 1:1 prep · '+esc(a.name)+' · '+plural(tasks.filter(x=>!x.done).length,'open commitment')+'</summary>'+
+  '<p class="hint">'+esc(a.tfLabel)+' · Launchpoint '+when(c.scannedAt)+' · Discord audit '+when(c.discordScannedAt)+' · Team '+when(S.ops?.updatedAt)+'</p>'+
+  '<div class="bar"><b>'+(unknown||score.score==null?'Grade withheld':score.score+'% SOP')+'</b><span>'+score.graded+' of '+a.all.length+' measured</span><span>'+plural(count,'logged strike')+' this month</span></div>'+
+  '<div class="miniStrip">'+fields.map(([k,label])=>{
+   const check=a.all.find(x=>x.k===k);
+   return '<div><small>'+label+'</small><br><b>'+esc(unknown||!check||check.state==='na'?'Unavailable':check.v)+'</b></div>';
+  }).join('')+'</div>'+
+  section('Commitments · ET',tasks.map(t=>'<b>'+esc(t.task)+'</b> · '+esc(t.deadline)+'<br>'+esc(t.status+(t.late?' · After original deadline':''))+taskEvidence(t)))+
+  section('Waiting for a reply',a.un.map(x=>esc(x.creator||x.channel)+' · '+esc(Number.isFinite(x.waitingMin)?wait(x.waitingMin):'Time unknown')+link(msgUrl(c,x),'Conversation')))+
+  section('EOD roadblocks',blocks.map(x=>esc(x.text)+' · '+when(x.at)+(x.stale?' · Older report':'')+link(msgUrl({id:'coaches'},{channelId:x.channel,messageId:x.id}),'EOD')))+
+  section('SOP risks to review',unknown?[]:a.strikes.map(x=>esc(x)))+
+  section('Logged strikes',strikes.map(x=>esc([x.date,x.trig,x.step].filter(Boolean).join(' · '))))+
+  '<a href="#ops/team" class="lk">Review commitments →</a></details>';
 }
+function taskProof(a,i){
+ const url=weeklyAudit.proof(a.proof);
+ return '<details><summary>'+(url?'Proof attached':a.proof?'Check proof link':'Add proof')+'</summary>'+
+  '<label>Result link '+oin('actions.'+i+'.proof','https://…','190px','url')+'</label>'+
+  (url?' <a class="lk" target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">Review ↗</a>':'<small>Use a Discord, Slack, Notion, Drive, Launchpoint or post link.</small>')+'</details>';
+}
+function taskEvidence(t){
+ const links=[['Source',followSuggestions.source(t.source)&&!t.source.includes('notes.granola.ai')&&t.source],['Proof',t.proof]];
+ return links.filter(([,url])=>url).map(([label,url])=>' <a class="lk" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+label+' ↗</a>').join('');
+}
+const weeklyDrafts=new Map(),expandedAudits=new Set();
 function auditPrep(c){
- const week=lastWeek(),lw=c.lastWeek?.start===week.from?c.lastWeek:null;
+ const week=lastWeek(),lw=weeklyAudit.period(c,week),id=c.id+'-'+week.from;
  const note=opsObj('reviewNotes')['week'+c.id+week.from];
- const metric=n=>n==null?'Unavailable':fmtN(n);
+ const nextKey='week'+c.id+addDay(week.from,7);
+ const tasks=weeklyAudit.commitments(opsArr('actions'),S.ops?.originalDeadlines||[],c.id,week,etDate(Date.now()));
+ const open=tasks.filter(t=>!t.done),missing=tasks.filter(t=>t.done&&!t.proof);
+ const when=t=>t?coachesTime(t):'Time unavailable';
+ const plain=s=>String(s||'').replace(/[\r\n]+/g,' ').replace(/[<>[\]!*_\\]/g,'\\$&');
+ const labels=['Posts','Views','CPM'];
+ const metrics=[
+  [lw?.posts,lw?.prevPosts,c.postsAllTime],
+  [lw?.views,lw?.prevViews,c.viewsAllTime],
+  [lw?.cpm,lw?.prevCpm,c.cpmAllTime]
+ ].map(([current,prior,total],i)=>{
+  const show=n=>Number.isFinite(n)?i===2?money(n):n.toLocaleString('en-US'):'Unavailable';
+  return [labels[i],show(current),weeklyAudit.change(current,prior,i===2?'$':'')||'Unavailable',show(total)];
+ });
  const scores=c.coachNames.map(n=>{
-  const a=fullAudit(c,n,'lw'),measured=a.all.filter(x=>x.state!=='na');
-  const pct=measured.length>=a.minimum?Math.round(100*measured.reduce((s,x)=>s+(x.state==='ok'?1:x.state==='warn'?0.5:0),0)/measured.length)+'%':'Grade withheld';
-  return n+' · '+pct+' · '+measured.length+' of '+a.all.length+' measured';
+  const a=fullAudit(c,n,'lw'),s=scoreOf(a);
+  const grade=c.paused?'Paused':!lw||s.score==null?'Grade withheld':s.score+'%';
+  const risks=a.all.filter(k=>['warn','bad'].includes(k.state)).map(k=>k.label+' · '+k.v);
+  return plain(n)+' · '+grade+' · '+s.graded+' of '+a.all.length+' measured'+(lw&&risks.length?' · '+plain(risks.join(' / ')):'');
  });
  const evidence=(c.bottlenecks?.evidence||[]).filter(x=>!x.stale).slice(0,5);
- const text=['# '+c.name+' · '+week.from+' through '+week.to+' CT',
-  'Launchpoint · '+(c.scannedAt?coachesTime(c.scannedAt):'Check unavailable'),
-  'Last week · '+metric(lw?.posts)+' posts · '+metric(lw?.views)+' views · CPM '+(lw?.cpm==null?'Unavailable':money(lw.cpm)),
-  'Campaign to date · '+metric(c.viewsAllTime)+' views · CPM '+(c.cpmAllTime==null?'Unavailable':money(c.cpmAllTime)),
-  '## SOP · last week plus current checks',...scores,
-  '## Last commitments',note||'No commitments recorded',
-  '## Talking points',...evidence.map(x=>'- '+x.source+' · '+x.text),
-  '- Which commitments are still open? Who owns the next step and when is it due?'].join('\n');
- return '<details class="card"><summary>Weekly audit prep · internal only</summary><p>Review before copying to a private Notion page. Includes internal CPM.</p><textarea id="auditPrep" aria-label="Audit draft" rows="12">'+esc(text)+'</textarea>'+copyBtn('auditPrep','Copy for Notion')+'<p>New commitments</p>'+ota('reviewNotes.week'+c.id+addDay(week.from,7),'Owner, deliverable and deadline',3)+'</details>';
+ const taskLines=tasks.map(t=>'- '+plain(t.owner)+' · '+plain(t.task)+' · '+t.deadline+' · '+t.status+
+  (t.doneAt?' '+t.doneAt:'')+(t.late?' · After original deadline':'')+(t.proof?' · Proof <'+t.proof+'>':''));
+ const prompts=open.slice(0,3).map(t=>'- '+plain(t.owner)+', what is blocking “'+plain(t.task)+'”? Confirm the next delivery date.');
+ if(missing.length)prompts.push('- Request proof for '+plural(missing.length,'completed task')+'.');
+ if(Number.isFinite(lw?.cpm)&&c.targetCpm>0&&lw.cpm>c.targetCpm)prompts.push('- CPM exceeded target by '+money(lw.cpm-c.targetCpm)+'. Which format or creator should we test next?');
+ const text=['# '+plain(c.name)+' · '+week.from+' through '+week.to+' CT','Internal only · Contains internal CPM',
+  '## Performance','Launchpoint posts · '+when(c.scannedAt),
+  'Campaign-to-date CPM · '+plain(c.cpmSource||'Launchpoint')+' · '+when(c.cpmAt||c.scannedAt),
+  '| Metric | Last week | Change vs prior week | To date |','| --- | --- | --- | --- |',...metrics.map(r=>'| '+r.join(' | ')+' |'),
+  '## SOP · last week plus current checks','Discord audit · '+when(c.discordScannedAt),
+  ...(scores.length?scores.map(s=>'- '+s):['No coach records available.']),
+  '## Last commitments · deadlines in ET',note||'No written commitments recorded.',
+  'Team tracker · '+when(S.ops?.updatedAt),...(taskLines.length?taskLines:['No matching tasks.']),
+  '## Current observations',...(c.bottlenecks?.partial?['Coverage incomplete.']:[]),
+  ...(evidence.length?evidence.map(x=>'- '+plain([x.source,x.coach,when(x.at)].filter(Boolean).join(' · '))+' · '+plain(x.text)):['No recent evidence found.']),
+  '## Talking points',...prompts,'- Who owns the next step and when is it due?'].join('\n');
+ const draft=weeklyDrafts.get(id);
+ const existing=document.querySelector('[data-audit-week]');
+ const isOpen=existing?.dataset.auditWeek===id?existing.open:expandedAudits.has(id);
+ const table='<div class="tw"><table><thead><tr><th>Metric</th><th>Last week</th><th>Change</th><th>To date</th></tr></thead><tbody>'+metrics.map(r=>'<tr>'+r.map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+ return '<details class="card auditWorkspace" data-audit-week="'+esc(id)+'" '+(isOpen?'open':'')+'><summary>Weekly audit · '+week.from+' – '+week.to+' CT · '+open.length+' open · '+missing.length+' need proof</summary>'+
+  '<p class="hint">Launchpoint · '+esc(when(c.scannedAt))+' · Change vs prior week · To-date CPM updated '+esc(when(c.cpmAt||c.scannedAt))+'</p>'+table+
+  '<h3>Last commitments</h3><p style="white-space:pre-wrap">'+esc(note||'No written commitments recorded.')+'</p>'+
+  '<p class="hint">Team · '+esc(when(S.ops?.updatedAt))+' · Last week and unresolved earlier tasks · Dates in ET</p>'+
+  tasks.slice(0,25).map(t=>'<article><b>'+esc(t.owner)+'</b> · '+esc(t.task)+'<br><span class="'+(t.status==='Overdue'?'red':t.done&&!t.proof?'amb':'hint')+'">'+esc(t.status+(t.doneAt?' '+t.doneAt:'')+(t.late?' · Late':''))+'</span> · '+esc(t.deadline)+taskEvidence(t)+'</article>').join('')+
+  (!tasks.length?'<p>No matching tasks.</p>':tasks.length>25?'<p>Showing the first 25. All tasks are in the draft.</p>':'')+
+  '<a class="lk" href="#ops/team">Update tasks and proof →</a><h3>New commitments</h3>'+ota('reviewNotes.'+nextKey,'Owner, deliverable and deadline',3)+
+  '<h3>Internal audit draft</h3><p class="hint">Contains internal CPM. Use only in private Notion pages. Edits stay in this tab until reload. New commitments are appended on export.</p>'+
+  '<p class="amb" data-audit-notice>'+(draft&&draft.base!==text?'Evidence has changed. Rebuild to update your edited draft.':'')+'</p>'+
+  '<textarea id="auditPrep" aria-label="Audit draft" rows="12">'+esc(draft?.value??text)+'</textarea>'+
+  '<div class="bar"><button data-audit-export="copy">Copy for Notion</button><button data-audit-export="file">Download Markdown</button><button data-audit-export="reset">Rebuild from evidence</button></div></details>';
 }
+document.addEventListener('toggle',e=>{
+ const id=e.target.dataset?.auditWeek;
+ if(id&&e.target.isConnected){if(e.target.open)expandedAudits.add(id);else expandedAudits.delete(id)}
+},true);
+document.addEventListener('input',e=>{
+ if(e.target.id!=='auditPrep')return;
+ const id=e.target.closest('[data-audit-week]').dataset.auditWeek;
+ weeklyDrafts.set(id,{base:weeklyDrafts.get(id)?.base??e.target.defaultValue,value:e.target.value});
+});
+document.addEventListener('click',async e=>{
+ const mode=e.target.dataset.auditExport;
+ if(!mode)return;
+ const panel=e.target.closest('[data-audit-week]'),id=panel.dataset.auditWeek;
+ if(mode==='reset'){
+  if(weeklyDrafts.has(id)&&!confirm('Replace this edited draft with the current evidence?'))return;
+  weeklyDrafts.delete(id);expandedAudits.add(id);render();return;
+ }
+ const body=panel.querySelector('#auditPrep').value.trim(),next=panel.querySelector('[data-o]').value.trim();
+ if(!body)return toast('The draft is empty.');
+ const text=body+(next?'\n\n## New commitments\n'+next:'');
+ if(mode==='copy')return toast(await copy(text)?'Copied internal audit':'Copy failed. Download Markdown instead.');
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([text],{type:'text/markdown;charset=utf-8'}));
+ a.download='internal-audit-'+id+'.md';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+});
 function diagnosis(c){
  const data=c.cpmBreakdown;
  if(!data)return '<p class="hint">CPM breakdown unavailable until the next post sync.</p>';

@@ -39,14 +39,19 @@ function record(ops,key,value,at){
   }
   if(events.length)ops.decisionHistory=[...list(ops.decisionHistory),...events];
 }
-function visibleOps(ops){
+function visibleOps(ops,campaign){
   const {decisionHistory,...visible}=ops||{};
   if(visible.reviewNotes)visible.reviewNotes=Object.fromEntries(Object.entries(visible.reviewNotes).filter(([k])=>!k.startsWith('decision_')));
+  if(campaign){
+    const ids=new Set(list(ops?.actions).filter(x=>x?.camp===campaign).map(x=>x.id));
+    visible.originalDeadlines=list(decisionHistory).filter(x=>x.kind==='followup'&&x.campaign===campaign&&ids.has(x.taskId))
+      .map(x=>({id:x.taskId,camp:campaign,due:x.originalDue||text(x.note).match(/ · Due (\d{4}-\d\d-\d\d)$/)?.[1]}));
+  }
   return visible;
 }
 function approvedTask(task){
   return {kind:'followup',at:task.approvedAt,campaign:task.camp,actor:'Portal owner',
-    title:'Follow-up approved · '+text(task.owner),note:text(task.task)+' · Due '+text(task.due),source:task.source,taskId:task.id};
+    title:'Follow-up approved · '+text(task.owner),note:text(task.task)+' · Due '+text(task.due),originalDue:task.due,source:task.source,taskId:task.id};
 }
 function page(ops,policy,queue,query){
   const rows=[...list(ops.decisionHistory)];
