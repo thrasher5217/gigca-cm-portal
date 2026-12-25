@@ -68,3 +68,23 @@ test('failed refresh returns no invented ranks and recovers after cooldown',asyn
   clock+=3600001;
   assert.equal(read().status,'loading');
 });
+
+test('rank ranges use complete Eastern days and reject inverted, future or impossible dates',()=>{
+  const {rangeFor}=require('../campaign-ranks'),now=Date.parse('2026-03-10T01:00Z');
+  assert.deepEqual(rangeFor({window:'7'},now),{from:'2026-03-02',through:'2026-03-08'});
+  assert.deepEqual(rangeFor({window:'month'},now),{from:'2026-03-01',through:'2026-03-09'});
+  for(const through of ['2026-02-30','2026-02-01','2026-03-10'])assert.throws(()=>rangeFor({window:'custom',from:'2026-02-15',through},now));
+});
+test('each new range requests fresh performance reports for the same active roster',async()=>{
+  const seen=[];
+  const read=rankings({programs:[],now:()=>Date.parse('2026-04-01T12:00Z'),call:async(name,args)=>{
+    assert.ok(rankRead(name,args));
+    if(args.offset!=null)return page(args.offset);
+    seen.push(args.startDate);return report;
+  }});
+  for(const window of ['7','30','7']){
+    read({window});await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(read({window}).through,'2026-03-31');
+  }
+  assert.deepEqual(seen,['2026-03-25','2026-03-25','2026-03-02','2026-03-02']);
+});

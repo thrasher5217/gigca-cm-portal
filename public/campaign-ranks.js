@@ -20,19 +20,55 @@ else {
     const saved=localStorage.getItem('gigaRankMetric');
     if (Object.hasOwn(labels,saved)) metric=saved;
   } catch {}
+  const ranges={'7':'Last 7 days','1':'Yesterday','14':'Last 14 days','30':'Last 30 days','90':'Last 90 days',today:'Today',month:'Month to date',custom:'Custom dates'};
+  let range='7',editing=false,start='',end='';
+  const query=()=>new URLSearchParams({window:range,...(range==='custom'?{from:start,through:end}:{})}).toString();
+  function changeRange(value){
+    range=value;editing=false;snapshot=null;
+    paint();update();
+  }
+  function controls(el){
+    const today=new Date().toLocaleDateString('sv-SE',{timeZone:'America/New_York'});
+    const select=el.querySelector('[data-window]');
+    select.innerHTML=Object.entries(ranges).map(([k,v])=>`<option value="${k}" ${(editing?'custom':range)===k?'selected':''}>${v}</option>`).join('');
+    select.onchange=()=>{
+      if(select.value==='custom'){editing=true;paint();return}
+      changeRange(select.value);
+    };
+    if(editing||range==='custom'){
+      const form=document.createElement('form');
+      form.className='bar';
+      form.innerHTML=`<label>From <input required type="date" max="${today}" value="${start||snapshot?.from||today}"></label>
+        <label>Through <input required type="date" max="${today}" value="${end||snapshot?.through||today}"></label>
+        <button class="pri sm">Apply dates</button><span class="hint">ET · up to 366 days</span>`;
+      const [a,b]=form.querySelectorAll('input');
+      form.oninput=()=>{editing=true;b.setCustomValidity('')};
+      form.onsubmit=e=>{
+        e.preventDefault();
+        if(a.value>b.value||b.valueAsNumber-a.valueAsNumber>365*86400000){
+          b.setCustomValidity('Choose an end date within 366 days of the start.');b.reportValidity();return;
+        }
+        start=a.value;end=b.value;changeRange('custom');
+      };
+      select.parentElement.after(form);
+    }
+  }
   const panels=()=>document.querySelectorAll('campaign-ranks');
   const paint=()=>panels().forEach(el=>el.draw());
   async function update() {
     clearTimeout(timer);
     timer=null;
     if (pending || !panels().length) return;
+    if(editing&&snapshot?.status==='ready'){timer=setTimeout(update,5000);return}
     pending=true;
+    const requested=query();
     try {
-      const res=await fetch('api/campaign-ranks',{cache:'no-store'});
+      const res=await fetch('api/campaign-ranks?'+requested,{cache:'no-store'});
       const result=await res.json();
       snapshot=['ready','loading','disconnected','error'].includes(result?.status)?result:{status:'error'};
     } catch { snapshot={status:'error'}; }
     pending=false;
+    if(requested!==query()){snapshot=null;update();return}
     paint();
     if (panels().length) timer=setTimeout(update,snapshot.status==='loading'?2500:60000);
   }
@@ -51,7 +87,8 @@ else {
         const msg=d?.status==='disconnected'?'Connect Launchpoint directly to see ranks.':
           d?.status==='error'?'Ranks unavailable. Retrying in a minute.':
           'Loading active UGC campaigns'+(d?.total?' · '+d.done+' of '+d.total:'')+'…';
-        this.innerHTML='<div class="hint">Campaign rank · '+msg+'</div>';
+        this.innerHTML='<section class="card"><div class="bar"><b>Active UGC rank</b><select class="ovsel" data-window aria-label="Ranking time frame"></select></div><div class="hint">'+msg+'</div></section>';
+        controls(this);
         return;
       }
       const {ranked,median}=rankCampaigns(d.rows,metric);
@@ -63,6 +100,7 @@ else {
       this.innerHTML=`<section class="card" aria-label="Campaign rankings">
         <div class="bar"><b>Active UGC rank</b>
         <select class="ovsel" aria-label="Rank campaigns by">${Object.entries(labels).map(([k,v])=>`<option value="${k}" ${metric===k?'selected':''}>${v}</option>`).join('')}</select>
+        <select class="ovsel" data-window aria-label="Ranking time frame"></select>
         ${focus?`<b class="num">${place(focus)} · ${fmt(focus[metric])}</b>`:''}
         <span class="sp"></span><button class="sm ghost" aria-expanded="${expanded}">${expanded?'Collapse':'Full ranking'}</button></div>
         <div class="hint">${esc(d.from)} – ${esc(d.through)} ET · Median ${fmt(median)} · ${ranked.length} of ${d.rows.length} active campaigns ranked${d.at?' · Updated '+new Date(d.at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):''}${metric==='cpm'?' · Lower is better. Requires positive spend and views.':''}</div>
@@ -73,12 +111,13 @@ else {
           <span style="overflow-wrap:anywhere">${x.cid?`<b>${esc(x.name)}</b>`:esc(x.name)}</span>
           <span class="num">${fmt(x[metric])}</span><b class="num">${place(x)}</b></div>`).join('')}</div>`:''}
         ${!ranked.length?'<p class="hint">No eligible campaigns for this metric.</p>':''}</section>`;
+      controls(this);
       this.querySelector('select').onchange=e=>{
         metric=e.target.value;
         try{localStorage.setItem('gigaRankMetric',metric)}catch{}
         paint();
       };
-      this.querySelector('button').onclick=()=>{expanded=!expanded;paint();this.querySelector('button').focus({preventScroll:true})};
+      this.querySelector('[aria-expanded]').onclick=()=>{expanded=!expanded;paint();this.querySelector('[aria-expanded]').focus({preventScroll:true})};
     }
   });
 }

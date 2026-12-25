@@ -666,7 +666,10 @@ app.get('/api/campaign-ranks', (req,res) => {
   res.set('Cache-Control','private, no-store');
   if (!PASS || !transport.enabled() || (transport.mini && !transport.direct()))
     return res.status(503).json({status:'disconnected'});
-  res.json(campaignRanks());
+  try{res.json(campaignRanks(req.query))}catch(e){
+    if(e instanceof RangeError)return res.status(400).json({status:'invalid'});
+    throw e;
+  }
 });
 
 workLink.manage(app,workConfig);

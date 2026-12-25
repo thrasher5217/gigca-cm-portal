@@ -11,13 +11,25 @@ const reportArgs = (campaignId,startDate,endDate) => ({
   fields:['stats.summary.views.current','stats.summary.posts.current',
     'stats.summary.spendCents.current','stats.uniqueCreators.current','showsSpend']
 });
-const day = x => typeof x==='string' && /^\d{4}-\d\d-\d\d$/.test(x) && Number.isFinite(Date.parse(x));
+const day = x => typeof x==='string' && /^\d{4}-\d\d-\d\d$/.test(x) && Number.isFinite(Date.parse(x)) && new Date(x).toISOString().slice(0,10)===x;
+const validRange=(a,b)=>day(a)&&day(b)&&b>=a&&Date.parse(b)-Date.parse(a)<=365*86400000;
+function rangeFor(query,now){
+  if(!query||!Object.keys(query).length)return null;
+  const today=new Date(now).toLocaleDateString('sv-SE',{timeZone:'America/New_York'});
+  const offset=n=>new Date(Date.parse(today)+n*86400000).toISOString().slice(0,10);
+  const {window:w,from,through}=query;
+  if(w==='custom'&&validRange(from,through)&&through<=today)return {from,through};
+  if(w==='today')return {from:today,through:today};
+  if(w==='month')return {from:today.slice(0,7)+'-01',through:today};
+  if(['1','7','14','30','90'].includes(w))return {from:offset(-Number(w)),through:offset(-1)};
+  throw new RangeError('Invalid ranking dates');
+}
 const uuid = x => typeof x==='string' && /^[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(x);
 function rankRead(name, a) {
   if (!a) return false;
   if (name===portfolio) return Number.isSafeInteger(a.offset) && a.offset>=0 && isDeepStrictEqual(a,rosterArgs(a.offset));
   return name===report && uuid(a.campaignId) && day(a.startDate) && day(a.endDate) &&
-    Date.parse(a.endDate)-Date.parse(a.startDate)===6*86400000 &&
+    validRange(a.startDate,a.endDate) &&
     isDeepStrictEqual(a,reportArgs(a.campaignId,a.startDate,a.endDate));
 }
 
@@ -59,10 +71,25 @@ function metrics({stats,showsSpend}) {
 // Shared across open tabs. Never publish ranks while part of the roster is still loading.
 function rankings({call,programs,now=Date.now}) {
   const local=new Map(programs.map(p=>[p.id,p.cid]));
-  let state, expires=0, running=false;
+  const cache=new Map();
+  let active=false;
+  return query=>{
+    const range=rangeFor(query,now()),key=JSON.stringify(range);
+    const entry=cache.get(key);
+    if(entry&&entry.expires>now())return entry.state;
+    if(active)return {status:'loading'};
+    active=true;
+    const state={status:'loading',done:0};
+    const current={state,expires:Infinity};
+    cache.set(key,current);
+    if(cache.size>12)cache.delete(cache.keys().next().value);
+    refresh().finally(()=>{active=false});
+    return state;
+
   async function refresh() {
     try {
-      const {from,through,rows}=await roster(call);
+      const result=await roster(call);
+      const {from,through}=range||result, {rows}=result;
       state.total=rows.length;
       let index=0, failures=0;
       async function worker() {
@@ -80,20 +107,13 @@ function rankings({call,programs,now=Date.now}) {
       }
       await Promise.all([worker(),worker()]);
       if (rows.length && failures===rows.length) throw Error('Reports unavailable');
-      state={status:'ready',from,through,rows,failures,at:now()};
-      expires=now()+(failures?5:60)*60000;
+      current.state={status:'ready',from,through,rows,failures,at:now()};
+      current.expires=now()+(failures?5:60)*60000;
     } catch {
-      state={status:'error'};
-      expires=now()+60000;
-    } finally { running=false; }
-  }
-  return () => {
-    if (!running && now()>=expires) {
-      running=true;
-      state={status:'loading',done:0};
-      void refresh();
+      current.state={status:'error'};
+      current.expires=now()+60000;
     }
-    return state;
+  }
   };
 }
-module.exports={rankRead,rankings,metrics,roster};
+module.exports={rankRead,rankings,metrics,roster,rangeFor};
