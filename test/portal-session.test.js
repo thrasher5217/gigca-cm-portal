@@ -17,3 +17,9 @@ test('write origin required while runner keeps separate auth',()=>{
  function check(origin,path='/api/actions'){return s.guard({path,method:'POST',protocol:'https',get:k=>({origin,host:'example.org'})[k]},{set(){},sendStatus:x=>x},()=>200)}
  assert.equal(check('https://example.org'),200);assert.equal(check('https://other.example'),403);assert.equal(check(),403);assert.equal(check(null,'/api/runner/claim'),200);
 });
+test('only worker endpoints use their own bearer checks',()=>{
+ const {workerRequest}=portalSessions(true);
+ assert.equal(workerRequest({method:'POST',path:'/api/ops-work/answer'}),true);
+ assert.equal(workerRequest({method:'GET',path:'/api/ops-work/snapshot'}),true);
+ for(const path of ['/api/ops-work/answer-pair','/api/ops-work/revoke','/api/videos/approve-now'])assert.equal(workerRequest({method:'POST',path}),false);
+});

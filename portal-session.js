@@ -1,6 +1,11 @@
 const crypto=require('node:crypto');
 const digest=s=>crypto.createHash('sha256').update(s).digest();
 const HOUR=3600000;
+function workerRequest(req){
+  return req.path.startsWith('/api/runner/')||
+    (req.method==='POST'&&req.path==='/api/ops-work/answer')||
+    (req.method==='GET'&&req.path==='/api/ops-work/snapshot');
+}
 function portalSessions(password,now=Date.now){
   const sessions=new Map(),attempts=new Map();
   const prune=()=>{for(const map of [sessions,attempts])for(const [k,v] of map)if(v.until<=now())map.delete(k)};
@@ -26,11 +31,11 @@ function portalSessions(password,now=Date.now){
     sessions.delete(id(req));res.setHeader('Set-Cookie',cookie('',0));res.redirect('/');
   }
   function guard(req,res,next){
-    res.set({'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer',
+    res.set({'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'same-origin',
       'Content-Security-Policy':"base-uri 'self'; frame-ancestors 'none'; form-action 'self'; object-src 'none'",
       'Permissions-Policy':'camera=(), microphone=(), geolocation=()','Cache-Control':'private, no-store'});
     if(req.secure)res.set('Strict-Transport-Security','max-age=31536000');
-    if(req.path.startsWith('/api/runner/'))return next();
+    if(workerRequest(req))return next();
     if(!['GET','HEAD','OPTIONS'].includes(req.method)){
       const origin=req.get('origin');
       if(req.get('sec-fetch-site')==='cross-site'||(password||origin)&&origin!==req.protocol+'://'+req.get('host'))
@@ -38,6 +43,6 @@ function portalSessions(password,now=Date.now){
     }
     return next();
   }
-  return {active,login,logout,guard};
+  return {active,login,logout,guard,workerRequest};
 }
 module.exports={portalSessions};

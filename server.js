@@ -69,7 +69,7 @@ if (mini) {
     res.sendStatus(mini.finish(req.body||{}) ? 200 : 409));
 }
 app.post('/login',sessions.login);
-app.use((req,res,next)=>req.path.startsWith('/api/runner/')?next():userAuth(req,res,next));
+app.use((req,res,next)=>sessions.workerRequest(req)?next():userAuth(req,res,next));
 app.post('/logout',sessions.logout);
 app.get('/api/playbook',(req,res)=>res.json(require('./portal-playbook')));
 
@@ -168,6 +168,13 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
   const ch = (req.body || {}).chrome; rn.chrome = typeof ch === 'boolean' ? ch : null; // null = an older runner that doesn't report it
   if (q.some(a => ((a.type === 'rescan' && (!a.waitingFor || a.waitingFor.includes('browser'))) || a.type === 'audit' || a.type === 'brief' || a.type === 'offboard' || a.type === 'approve_videos' || a.type === 'slack_msg' || a.type === 'tech_support' || a.type === 'lp_stats' || a.live) && a.status === 'running')) { writeJson(RUNNER, rn); return res.json({ scope: null, why: 'the Mac Mini is busy' }); }
   // Replies to send go first: they're quick. A waiting scan is picked up on the next poll, 30 seconds later.
+  for(const job of q){
+    if(job.status!=='pending')continue;
+    if((job.type==='discord_send'&&job.live&&!allowedPending(job))||(job.type==='approve_videos'&&capcutStopped())){
+      job.status='cancelled';job.finishedAt=now;job.detail='Campaign paused or recipient no longer eligible';
+      writeJson(QUEUE,q);
+    }
+  }
   const sends = q.filter(a => a.type === 'discord_send' && a.live && a.status === 'pending').slice(0, 10);
   if (sends.length) {
     sends.forEach(a => { a.status = 'running'; a.startedAt = now; });
@@ -462,6 +469,8 @@ app.post('/api/runner/offboard/:id', runnerAuth, async (req, res) => {
   writeJson(QUEUE, q); res.json({ ok: true });
   let lp;
   try { if (!lpMcp.writes() || !/^done(?: - already not in the server)?$/.test(a.steps.kick)) throw new Error('Removal disabled or Discord kick not verified'); if (!a.programId) throw new Error('no LaunchPoint program id for CapCut');
+    const current=getState().campaigns.find(c=>c.id===a.campaign&&c.lpId===a.programId);
+    if(restricted(current,current?.creators?.find(x=>x.id===a.creatorId)))throw Error('Campaign or recipient no longer eligible');
     await lpMcp.removeCreator(a.programId, a.creatorId, 'No posts in 2+ days. Offboarded from the GigaCM Portal', a.removalPreview); lp = 'done'; }
   catch (e) { lp = 'failed: ' + String(e.message || e).slice(0, 180); }
   const q2 = getQueue(), b = q2.find(x => x.id === a.id); if (!b) return;
@@ -854,12 +863,25 @@ if (lpMcp.enabled()) {
   setInterval(tick, INTERVAL);
 }
 const policy=require('./campaign-policy');
-function restricted(c,x){
-  if(!c||!x)return true;
+function suspended(c,card){
+  return !c||c.paused===true||c.lifecycleState==='paused'||(card||portfolio.financials()[c.id])?.state==='paused';
+}
+function capcutStopped(){
+  return ccPaused()||suspended(getState().campaigns?.find(c=>c.id==='capcut'));
+}
+function recipientCheck(c){
+  if(suspended(c))return ()=>true;
   const settings=getSettings();
-  const card=portfolio.financials()[c.id];
-  return !!(c.paused||c.lifecycleState==='paused'||card?.state==='paused'||(c.id==='capcut'&&ccPaused())||
-    policy.people(c,readJson(STAFF_FILE,{})[c.id],settings.people,settings.cms?.[c.id]).staff(x));
+  const {staff}=policy.people(c,readJson(STAFF_FILE,{})[c.id],settings.people,settings.cms?.[c.id]);
+  return x=>!x||staff(x);
+}
+function restricted(c,x){return recipientCheck(c)(x)}
+function allowedPending(a){
+  if(a.campaign==='coaches')return true;
+  if(!MINE.includes(a.campaign))return false;
+  const c=getState().campaigns.find(x=>x.id===a.campaign);
+  if(suspended(c)||a.campaign==='capcut'&&ccPaused()&&/^(check-in:|auto welcome)/.test(a.source||''))return false;
+  return !(c.creators||[]).some(x=>x.channelId===a.channelId&&restricted(c,x));
 }
 function portalState(){
   const raw=messages.view(getState());
@@ -1169,7 +1191,7 @@ app.post('/api/actions', async (req, res) => {
     if(a.type==='discord_send'&&MINE.includes(a.campaign)){
       const c=getState().campaigns.find(c=>c.id===a.campaign);
       const matches=c?.creators?.filter(x=>a.channelId?x.channelId===a.channelId:x.channel===a.channel)||[];
-      if(matches.some(x=>restricted(c,x))||(!a.live&&matches.length!==1))return res.status(409).json({error:'Check recipient, role and campaign status.'});
+      if(suspended(c)||matches.some(x=>restricted(c,x))||(!a.live&&matches.length!==1))return res.status(409).json({error:'Check recipient, role and campaign status.'});
     }
     const live = a.type === 'discord_send' && a.live === true;
     if (live && (!/^\d{15,22}$/.test(String(a.channelId || '')) || !/^\d{15,22}$/.test(String(a.guildId || ''))))
@@ -1285,7 +1307,7 @@ const nkey = t => String(t || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const noAuto = (...names) => { const ex = nudgeCfg().exclude.map(nkey).filter(Boolean); return names.some(n => n && ex.some(e => nkey(n) === e || nkey(n).startsWith(e))); };
 const NUDGE_TEXT = { nopost: "{tag}, It's showing on my end that you didn't post yesterday. Is this true, or is this a glitch?", formats: 'Hey {tag}, what formats are you going to send over to me today?' };
 function checkinNudges(force) {
-  if (!nudgeCfg().enabled || ccPaused()) return 0;
+  if (!nudgeCfg().enabled || capcutStopped()) return 0;
   const st = readJson(STATE, null), c = st && (st.campaigns || []).find(x => x.id === 'capcut'); if (!c) return 0;
   const now = Date.now(); if (!c.discordScannedAt || now - Date.parse(c.discordScannedAt) > 15 * 60000) return 0; // only right after a fresh CapCut scan
   const P = getPings(), slot = force ? 'manual ' + new Date(now).toISOString() : (P.times.map(t => chiAt(t, now)).find(at => now >= at - 30 * 60000 && now < at + 45 * 60000));
@@ -1294,8 +1316,9 @@ function checkinNudges(force) {
   if (N.slots[key]) return 0;
   const ch = (c.discord && c.discord.channels) || {}, q = getQueue(), H24 = 864e5, recent = (...ts) => ts.some(t => t && now - Date.parse(t) < H24);
   const sent = [];
+  const skip=recipientCheck(c);
   for (const x of (c.creators || [])) {
-    if(restricted(c,x))continue;
+    if(skip(x))continue;
     if (!/^Ty\b/i.test(x.coach || '') || !x.channelId) continue;
     const id = String(x.channelId), v = ch[id]; if (!v || v.general) continue;
     if (noAuto(x.name, v.name, v.creatorName)) continue;
@@ -1329,7 +1352,7 @@ function nudgeSummary(within = 2 * 36e5) { const N = readJson(NUDGES, {}) || {},
   if (!L || !L.sent.length) return ''; const np = L.sent.filter(s => s.kind === 'nopost').map(s => s.creator), fm = L.sent.filter(s => s.kind === 'formats').map(s => s.creator);
   return `\nNudged ${L.sent.length} creator${L.sent.length > 1 ? 's' : ''} in Discord:` + (np.length ? `\n• Didn't post (${np.length}): ${np.join(', ')}` : '') + (fm.length ? `\n• Formats today (${fm.length}): ${fm.join(', ')}` : '') + '\nReplies will show up on the portal.'; }
 function autoWelcome() {
-  const set = readJson(SETTINGS, {}) || {}; if (set.autoWelcome === false || ccPaused()) return 0;
+  const set = readJson(SETTINGS, {}) || {}; if (set.autoWelcome === false || capcutStopped()) return 0;
   const st = readJson(STATE, null), c = st && (st.campaigns || []).find(x => x.id === 'capcut'), ch = (c && c.discord && c.discord.channels) || {}; if (!c) return 0;
   const sent = readJson(WELCOMES, {}), q = getQueue(), now = Date.now(), byCh = Object.fromEntries((c.creators || []).filter(x => x.channelId).map(x => [String(x.channelId), x]));
   let n = 0;
@@ -1443,6 +1466,7 @@ function tyChannels() {
   return { guildId: String((c && c.guildId) || '1569756845319520387'), channels: Object.entries(ch).filter(([id, v]) => !v.general && /^Ty\b/i.test(v.coach || '') && /^\d{15,22}$/.test(id)).map(([id, v]) => ({ id, name: v.name })) };
 }
 function queueVideoApprovals(source) {
+  if(capcutStopped())return {error:'CapCut is paused or unavailable'};
   const q = getQueue();
   if (q.some(a => a.type === 'approve_videos' && ['pending', 'running'].includes(a.status))) return { error: 'already queued' };
   const t = tyChannels(); if (!t.channels.length) return { error: 'no channels for your creators yet: run a CapCut Discord scan first' };
@@ -1466,7 +1490,7 @@ const appSync=require('./application-sync').applicationSync({
 if(!mini)setInterval(()=>appSync.counts().catch(()=>console.error('Application counts unavailable')),30000);
 let apBusy = false;
 async function autoApproveWarmups() {
-  const set = readJson(SETTINGS, {}) || {}; if (!lpMcp.writes() || set.autoApproveWarmups === false || apBusy || ccPaused()) return;
+  const set = readJson(SETTINGS, {}) || {}; if (!lpMcp.writes() || set.autoApproveWarmups === false || apBusy || capcutStopped()) return;
   const st = readJson(STATE, null), c = st && (st.campaigns || []).find(x => x.id === 'capcut'); if (!c || !c.lpId) return;
   apBusy = true;
   try {

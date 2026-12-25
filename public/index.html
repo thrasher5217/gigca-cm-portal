@@ -937,12 +937,19 @@ async function load(){
   try{
     const r=await fetch('api/views/'+encodeURIComponent(v),{cache:'no-store',headers:lastPage===v&&viewTag?{'If-None-Match':viewTag}:{}});
     if(version!==loadVersion||v!==route().v)return;
+    if(r.status===401){location.reload();return}
     if(r.status===304){offline=false;render();return}
     if(!r.ok)throw Error();
     const result=await r.json();
     if(version!==loadVersion||v!==route().v)return;
     S=result;lastPage=v;viewTag=r.headers.get('ETag');
-    live=true;offline=false;if(!OPSPEND&&S.ops&&typeof S.ops==='object')OPS=S.ops}
+    live=true;offline=false;
+    if(S.today){if(!OPSPEND)OPS.visits=S.ops?.visits||{}}
+    else if(S.ops&&typeof S.ops==='object'){
+      if(!OPSPEND)OPS=S.ops;
+      else for(const [key,value] of Object.entries(S.ops))if(!Object.hasOwn(OPS,key))OPS[key]=value;
+    }
+  }
   catch(e){
     if(version!==loadVersion||v!==route().v)return;
     if(lastPage&&lastPage!==v){
@@ -1168,7 +1175,7 @@ function renderPage(){
   const {v,sub}=route(), cc=camp('capcut'); try{ccPauseUi()}catch(e){}
   const badges={slack:S.slack.length+(S.dms||[]).length,coaches:(S.coachItems||[]).length};CAMPS.forEach(k=>badges[k]=waitingOn(camp(k)).length);badges.ops=opsBadge();badges.portfolio=portfolioPage.count();
   if(S.today){
-    badges.coaches=S.today.coaches;badges.slack=S.today.slack+S.today.dms;
+    badges.ops=null;badges.coaches=S.today.coaches;badges.slack=S.today.slack+S.today.dms;
     for(const c of S.campaigns)badges[c.id]=c.open;
   }
   const destination=k=>CAMPS.includes(k)&&badges[k]?k+'/'+(MINE.includes(k)?'reply':tagsOf(camp(k)).length?'tagged':'responses'):k;
@@ -2287,7 +2294,7 @@ const opsObj=k=>OPS[k]&&typeof OPS[k]==='object'&&!Array.isArray(OPS[k])?OPS[k]:
 const getP=(o,p)=>p.split('.').reduce((a,k)=>a==null?a:a[k],o);
 function setP(o,p,v){const ks=p.split('.');let a=o;ks.slice(0,-1).forEach(k=>{if(!a[k]||typeof a[k]!=='object')a[k]={};a=a[k]});a[ks[ks.length-1]]=v}
 const OPSQ={};
-function opsSave(key,delay=0){OPSPEND++;clearTimeout(OPSQ[key]);OPSQ[key]=setTimeout(async()=>{
+function opsSave(key,delay=0){if(!OPSQ[key])OPSPEND++;clearTimeout(OPSQ[key]);OPSQ[key]=setTimeout(async()=>{delete OPSQ[key];
   try{if(live){const r=await fetch('api/ops',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key,value:OPS[key]})});if(!r.ok)throw new Error((await r.json()).error||r.status)}}
   catch(e){toast('Not saved: '+e.message)}finally{OPSPEND=Math.max(0,OPSPEND-1)}},delay)}
 // bound inputs: data-o="key.path" (text saves as you type; checkbox/select/date re-render)
