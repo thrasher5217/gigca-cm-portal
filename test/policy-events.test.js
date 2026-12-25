@@ -43,3 +43,14 @@ test('CPM by group is weighted, handles unknown spend, and separates same-name c
  assert.equal(d.rows.Creator.length,2);assert.equal(d.rows.Creator[0].delta,5);
  assert.equal(d.rows.Coach[0].before,2);assert.equal(d.rows.Coach[0].after,null);
 });
+test('format misses need a verified count after Sunday in Eastern time',()=>{
+ const event={...base,kind:'quota',count:7,at:'2026-12-28T04:59:59Z'};
+ const result=(events,today='2026-12-28',paused=false)=>rules.quotaResult(events,{id:'capcut',paused},base.date,today);
+ assert.equal(result([]).state,'Unverified');
+ assert.equal(result([event]).state,'Final count needed');
+ const closed={...event,at:'2026-12-28T05:00:00Z',count:0};
+ assert.equal(result([event,closed]).state,'Miss · review with CM');
+ assert.equal(result([closed],undefined,true).state,'Paused');
+ assert.equal(result([closed,{...closed,count:10}]).state,'Goal met');
+ assert.equal(result([{...event,at:'2026-12-25T14:00:00Z'}],'2026-12-25').goal,8);
+});

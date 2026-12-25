@@ -1,14 +1,15 @@
 function formatBoard(){
  const now=Date.now(),current=etWeek(now),previous=filters().get('week')==='previous';
- const week=previous?addDay(current,-7):current,elapsed=1+(Date.parse(etDate(now))-Date.parse(current))/DAY;
- const goal=previous?10:Math.ceil(elapsed*10/7);
+ const week=previous?addDay(current,-7):current;
  return '<div class="bar"><h2>Notion format quota</h2><a class="lk" href="#formats">This week</a><a class="lk" href="#formats?week=previous">Last week</a></div>'+
  '<p class="hint">'+week+' through '+addDay(week,6)+' ET · 10 publications per campaign · manual Notion verification</p><div class="progressGrid">'+S.campaigns.map(c=>{
-  const row=campaignRules.quota(S.policyEvents||[],c.id,week),n=row?.count;
-  const state=c.paused?'Paused':!row?'Unverified':n>=10?'Goal met':previous?'Miss · review with CM':n>=goal?'On pace':'Behind pace';
+  const {row,state,count:n,goal}=campaignRules.quotaResult(S.policyEvents||[],c,week,etDate(now));
+  const detail=state==='Final count needed'?'Last count was taken before week-end. Verify the full week in Notion.':
+   !previous&&!c.paused&&n!=null&&n<10?'Pace target today · '+goal+' of 10. '+(10-n)+' remaining this week.':'';
   return '<article class="card"><div class="bar"><b>'+esc(c.name)+'</b><span class="sp"></span><strong>'+(n??'—')+' / 10</strong></div>'+
-   (row?'<progress style="width:100%" max="10" value="'+Math.min(n,10)+'" aria-label="Published formats"></progress>':'')+
+   (n!=null?'<progress style="width:100%" max="10" value="'+Math.min(n,10)+'" aria-label="Published formats"></progress>':'')+
    '<p class="'+(state==='Goal met'||state==='On pace'?'grn':state.startsWith('Miss')?'red':state==='Behind pace'?'amb':'hint')+'">'+state+' · '+esc(row?.owner||S.settings?.cms?.[c.id]||'Owner unknown')+'</p>'+
+   (detail?'<p class="hint">'+detail+'</p>':'')+
    (row?'<a class="lk" href="'+esc(row.source)+'" target="_blank" rel="noopener">Notion · '+ago(row.at)+'</a> ':'')+
    '<button class="sm" data-quota="'+esc(c.id)+'" data-week="'+week+'">Record count</button>'+(state.startsWith('Miss')?' <a class="lk" href="#ops/team">Review →</a>':'')+'</article>';
  }).join('')+'</div>';
@@ -73,10 +74,11 @@ function rulesPanel(c){
 function editPolicy(b){
  const c=camp(b.dataset.quota||b.dataset.rules),week=b.dataset.week,version=S.policyEvents?.length||0;
  const past=campaignRules.quota(S.policyEvents||[],c.id,week);
+ const finalCount=week&&week<etWeek(Date.now());
  const r=campaignRules.active(S.policyEvents||[],c.id,etDate(Date.now()))||campaignRules.defaults;
  const field=(name,label,type,value,options='required')=>'<label>'+label+' <input name="'+name+'" type="'+type+'" value="'+esc(String(value??''))+'" '+options+'></label>';
  const d=pop('<h2>'+esc(c.name)+' · '+(week?'Notion count for '+week:'Rules preview')+'</h2><form class="policyEditor">'+
- (week?field('owner','CM','text',past?.owner||S.settings?.cms?.[c.id])+field('count','Published','number',past?.count,'required min="0" max="10000"')+field('source','Notion evidence','url',past?.source)+'<button type="button" data-find-pages>Find Notion pages</button>':
+ (week?(finalCount?'<p>Verify all publications through '+addDay(week,6)+' ET. Saving records the final count. A miss requires a separate review.</p>':'')+field('owner','CM','text',past?.owner||S.settings?.cms?.[c.id])+field('count','Published','number',past?.count,'required min="0" max="10000"')+field('source','Notion evidence','url',past?.source)+'<button type="button" data-find-pages>Find Notion pages</button>':
  field('date','Effective date (ET)','date',etDate(Date.now()))+
  [['fast','5/day below $'],['standard','3/day below $'],['review','Removal review above $'],['runs','Format runs'],['breakout','Breakout views per platform']].map(([k,l])=>field(k,l,'number',r[k],(k==='breakout'?'':'required ')+(['runs','breakout'].includes(k)?'min="1"':'min=".01" step=".01"'))).join(''))+
  field('note','Evidence or reason','text','','required maxlength="500"')+'<section></section><button class="pri">Review and save</button><p role="status"></p></form>');
@@ -187,10 +189,22 @@ function auditPrep(c){
  const prompts=open.slice(0,3).map(t=>'- '+plain(t.owner)+', what is blocking “'+plain(t.task)+'”? Confirm the next delivery date.');
  if(missing.length)prompts.push('- Request proof for '+plural(missing.length,'completed task')+'.');
  if(Number.isFinite(lw?.cpm)&&c.targetCpm>0&&lw.cpm>c.targetCpm)prompts.push('- CPM exceeded target by '+money(lw.cpm-c.targetCpm)+'. Which format or creator should we test next?');
+ const quota=campaignRules.quotaResult(S.policyEvents||[],c,week.from,etDate(Date.now()));
+ const owner=quota.row?.owner||S.settings?.cms?.[c.id]||'Owner unknown';
+ const source=weeklyAudit.proof(quota.row?.source);
+ const quotaLine=quota.state+' · '+(quota.count??'—')+'/10 · '+owner+' · '+(quota.recorded?'Recorded '+quota.recorded+' ET':'No verification date');
+ if(quota.state==='Final count needed'||quota.state==='Unverified')prompts.push('- Verify the full week’s publication count in Notion with '+plain(owner)+'.');
+ if(quota.state.startsWith('Miss'))prompts.push('- Review the '+(10-quota.count)+' missing formats with '+plain(owner)+' and document the CM decision.');
+ const drivers=cpmDiagnosis.audit(c.cpmBreakdown,week,lw);
+ const diagnosisLines=drivers.issue?[drivers.issue]:drivers.items.flatMap(x=>[
+  '- '+x.kind+' · '+plain(x.actual),'  - Hypothesis · '+plain(x.hypothesis),'  - Test · '+plain(x.test),
+  ...x.links.map(([label,url])=>'  - '+label+' <'+url+'>')]);
  const text=['# '+plain(c.name)+' · '+week.from+' through '+week.to+' CT','Internal only · Contains internal CPM',
   '## Performance','Launchpoint posts · '+when(c.scannedAt),
   'Campaign-to-date CPM · '+plain(c.cpmSource||'Launchpoint')+' · '+when(c.cpmAt||c.scannedAt),
   '| Metric | Last week | Change vs prior week | To date |','| --- | --- | --- | --- |',...metrics.map(r=>'| '+r.join(' | ')+' |'),
+  '## CPM drivers · Launchpoint · '+when(c.scannedAt),...(drivers.items?['Format and platform explain the same CPM change. Do not add them together.']:[]),...diagnosisLines,
+  '## Format quota · Monday through Sunday ET',plain(quotaLine),...(source?['Notion <'+source+'>']:[]),
   '## SOP · last week plus current checks','Discord audit · '+when(c.discordScannedAt),
   ...(scores.length?scores.map(s=>'- '+s):['No coach records available.']),
   '## Last commitments · deadlines in ET',note||'No written commitments recorded.',
@@ -204,6 +218,8 @@ function auditPrep(c){
  const table='<div class="tw"><table><thead><tr><th>Metric</th><th>Last week</th><th>Change</th><th>To date</th></tr></thead><tbody>'+metrics.map(r=>'<tr>'+r.map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
  return '<details class="card auditWorkspace" data-audit-week="'+esc(id)+'" '+(isOpen?'open':'')+'><summary>Weekly audit · '+week.from+' – '+week.to+' CT · '+open.length+' open · '+missing.length+' need proof</summary>'+
   '<p class="hint">Launchpoint · '+esc(when(c.scannedAt))+' · Change vs prior week · To-date CPM updated '+esc(when(c.cpmAt||c.scannedAt))+'</p>'+table+
+  '<p data-audit-quota>Formats · '+esc(quotaLine)+(source?' <a class="lk" href="'+esc(source)+'" target="_blank" rel="noopener noreferrer">Notion ↗</a>':'')+' <button class="sm" data-quota="'+esc(c.id)+'" data-week="'+week.from+'">Verify count</button></p>'+
+  '<p class="hint">'+esc(drivers.issue||drivers.items[0].actual)+' <a class="lk" href="#'+esc(c.id)+'/insights">CPM details →</a></p>'+
   '<h3>Last commitments</h3><p style="white-space:pre-wrap">'+esc(note||'No written commitments recorded.')+'</p>'+
   '<p class="hint">Team · '+esc(when(S.ops?.updatedAt))+' · Last week and unresolved earlier tasks · Dates in ET</p>'+
   tasks.slice(0,25).map(t=>'<article><b>'+esc(t.owner)+'</b> · '+esc(t.task)+'<br><span class="'+(t.status==='Overdue'?'red':t.done&&!t.proof?'amb':'hint')+'">'+esc(t.status+(t.doneAt?' '+t.doneAt:'')+(t.late?' · Late':''))+'</span> · '+esc(t.deadline)+taskEvidence(t)+'</article>').join('')+

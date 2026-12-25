@@ -46,6 +46,22 @@ function postLink(value){
   const list=data.rows[kind]||[];
   return list.find(x=>Math.abs(x.impact)>1e-9&&Math.sign(x.impact)===Math.sign(data.change))||list[0];
  }
- return {postLink,dimensions,amount,signed,status,insight,leader};
+ function audit(data,week,lw){
+  const issue=status(data,week);
+  if(issue)return {issue};
+  const matches=(rate,reported)=>Number.isFinite(reported)&&Math.abs(rate-reported)<=.00500001;
+  if(!lw||lw.views!==data.current.views||lw.prevViews!==data.prior.views||
+    !matches(data.current.rate,lw.cpm)||!matches(data.prior.rate,lw.prevCpm))
+   return {issue:'Weekly metrics and post evidence do not match. Refresh Launchpoint before drawing conclusions.'};
+  const items=[];
+  for(const kind of ['Format','Platform']){
+   const row=leader(data,kind),finding=insight(row);
+   if(!finding||row.name==='Unknown')continue;
+   const links=[['Prior week example',postLink(row.prior.url)],['Last week example',postLink(row.current.url)]].filter(x=>x[1]);
+   items.push({kind,...finding,links});
+  }
+  return items.length?{items}:{issue:'No measurable contribution from a named format or platform.'};
+ }
+ return {postLink,dimensions,amount,signed,status,insight,leader,audit};
 })();
 if(typeof module!=='undefined')module.exports=cpmDiagnosis;

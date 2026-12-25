@@ -79,6 +79,8 @@ const assert=require('node:assert/strict');
    assert.equal(await page.locator('#retryView').count(),0);
    await page.evaluate(()=>{
     const c=camp('capcut'),w=lastWeek();
+    c.paused=false;
+    S.policyEvents=[{campaign:c.id,kind:'quota',date:w.from,count:7,owner:'Sample CM',at:w.to+'T18:00:00Z',source:'https://www.notion.so/example'}];
     c.lastWeek={start:w.from,end:w.to,posts:0,views:800,prevViews:1000,cpm:4,prevCpm:4.5};
     OPS.actions=[{camp:c.id,owner:'Sample',task:'Review a result',due:w.to,done:true}];
     window.history.replaceState(null,'','#capcut/caudit');render();
@@ -87,6 +89,19 @@ const assert=require('node:assert/strict');
    const editor=page.locator('#auditPrep');
    assert.match(await editor.inputValue(),/Marked done · needs proof/);
    assert.match(await editor.inputValue(),/−\$0\.50/);
+   assert.match(await editor.inputValue(),/Final count needed · 7\/10 · Sample CM/);
+   await page.click('[data-audit-quota] button');
+   assert.match(await page.locator('.policyEditor').innerText(),/final count/);
+   await page.keyboard.press('Escape');
+   await page.evaluate(d=>{
+    const c=camp('capcut'),w=lastWeek();
+    d.start=addDay(w.from,-7);d.boundary=w.from;d.end=w.to;
+    c.cpmBreakdown=d;
+    Object.assign(c.lastWeek,{views:d.current.views,prevViews:d.prior.views,cpm:d.current.rate,prevCpm:d.prior.rate});
+    render();
+   },sample);
+   assert.match(await editor.inputValue(),/Format · Demo contributed/);
+   assert.match(await editor.inputValue(),/Last week example <https:\/\/youtu.be\/example>/);
    await editor.fill('Edited sample');
    await page.fill('.auditWorkspace [data-o]','Next action');
    await page.evaluate(()=>{camp('capcut').lastWeek.views=999;render()});
@@ -102,6 +117,7 @@ const assert=require('node:assert/strict');
    page.once('dialog',dialog=>dialog.accept());
    await page.click('[data-audit-export="reset"]');
    assert.match(await editor.inputValue(),/999/);
+   assert.match(await editor.inputValue(),/post evidence do not match/);
    await page.evaluate(()=>{
     const c=camp('capcut');
     c.bottlenecks={evidence:[{source:'Coach EOD',coach:'Example',text:'Review source',at:new Date().toISOString()}]};

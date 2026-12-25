@@ -51,3 +51,15 @@ test('link the highest-view safe example and remove tracking',()=>{
  assert.equal(d.rows.Creator[0].current.url,'https://www.youtube.com/watch?v=abc');
  for(const url of ['http://youtu.be/id','https://x.com/','javascript:alert(1)','https://user@instagram.com/p'])assert.equal(postLink(url),null);
 });
+test('audit explanations require matching weekly totals and only export safe post links',()=>{
+ const {audit}=require('../public/cpm-diagnosis');
+ const data=compute({...post('A',start,100,10),url:'https://example.org/unrelated'},
+  {...post('A',to,300,70),url:'https://youtu.be/example?track=1'});
+ const lw={views:300,prevViews:100,cpm:2.33,prevCpm:1};
+ const result=audit(data,week,lw);
+ assert.deepEqual(result.items.map(x=>x.kind),['Format','Platform']);
+ assert.deepEqual(result.items[0].links,[['Last week example','https://youtu.be/example']]);
+ for(const mismatch of [{views:301},{prevViews:90},{cpm:null},{prevCpm:1.1}]){
+  assert.match(audit(data,week,{...lw,...mismatch}).issue,/do not match/);
+ }
+});

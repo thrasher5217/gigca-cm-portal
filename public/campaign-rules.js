@@ -26,6 +26,19 @@ const campaignRules=(()=>{
  function quota(events,id,week){
   return [...events].reverse().find(x=>x.campaign===id&&x.kind==='quota'&&x.date===week);
  }
- return {defaults,validate,active,limits,evaluate,stop,quota};
+ function quotaResult(events,c,week,today){
+  const row=quota(events,c.id,week);
+  const elapsed=1+(Date.parse(today)-Date.parse(week))/86400000;
+  const closed=elapsed>7;
+  const goal=Math.min(10,Math.ceil(elapsed*10/7));
+  const recorded=row?.at&&Number.isFinite(Date.parse(row.at))?
+   new Date(row.at).toLocaleDateString('en-CA',{timeZone:'America/New_York'}):'';
+  const final=recorded&&Date.parse(recorded)>=Date.parse(week)+7*86400000;
+  const count=Number.isInteger(row?.count)&&row.count>=0?row.count:null;
+  const state=c.paused?'Paused':count==null?'Unverified':count>=10?'Goal met':
+   closed?(final?'Miss · review with CM':'Final count needed'):count>=goal?'On pace':'Behind pace';
+  return {row,state,count,goal,closed,recorded};
+ }
+ return {defaults,validate,active,limits,evaluate,stop,quota,quotaResult};
 })();
 if(typeof module!=='undefined')module.exports=campaignRules;
