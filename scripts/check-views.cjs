@@ -30,7 +30,7 @@ const assert=require('node:assert/strict');
     });
     const paths=new Set([...VIEWS.map(([v])=>v),...OTABS.map(([k])=>'ops/'+k)]);
     for(const id of CAMPS){
-      for(const group of ['insights','summary','posts',MINE.includes(id)?'reply':'inbox']){
+      for(const group of ['insights','summary','posts','inbox','responses',MINE.includes(id)?'reply':'inbox']){
         window.history.replaceState(null,'','#'+id+'/'+group);render();
         paths.add(id+'/'+group);
         for(const opt of document.querySelectorAll('[data-campaign-view] option'))paths.add(opt.value.slice(1));

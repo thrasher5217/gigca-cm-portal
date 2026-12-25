@@ -78,7 +78,7 @@ const RUNNER = path.join(DATA_DIR, 'runner.json'); // Mac Mini heartbeat + last 
 // parts:lp.capcut,dc.artlist,slack (lp = LaunchPoint analytics, dc = Discord messages, for that campaign).
 const CAMPS = ['capcut', 'artlist', 'creatify', 'melius', 'stash', 'atria', 'astrocade', 'yri'];
 const MINE = ['capcut', 'yri']; // campaigns where Ty is the coach: replies can be sent from the portal
-const SENDABLE = [...CAMPS, 'coaches']; // live replies Ty sends himself: his creators, @tags of him in any campaign, the coaches server
+const SENDABLE = [...MINE, 'coaches']; // Oversight creator channels are read-only.
 // Messages queued before sending was turned on were never meant to go out: cancel them once so they can't be sent by surprise.
 { const q = getQueue(); let n = 0;
   q.forEach(a => { if (a.type === 'discord_send' && a.status === 'pending' && !a.live) { a.status = 'cancelled'; a.detail = 'queued before sending was turned on'; n++; } });

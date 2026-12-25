@@ -60,8 +60,8 @@ const campaignCards=(()=>{
     </article>`;
   }
   function group(id,tabs,cur){
-    const groups=[['Overview',['insights']],['Inbox',['reply','inbox','videos','tagged','queue']],
-      ['Team',['summary','caudit',...tabs.map(t=>t[0]).filter(k=>k.startsWith('coach:'))]],
+    const groups=[['Overview',['insights']],['Inbox',['inbox']],['My replies',['reply','videos','queue']],
+      ['Team',['summary','responses','tagged','caudit',...tabs.map(t=>t[0]).filter(k=>k.startsWith('coach:'))]],
       ['Creators',['apps','new','fmtviews','cuts','posts','warm','approvals','scale','mass','offboard']]];
     const url=k=>'#'+id+'/'+encodeURIComponent(k);
     let select='';

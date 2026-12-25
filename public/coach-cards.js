@@ -68,3 +68,19 @@ function campaignBottlenecks(c){
       <span class="hint">${r.at?esc(coachesTime(r.at)):'Date unavailable'}</span>
       ${r.id&&r.channel?`<a class="lk" target="_blank" rel="noopener" href="https://discord.com/channels/${esc(S.coaches?.guildId||'1552479657566142566')}/${esc(r.channel)}/${esc(r.id)}">Source ↗</a>`:''}</div>`).join(''):'<p class="hint">No blockers identified in available reports or scans.</p>'}</section>`;
 }
+
+function campaignCoachItems(c,items=S.coachItems||[]){
+  return items.filter(m=>coGroup(m).toLowerCase()===c.name.toLowerCase())
+    .sort((a,b)=>Date.parse(b.lastAt)-Date.parse(a.lastAt));
+}
+function campaignCoachInbox(c){
+  const inbox=S.coaches;
+  if(!inbox)return '<div class="empty">Coaches server has not synced yet. <a href="#coaches">Check coverage</a></div>';
+  const rows=campaignCoachItems(c),read=campaignCoachItems(c,S.readCoach||[]);
+  const stale=S.coachesError||!(Date.parse(inbox.scannedAt)>Date.now()-600000)||inbox.missingCategories?.includes(c.name)||inbox.unmapped;
+  return `<div class="bar"><strong>Coaches server · ${esc(c.name)}</strong><span class="hint">${rows.length} unread · ${ago(inbox.scannedAt)}</span>
+    <span class="sp"></span><a class="lk" href="#${c.id}/responses">Coach responses →</a></div>
+    ${stale?'<p class="amb">Partial coverage · <a href="#coaches">Check sync</a></p>':''}
+    ${rows.length?'<div class="list">'+rows.map(m=>coachMessageRow(m)).join('')+'</div>':'<p class="hint">No unread messages in the available Coaches history.</p>'}
+    ${readSection(read,coKey,coachMessageRow)}`;
+}

@@ -944,6 +944,8 @@ async function load(){
   render();
 }
 async function act(list){
+  const outgoing=list.filter(a=>a.type==='discord_send');
+  if(outgoing.length&&!confirm('Send '+plural(outgoing.length,'message')+'?\n\n'+outgoing.map(a=>[a.campaign,a.creator,a.channel].filter(Boolean).join(' · ')+'\n'+a.text).join('\n\n')))return false;
   if(live){
     try{const r=await fetch('api/actions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(list)});
       const j=await r.json();if(!r.ok)throw new Error(j.error);await load();return true}
@@ -1124,7 +1126,7 @@ function render(){
 function renderPage(){
   const {v,sub}=route(), cc=camp('capcut'); try{ccPauseUi()}catch(e){}
   const badges={slack:S.slack.length+(S.dms||[]).length,coaches:(S.coachItems||[]).length};CAMPS.forEach(k=>badges[k]=waitingOn(camp(k)).length);badges.ops=opsBadge();badges.portfolio=portfolioPage.count();
-  const destination=k=>CAMPS.includes(k)&&badges[k]?k+'/'+(MINE.includes(k)?'reply':tagsOf(camp(k)).length?'tagged':'inbox'):k;
+  const destination=k=>CAMPS.includes(k)&&badges[k]?k+'/'+(MINE.includes(k)?'reply':tagsOf(camp(k)).length?'tagged':'responses'):k;
   const link=([k,l,i])=>`<a href="#${destination(k)}" class="${k===v?'on':''}">${svg(i)}${l}${CAMPS.includes(k)?coachFlag(k):""}${badges[k]?`<span class="cnt ${(k==='ops'&&opsHot())||MINE.includes(k)||k==='slack'||k==='coaches'||(CAMPS.includes(k)&&tagsOf(camp(k)).length)?'hot':''}" ${CAMPS.includes(k)&&!MINE.includes(k)&&tagsOf(camp(k)).length?`title="${tagsOf(camp(k)).length} tagged you"`:''}>${badges[k]}</span>`:''}</a>`;
   const nC=1+CAMPS.length;
   const quick=[['today','Overview','today'],['campaigns','Campaigns','camp'],['capcut/reply','Needs reply','chat'],['capcut/videos','Reviews','film'],['brief','Daily brief','sun'],['ops','Operations','shield']];
@@ -1239,7 +1241,7 @@ function glowHome(waitN,co,sl,campaignStatus){
     ${campaignCards.selector()}<div class="glowGrid">
       ${focus?campaignCards.card(focus,true):'<div>No campaign data yet.</div>'}
       <div class="glowTasks">${link('capcut/reply',HI.chat,'Campaign replies &amp; reviews',waitN)}${link('coaches',HI.people,'Coaches server',co)}${link('slack',HI.out,'Slack &amp; DMs',sl)}<small>${esc(campaignStatus)}</small></div>
-      <div class="glowOld"><h3>Longest waiting</h3>${oldest.map(({c,u})=>`<a class="glowRow" href="#${esc(c.id)}/${MINE.includes(c.id)?'reply':'inbox'}">${av(u.creator)}<div><b>${esc(u.creator)}</b><small>${esc(c.name)} · ${esc(u.message||'Attachment')}</small></div><span>${wait(u.waitingMin)}</span></a>`).join('')||'<span>No waiting replies in the latest data.</span>'}</div>
+      <div class="glowOld"><h3>Longest waiting</h3>${oldest.map(({c,u})=>`<a class="glowRow" href="#${esc(c.id)}/${MINE.includes(c.id)?'reply':'responses'}">${av(u.creator)}<div><b>${esc(u.creator)}</b><small>${esc(c.name)} · ${esc(u.message||'Attachment')}</small></div><span>${wait(u.waitingMin)}</span></a>`).join('')||'<span>No waiting replies in the latest data.</span>'}</div>
       <div class="glowPace"><h3>Monthly budget used <a class="lk" href="#campaigns">View all ↗</a></h3>${data.filter(m=>m.ratio!=null).sort((a,b)=>b.ratio-a.ratio).slice(0,4).map(m=>`<a class="glowRow" href="#${esc(m.c.id)}/insights"><b>${esc(m.c.name)}</b><div class="paceTrack"><i style="width:${Math.min(100,Math.max(0,m.ratio))}%"></i></div><span>${esc(campaignCards.percent(m.ratio))}</span></a>`).join('')||'Waiting for comparable monthly budgets.'}</div>
     </div>`;
 }
@@ -1274,18 +1276,20 @@ function vToday(){
 function vCampaign(id,sub){
   const c=camp(id); if(!c)return coachNotice(id)+campaignDetail.render(campaignDetail.read(id));
   const cap=MINE.includes(id), audits=c.coachNames.map(n=>fullAudit(c,n));
-  const tabs=[...(cap?[['reply','Needs reply',replyQueue(c).length,true],...(id==='capcut'?[['videos','Videos to review',myVideos().length,true]]:[]),...(c.creators.length||newJoiners(c).length?[['new','New creators',newJoiners(c).filter(r=>r.needs&&(!WHO[id]||r.x.coach===WHO[id])).length,false]]:[])]:[...(tagsOf(c).length?[['tagged','Tagged you',tagsOf(c).length,true]]:[]),['inbox','Waiting on reply',c.unanswered.length,c.unanswered.some(u=>u.waitingMin>=900)]]),
+  const tabs=[...(cap?[['reply','Needs reply',replyQueue(c).length,true],...(id==='capcut'?[['videos','Videos to review',myVideos().length,true]]:[]),...(c.creators.length||newJoiners(c).length?[['new','New creators',newJoiners(c).filter(r=>r.needs&&(!WHO[id]||r.x.coach===WHO[id])).length,false]]:[])]:[...(tagsOf(c).length?[['tagged','Tagged you',tagsOf(c).length,true]]:[]),]),
+    ['inbox','Coaches server',campaignCoachItems(c).length,coachRequests(id).length>0],
+    ['responses','Coach responses',c.unanswered.length,c.unanswered.some(u=>u.waitingMin>=900)],
     ['insights','Campaign details',null],['summary','Coach audit',audits.filter(a=>a.bad).length,audits.some(a=>a.bad)],['caudit','Campaign audit',null],
     ...audits.map(a=>['coach:'+a.name,first(a.name),a.bad,a.bad>0]),
     ['apps','Applications',(appsOf(id)||{}).pending||null,false],['fmtviews','Views by format',null],['cuts','Cut recommendations',c.creators.filter(x=>{const r=cutRec(c,x);return r&&r.level==='cut'}).length||null,true],['posts',"Didn't post",null],['warm','Warming up',c.creators.filter(x=>cstat(c,x).k==='warming').length,false],
     ...(id==='capcut'?[['approvals','Approvals',null],['scale','Offer 5/day',null],['mass','Mass message',null],['offboard','Ready to offboard',offList(c).length,offList(c).length>0]]:[]),...(cap?[['queue','Queue',null]]:[])];
   const cur=sub&&tabs.some(t=>t[0]===sub)?sub:'insights';
-  let h=coachNotice(id)+(id==='capcut'?ccBanner():'')+campaignCards.group(id,tabs,cur);
+  let h=(cur==='inbox'?'':coachNotice(id))+(id==='capcut'?ccBanner():'')+campaignCards.group(id,tabs,cur);
   if(cur==='insights')h+=campaignBottlenecks(c)+`<campaign-ranks data-cid="${esc(id)}"></campaign-ranks>`;
   if(cur==='insights')h+=campaignCards.selector()+campaignCards.card(campaignCards.metric(c),true,true);
   h+=`<div class="bar" style="margin-top:-8px"><span class="hint">Analytics ${ago(c.scannedAt)} · ${id!=='yri'?'MCP messages · '+(c.messageCheckedAt?ago(c.messageCheckedAt):'no verified read yet'):'Discord audit '+(c.discordScannedAt?ago(c.discordScannedAt):'not scanned yet')}</span><span class="sp"></span>${id==='capcut'?'<button class="sm ghost" data-rescan="mine" title="Refresh CapCut via MCP">↻ My channels</button>':''}<button class="sm ghost" data-rescan="parts:dc.${id}">↻ Messages</button><button class="sm ghost" data-rescan="parts:lp.${id}">↻ Analytics</button></div>${id==='yri'&&!c.scannedAt?'<p class="hint" style="margin-top:-4px">No LaunchPoint analytics for YRI yet, so posting checks are empty. Replies come from Team Ty in the UGC University Discord.</p>':''}`;
   if(id!=='yri'&&['summary','caudit','tagged'].includes(cur))
-    h+='<p class="hint">Browser audit history, reactions and legacy tags are frozen. Last browser audit · '+(c.discordScannedAt?ago(c.discordScannedAt):'unavailable')+'. Check the inbox for MCP messages.</p>';
+    h+='<p class="hint">Browser audit history, reactions and legacy tags are frozen. Last browser audit · '+(c.discordScannedAt?ago(c.discordScannedAt):'unavailable')+'. See Team → Coach responses for creator messages.</p>';
   if(cur==='insights')return h+'<div class="card">'+campaignDetail.render(campaignDetail.read(id))+'</div>';
   if(cur==='videos')return h+vPendingVideos(c);
   if(cur==='reply'){
@@ -1294,7 +1298,9 @@ function vCampaign(id,sub){
   }
   if(cur==='new')return h+vNew(c);
   if(cur==='approvals')return h+videoLog(c)+warmupLog(c);
-  if(cur==='inbox')return h+vInbox(c);
+  if(cur==='inbox')return h+campaignCoachInbox(c);
+  if(cur==='responses')return h+'<h2>Coach responses</h2>'+vInbox(c);
+  if(cur==='tagged'&&!cap)return h+vInbox({...c,unanswered:tagsOf(c)});
   if(cur==='tagged'){const t=tagsOf(c).sort((a,b)=>b.waitingMin-a.waitingMin);return h+`<p class="lede">${plural(t.length,'message')} where someone tagged you in a ${esc(c.name)} creator channel and you haven't replied or reacted yet. These don't count against the coach.</p>`+(t.length?`<div class="list">${t.map(u=>replyItem(c,u)).join('')}</div>`:'<div class="empty">Nobody is waiting on you here.</div>')}
   if(cur==='summary')return h+vSummary(c,audits);
   if(cur==='caudit')return h+vCampAudit(c);
@@ -1317,7 +1323,7 @@ function whoSeg(c,list,countFn){
 const byWho=(c,coach)=>{const w=WHO[c.id]||'all';return w==='all'||coach===w};
 
 // One waiting message with a reply box: Send (Mac Mini posts it as Ty), Copy & open, Mark read.
-function replyItem(c,u){const done=sentIds.has(u.id)||copied.has(u.id), url=msgUrl(c,u), sd=sendOf(c,u), busy=sd&&(sd.status==='pending'||sd.status==='running'), canSend=!!(u.channelId&&(c.guildId||GUILD[c.id]));
+function replyItem(c,u){const done=sentIds.has(u.id)||copied.has(u.id), url=msgUrl(c,u), sd=sendOf(c,u), busy=sd&&(sd.status==='pending'||sd.status==='running'), canSend=MINE.includes(c.id)&&!!(u.channelId&&(c.guildId||GUILD[c.id]));
     return `<div class="item ${sentIds.has(u.id)?'done':''}">${av(u.creator)}<div><div class="ihead"><b>${esc(u.creator)}</b><span class="meta">${esc(u.channel)} · ${esc(u.coach||'Unassigned')}</span>${u.tagged?'<span class="tag red">@ you</span>':''}<span class="sp"></span>${u.nr?`<span class="tag amb">No response in 24h · ${wait(u.waitingMin)}</span>`:`<span class="tag ${waitCls(u.waitingMin)}">waiting ${wait(u.waitingMin)}</span>`}</div>
     ${u.nr?`<div class="ctx" style="margin-top:7px">${u.message?`${isTy(u.by)?'You':esc(u.by||'Staff')} said: <span style="color:var(--text)">${esc(u.message)}</span>`:"You (or staff) spoke last and they haven't replied. Your last message shows after the next full check."}</div>`:`<div class="quote">${esc(u.message)}</div>${u.context?`<div class="ctx">${u.tagged?'Last from staff':'Last from coach'}: ${esc(u.context)}</div>`:''}`}
     <textarea id="d_${esc(u.id)}" style="margin-top:10px" placeholder="${u.nr?'Write a follow-up…':'Write a reply…'}" ${busy?'disabled':''}>${esc(busy?sd.text:u.draft||'')}</textarea>
@@ -1398,9 +1404,9 @@ function vNew(c){
 }
 
 function vInbox(c){
-  if(!c.messageCheckedAt&&!c.discordScannedAt&&!S.sample)return '<div class="empty">Discord has not been scanned for this campaign yet.</div>';
+  if(!c.unanswered.length&&!c.messageCheckedAt&&!c.discordScannedAt&&!S.sample)return '<div class="empty">Discord has not been scanned for this campaign yet.</div>';
   const co=u=>u.coach||'Unassigned', all=c.unanswered, late=u=>u.waitingMin>=900;
-  const coaches=[...c.coachNames.filter(n=>all.some(u=>co(u)===n)),...c.coachNames.filter(n=>!all.some(u=>co(u)===n)),...(all.some(u=>co(u)==='Unassigned')?['Unassigned']:[])];
+  const coaches=[...new Set([...all.map(co),...c.coachNames])];
   const cur=WHO[c.id]&&(WHO[c.id]==='all'||coaches.includes(WHO[c.id]))?WHO[c.id]:'all';
   const n=k=>all.filter(u=>k==='all'||co(u)===k), seg=`<div class="seg">${[['all','Everyone'],...coaches.map(k=>[k,k==='Unassigned'?'Unassigned':first(k)])].map(([k,l])=>{const w=n(k),x=w.filter(late).length;return `<span class="${cur===k?'on':''}" data-who="${esc(k)}" data-wc="${c.id}" title="${w.length} waiting${x?`, ${x} over 15h`:''}">${esc(l)}<i class="${x?'red':''}">${w.length}</i></span>`}).join('')}</div>`;
   let h=`<div class="bar">${seg}<span class="sp"></span><label class="hint">Sort <select id="sortsel">${[['wait','Longest waiting'],['new','Newest first'],['name','Name']].map(([k,l])=>`<option value="${k}" ${SORT===k?'selected':''}>${l}</option>`).join('')}</select></label></div>`;
@@ -1704,6 +1710,15 @@ function attendancePanel(){
     ${a.unavailable.length?`<div class="hint">Waiting for staff roster · ${esc(a.unavailable.join(', '))}</div>`:''}</section>`;
 }
 document.addEventListener('toggle',e=>{if(e.target.id==='attmore'&&e.target.isConnected)ATT.open=e.target.open},true);
+function coachMessageRow(it,extra){
+  const C=S.coaches,G=C.guildId||'1552479657566142566';
+  const pc={id:'coaches'};const url=`https://discord.com/channels/${G}/${it.channelId}${it.messageId?'/'+it.messageId:''}`,sd=sendOf(pc,it),sent=!!C.replied?.[it.messageId]||sd?.status==='done',busy=sent||sd?.status==='pending'||sd?.status==='running',k=COKIND[it.kind]||[it.kind,''];
+    return `<div class="item">${av(it.from)}<div><div class="ihead"><b>${esc(it.people&&it.people.length>1?it.people.join(', '):it.from)}</b><span class="meta">${esc(it.channel)} · ${esc(it.category)}</span><span class="tag ${k[1]}">${esc(k[0])}</span><span class="sp"></span><span class="tag ${waitCls(it.waitingMin)}">${wait(it.waitingMin)}</span></div>
+    <div class="quote">${mentions(it.text)}</div>${it.context?`<div class="ctx">You last said: ${esc(it.context)}</div>`:''}
+    ${devinInfo(it.messageId)}
+    ${extra?`<div class="actions">${devinButton(it)}<a class="lk" href="${esc(url)}" target="_blank" rel="noopener">Open message ↗</a><span class="sp"></span>${extra}</div>`:`<textarea id="d_${esc(it.id)}" style="margin-top:10px" placeholder="Write a reply…" ${busy?'disabled':''}>${esc(busy?sd?.text||'':it.draft||'')}</textarea>
+    <div class="actions"><button class="pri sm" data-sendcoach="${esc(it.id)}" ${busy?'disabled':''}>${sent?'Sent':busy?'Sending…':sd&&sd.status==='failed'?'Try again':'Send'}</button>${devinButton(it)}<button class="sm" data-copyreply="${esc(it.id)}" data-url="${esc(url)}">${copied.has(it.id)?'Copied ✓':'Copy & open'}</button>${sd?sendTag(sd):''}<a class="lk" href="${esc(url)}" target="_blank" rel="noopener">Open message ↗</a><span class="sp"></span>${readBtn(coKey(it),it.from+' '+it.channel)}<span class="hint">${it.draft?'AI draft':''}</span></div>`}</div></div>`
+}
 function vCoaches(){
   const C=S.coaches, all=S.coachItems||[], G=(C&&C.guildId)||'1552479657566142566';
   const synced=C?.source==='mcp', late=synced&&Date.now()-Date.parse(C.scannedAt)>600000;
@@ -1731,12 +1746,7 @@ function vCoaches(){
   const groups=[...new Set([...(C.summaries||[]).map(x=>x.name),...all.map(coGroup)])], cur=COF==='all'||groups.includes(COF)?COF:'all', list=all.filter(it=>cur==='all'||coGroup(it)===cur).sort((a,b)=>Date.parse(b.lastAt)-Date.parse(a.lastAt));
   let h=head+`<div class="bar"><div class="seg">${[['all','Everything'],...groups.map(g=>[g,g])].map(([k,l])=>{const n=all.filter(it=>k==='all'||coGroup(it)===k);return `<span class="${cur===k?'on':''}" data-cof="${esc(k)}">${esc(l)}<i class="${n.some(it=>it.kind==='mention'||it.kind==='your channel')?'red':''}">${n.length}</i></span>`}).join('')}</div></div>`;
   if(synced&&list.length)h+=`<div class="bar"><button class="sm danger" data-coachread="${esc(cur)}">✓ Mark all as read · ${esc(cur==='all'?'Everything':cur)} (${list.length})</button></div>`;
-  const pc={id:'coaches'}, row=(it,extra)=>{const url=`https://discord.com/channels/${G}/${it.channelId}${it.messageId?'/'+it.messageId:''}`,sd=sendOf(pc,it),sent=!!C.replied?.[it.messageId]||sd?.status==='done',busy=sent||sd?.status==='pending'||sd?.status==='running',k=COKIND[it.kind]||[it.kind,''];
-    return `<div class="item">${av(it.from)}<div><div class="ihead"><b>${esc(it.people&&it.people.length>1?it.people.join(', '):it.from)}</b><span class="meta">${esc(it.channel)} · ${esc(it.category)}</span><span class="tag ${k[1]}">${esc(k[0])}</span><span class="sp"></span><span class="tag ${waitCls(it.waitingMin)}">${wait(it.waitingMin)}</span></div>
-    <div class="quote">${mentions(it.text)}</div>${it.context?`<div class="ctx">You last said: ${esc(it.context)}</div>`:''}
-    ${devinInfo(it.messageId)}
-    ${extra?`<div class="actions">${devinButton(it)}<a class="lk" href="${esc(url)}" target="_blank" rel="noopener">Open message ↗</a><span class="sp"></span>${extra}</div>`:`<textarea id="d_${esc(it.id)}" style="margin-top:10px" placeholder="Write a reply…" ${busy?'disabled':''}>${esc(busy?sd?.text||'':it.draft||'')}</textarea>
-    <div class="actions"><button class="pri sm" data-sendcoach="${esc(it.id)}" ${busy?'disabled':''}>${sent?'Sent':busy?'Sending…':sd&&sd.status==='failed'?'Try again':'Send'}</button>${devinButton(it)}<button class="sm" data-copyreply="${esc(it.id)}" data-url="${esc(url)}">${copied.has(it.id)?'Copied ✓':'Copy & open'}</button>${sd?sendTag(sd):''}<a class="lk" href="${esc(url)}" target="_blank" rel="noopener">Open message ↗</a><span class="sp"></span>${readBtn(coKey(it),it.from+' '+it.channel)}<span class="hint">${it.draft?'AI draft':''}</span></div>`}</div></div>`};
+  const row=coachMessageRow;
   h+=list.length?`<p class="lede">${plural(list.length,'unread message')}${cur==='all'?'':' in '+esc(cur)}. Send posts your reply in that channel from the Mac Mini, as you.</p><div class="list">${list.map(it=>row(it)).join('')}</div>`:'<div class="empty">No unread messages in this view.</div>';
   const history=coachStatus(C,cur)+tracker;
   return h+readSection((S.readCoach||[]).filter(m=>cur==='all'||coGroup(m)===cur),coKey,(it,btn)=>row(it,btn))+(synced?(C.historyAt?`<details><summary>Archived coach status and requests · ${ago(C.historyAt)}</summary>${history}</details>`:''):history);
