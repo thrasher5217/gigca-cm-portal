@@ -77,7 +77,7 @@ async function readPage(call,args,channels){
 
 // CapCut remains a CM campaign. Watching it does not opt it into audit jobs.
 function inboxCampaigns(settings){
-  return settings.filter(c=>c.active&&(c.role==='GigaCM'||c.id==='capcut'))
+  return settings.filter(c=>c.active&&(c.role==='GigaCM'||c.id==='capcut'||c.id==='yri'))
     .map(({id,name,role})=>role==='GigaCM'?{id,name}:{id,name,notificationsOnly:true});
 }
 
@@ -125,6 +125,10 @@ function coachesMessages({call,load,save,mapping,campaigns,resolveNames,answered
       const current=dir.allowed.get(m.channelId);
       if(old.source==='mcp' && !automated(m,old.authorIds?.[m.messageId]) && t>=end-7*DAY && t<start && current && (current.watch||m.kind==='mention'))
         rows.set(m.messageId,{...m,...current});
+    }
+    for(const reply of replies){
+      const original=rows.get(reply.replyToMessageId);
+      if(original?.channelId===reply.channelId)original.answered=true;
     }
     const items=[...rows.values()].sort((a,b)=>Date.parse(b.lastAt)-Date.parse(a.lastAt));
     if(resolveNames){

@@ -655,6 +655,20 @@ const opsAsk=require('./ask-opswork').create({enabled:()=>!!PASS,
 opsAsk.worker(app);
 workLink.routes(app,workConfig);
 app.use(userAuth);
+const operationsTotal=require('./operations-total').operationsTotal(transport.call);
+app.get('/api/operations-total',async(req,res)=>{
+  res.set('Cache-Control','private, no-store');
+  if(!PASS||!transport.direct())return res.sendStatus(503);
+  try{res.json(await operationsTotal())}catch{res.sendStatus(503)}
+});
+const campaignRanks = require('./campaign-ranks').rankings({call:transport.call, programs:lpMcp.programs()});
+app.get('/api/campaign-ranks', (req,res) => {
+  res.set('Cache-Control','private, no-store');
+  if (!PASS || !transport.enabled() || (transport.mini && !transport.direct()))
+    return res.status(503).json({status:'disconnected'});
+  res.json(campaignRanks());
+});
+
 workLink.manage(app,workConfig);
 opsAsk.portal(app);
 app.post('/api/lpstats/run', (req, res) => { const q = getQueue();

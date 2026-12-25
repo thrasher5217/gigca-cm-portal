@@ -213,3 +213,17 @@ test('weekly format bot and bot tags stay out of counts, support and cached prev
   const cached=require('../coaches-messages').humanInbox({...state,items:[{...state.items[0],text:bot},...state.items]});
   assert.equal(cached.items.length,1);
 });
+
+test('YRI coaching alerts are notification-only while active',()=>{
+  const yri={id:'yri',name:'YRI',role:'Coach',active:true};
+  assert.deepEqual(inboxCampaigns([yri]),[{id:'yri',name:'YRI',notificationsOnly:true}]);
+  assert.deepEqual(inboxCampaigns([{...yri,active:false}]),[]);
+});
+
+test('only a direct reply from Ty in the same channel resolves a coaching alert',async()=>{
+  const {message:m,pages,sync,read,advance}=setup();
+  pages.messages=[m(31,11),m(32,11),{...m(33,11,'ok',ty),replyToMessageId:id(31)},
+    {...m(34,12,'ok',ty),replyToMessageId:id(32)}];
+  advance();await sync.poll();
+  assert.deepEqual(read().state.items.map(m=>!!m.answered),[true,false]);
+});

@@ -519,6 +519,9 @@ button.pri:hover{filter:brightness(.91)}
 .glowPace span{min-width:76px;text-align:right}
 .paceTrack{height:7px;background:var(--s3);border-radius:10px;flex:1}
 .paceTrack i{display:block;background:var(--acc);height:100%;border-radius:inherit}
+.coachFlag{display:inline-flex;align-items:center;gap:4px;color:var(--red);font-size:13px;font-weight:700;white-space:nowrap}
+.coachFlag i{display:inline-grid;place-items:center;width:17px;height:17px;border-radius:50%;background:var(--red);color:white;font:800 13px/1 sans-serif}
+.coachNotice{margin-bottom:12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;overflow-wrap:anywhere}
 .paceCard .paceTrack{margin:16px 0}
 .tabs{gap:6px;border:none;padding:4px 0;scrollbar-width:thin}
 .tabs a{border:1px solid var(--line);background:var(--s1);border-radius:30px;margin:0}
@@ -570,6 +573,7 @@ button.pri:hover{filter:brightness(.91)}
 <div id="detpanel"></div>
 <script src="impact.js"></script>
 <script src="campaign-detail.js"></script>
+<script src="campaign-ranks.js" defer></script>
 <script src="campaign-cards.js"></script>
 <script src="portfolio.js"></script>
 <script src="ops-queue.js"></script>
@@ -1101,7 +1105,7 @@ function render(){
   const {v,sub}=route(), cc=camp('capcut'); try{ccPauseUi()}catch(e){}
   const badges={slack:S.slack.length+(S.dms||[]).length,coaches:(S.coachItems||[]).length};CAMPS.forEach(k=>badges[k]=waitingOn(camp(k)).length);badges.ops=opsBadge();badges.portfolio=portfolioPage.count();
   const destination=k=>CAMPS.includes(k)&&badges[k]?k+'/'+(MINE.includes(k)?'reply':tagsOf(camp(k)).length?'tagged':'inbox'):k;
-  const link=([k,l,i])=>`<a href="#${destination(k)}" class="${k===v?'on':''}">${svg(i)}${l}${badges[k]?`<span class="cnt ${(k==='ops'&&opsHot())||MINE.includes(k)||k==='slack'||k==='coaches'||(CAMPS.includes(k)&&tagsOf(camp(k)).length)?'hot':''}" ${CAMPS.includes(k)&&!MINE.includes(k)&&tagsOf(camp(k)).length?`title="${tagsOf(camp(k)).length} tagged you"`:''}>${badges[k]}</span>`:''}</a>`;
+  const link=([k,l,i])=>`<a href="#${destination(k)}" class="${k===v?'on':''}">${svg(i)}${l}${CAMPS.includes(k)?coachFlag(k):""}${badges[k]?`<span class="cnt ${(k==='ops'&&opsHot())||MINE.includes(k)||k==='slack'||k==='coaches'||(CAMPS.includes(k)&&tagsOf(camp(k)).length)?'hot':''}" ${CAMPS.includes(k)&&!MINE.includes(k)&&tagsOf(camp(k)).length?`title="${tagsOf(camp(k)).length} tagged you"`:''}>${badges[k]}</span>`:''}</a>`;
   const nC=1+CAMPS.length;
   const quick=[['today','Overview','today'],['campaigns','Campaigns','camp'],['capcut/reply','Needs reply','chat'],['capcut/videos','Reviews','film'],['brief','Daily brief','sun'],['ops','Operations','shield']];
   const current=CAMPS.includes(v)?(v==='capcut'&&(sub==='reply'||sub==='videos')?'capcut/'+(sub||'reply'):'campaigns'):v;
@@ -1243,7 +1247,7 @@ function vToday(){
 
 /* ---------- campaign pages ---------- */
 function vCampaign(id,sub){
-  const c=camp(id); if(!c)return campaignDetail.render(campaignDetail.read(id));
+  const c=camp(id); if(!c)return coachNotice(id)+campaignDetail.render(campaignDetail.read(id));
   const cap=MINE.includes(id), audits=c.coachNames.map(n=>fullAudit(c,n));
   const tabs=[...(cap?[['reply','Needs reply',replyQueue(c).length,true],...(id==='capcut'?[['videos','Videos to review',myVideos().length,true]]:[]),...(c.creators.length||newJoiners(c).length?[['new','New creators',newJoiners(c).filter(r=>r.needs&&(!WHO[id]||r.x.coach===WHO[id])).length,false]]:[])]:[...(tagsOf(c).length?[['tagged','Tagged you',tagsOf(c).length,true]]:[]),['inbox','Waiting on reply',c.unanswered.length,c.unanswered.some(u=>u.waitingMin>=900)]]),
     ['insights','Campaign details',null],['summary','Coach audit',audits.filter(a=>a.bad).length,audits.some(a=>a.bad)],['caudit','Campaign audit',null],
@@ -1251,7 +1255,8 @@ function vCampaign(id,sub){
     ['apps','Applications',(appsOf(id)||{}).pending||null,false],['fmtviews','Views by format',null],['cuts','Cut recommendations',c.creators.filter(x=>{const r=cutRec(c,x);return r&&r.level==='cut'}).length||null,true],['posts',"Didn't post",null],['warm','Warming up',c.creators.filter(x=>cstat(c,x).k==='warming').length,false],
     ...(id==='capcut'?[['approvals','Approvals',null],['scale','Offer 5/day',null],['mass','Mass message',null],['offboard','Ready to offboard',offList(c).length,offList(c).length>0]]:[]),...(cap?[['queue','Queue',null]]:[])];
   const cur=sub&&tabs.some(t=>t[0]===sub)?sub:'insights';
-  let h=(id==='capcut'?ccBanner():'')+campaignCards.group(id,tabs,cur);
+  let h=coachNotice(id)+(id==='capcut'?ccBanner():'')+campaignCards.group(id,tabs,cur);
+  if(cur==='insights')h+=`<campaign-ranks data-cid="${esc(id)}"></campaign-ranks>`;
   if(cur==='insights')h+=campaignCards.selector()+campaignCards.card(campaignCards.metric(c),true,true);
   h+=`<div class="bar" style="margin-top:-8px"><span class="hint">Analytics ${ago(c.scannedAt)} · ${id!=='yri'?'MCP messages · '+(c.messageCheckedAt?ago(c.messageCheckedAt):'no verified read yet'):'Discord audit '+(c.discordScannedAt?ago(c.discordScannedAt):'not scanned yet')}</span><span class="sp"></span>${id==='capcut'?'<button class="sm ghost" data-rescan="mine" title="Refresh CapCut via MCP">↻ My channels</button>':''}<button class="sm ghost" data-rescan="parts:dc.${id}">↻ Messages</button><button class="sm ghost" data-rescan="parts:lp.${id}">↻ Analytics</button></div>${id==='yri'&&!c.scannedAt?'<p class="hint" style="margin-top:-4px">No LaunchPoint analytics for YRI yet, so posting checks are empty. Replies come from Team Ty in the UGC University Discord.</p>':''}`;
   if(id!=='yri'&&['summary','caudit','tagged'].includes(cur))
@@ -1548,6 +1553,29 @@ function vQueue(id){
 const COKIND={update:['Update',''],mention:['@ you','red'],'your channel':['Your channel','acc'],leadership:['Leadership','amb'],question:['Unanswered question','']};
 const coGroup=it=>{const c=it.category||'';if(it.watch!==undefined)return c;const k=CAMPS.find(k=>new RegExp(NAMES[k],'i').test(c));return k?NAMES[k]:/ugc op|\bops\b|admin/i.test(c)?'Ops':c.replace(/[^\p{L}\p{N} ]/gu,'').trim()||'Other'};
 let COF='all';
+function coachRequests(id){
+  const name=oversee().find(o=>o.id===id)?.name||NAMES[id];
+  return (S.coachItems||[]).filter(m=>{
+    if(!name||coGroup(m).toLowerCase()!==name.toLowerCase()||m.answered||S.coaches?.replied?.[m.messageId])return false;
+    // The MCP feed also contains routine updates from every watched channel.
+    if(m.kind==='update'&&!/[?？]|\b(?:please|pls|can you|could you|would you|help|stuck|blocked|let me know|any update|thoughts on)\b/i.test(m.text||''))return false;
+    return sendOf({id:'coaches'},m)?.status!=='done';
+  });
+}
+function coachFlag(id,rows=coachRequests(id)){
+  if(!rows.length)return '';
+  const label=esc('Coaches · '+plural(rows.length,'message')+' needing a reply from '+[...new Set(rows.flatMap(m=>m.people?.length?m.people:[m.from]))].join(', '));
+  return `<span class="coachFlag" role="img" aria-label="${label}" title="${label}"><i>!</i>${rows.length}</span>`;
+}
+function coachNotice(id){
+  const rows=coachRequests(id), C=S.coaches;
+  const stale=S.coachesError||S.coachesStatus?.problem||!(Date.parse(C?.scannedAt)>Date.now()-600000)||
+    (C?.source==='mcp'&&(!(Date.parse(S.coachesStatus?.sidebarAt||C.mappedAt)>Date.now()-86400000)||C.missingCategories?.includes(NAMES[id])||C.unmapped));
+  if(!rows.length&&!stale)return '';
+  return `<div class="coachNotice">${rows.length?coachFlag(id,rows)+'<b>Coaches · Needs reply</b>':''}
+    ${rows.map(m=>`<a class="lk" target="_blank" rel="noopener" title="${esc(m.text||'')}" href="https://discord.com/channels/${esc(C.guildId||'1552479657566142566')}/${esc(m.channelId)}/${esc(m.messageId||'')}">${esc(m.people?.length?m.people.join(', '):m.from)} · ${esc(m.channel)} ↗</a>`).join('')}
+    ${stale?'<a class="amb" href="#coaches">Coaches coverage may be incomplete · Check sync</a>':''}</div>`;
+}
 function coachesTime(at){
   return new Date(at).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit',timeZone:'America/Chicago',timeZoneName:'short'});
 }
@@ -1735,9 +1763,10 @@ let OVF='active';
 function campOverview(){
   const all=oversee().map(o=>({o,c:camp(o.id)})), act=all.filter(r=>r.o.active), rows=(OVF==='active'?act:all).sort((a,b)=>b.o.active-a.o.active);
   return `<div class="bar" style="margin:34px 0 14px"><h2 style="margin:0">Campaign performance</h2><select class="ovsel" id="ovsel"><option value="active" ${OVF==='active'?'selected':''}>Active (${act.length})</option><option value="all" ${OVF==='all'?'selected':''}>All (${all.length})</option></select><span class="sp"></span><a class="lk" href="#settings">Edit campaigns</a></div>
+  <campaign-ranks></campaign-ranks>
   <div class="tw perf"><table><thead><tr><th>Campaign</th><th class="n">Creators</th><th class="n" title="See Campaign details for estimates and source dates">ACU</th><th class="n">${campaignCards.label()}</th><th class="n">Target</th><th class="n" title="Launchpoint Pay projections, including CM seats">Est. pay / mo</th><th class="n" title="Creators waiting in LaunchPoint's application queue">Applications</th><th class="c">Waiting</th></tr></thead><tbody>${rows.map(({o,c})=>{
     const f=campaignDetail.read(o.id).finance||{}, w=c?waitingOn(c).length:null, acu=acuOf(c);
-    return `<tr class="${o.active?'':'off'}"><td><div class="cname"><span class="clogo">${esc((o.name.match(/\p{L}|\d/u)||['?'])[0].toUpperCase())}</span>${c&&o.active?`<a href="#${o.id}">${esc(o.name)}</a>`:esc(o.name)}<span class="tag ${ROLETAG[o.role]||''}">${esc(o.role)}</span>${o.active?'':'<span class="tag">Not active</span>'}</div></td>
+    return `<tr class="${o.active?'':'off'}"><td><div class="cname"><span class="clogo">${esc((o.name.match(/\p{L}|\d/u)||['?'])[0].toUpperCase())}</span>${c&&o.active?`<a href="#${o.id}">${esc(o.name)}</a>`:esc(o.name)}${coachFlag(o.id)}<span class="tag ${ROLETAG[o.role]||''}">${esc(o.role)}</span>${o.active?'':'<span class="tag">Not active</span>'}</div></td>
       <td class="n">${c?c.creators.length:'—'}</td><td class="n" ><a class="lk" href="#${esc(o.id)}/insights">${acu}</a></td>
       <td class="n">${campaignDetail.money(campaignCards.costOf(f))}</td><td class="n">${campaignDetail.money(f.target)}</td><td class="n"><b>${campaignDetail.money(campaignDetail.read(o.id).pay?.projected)}</b></td><td class="n">${appCell(o.id)}</td>
       <td class="c">${c?`<span class="wpill ${w?'':'z'}">${w}</span>`:'—'}</td></tr>`}).join('')}</tbody></table></div>${lpDashCard()}`;
@@ -2295,13 +2324,49 @@ function opsBadge(){const w=waitingClient().filter(m=>!(clientById(m.client)||{}
 function opsHot(){return waitingClient().some(m=>!(clientById(m.client)||{}).cm&&slaDue(m.at)-Date.now()<15*6e4)||devinOver().length>0}
 
 /* --- views --- */
-const OTABS=[['highlights','Highlights'],['today','Today'],['clients','Clients'],['team','Team & strikes'],['money','Payouts'],['approvals','Approvals'],['eod','EOD report'],['playbook','Playbook']];
+const OTABS=[['highlights','Highlights'],['total','Total Launchpoint Operations'],['today','Today'],['clients','Clients'],['team','Team & strikes'],['money','Payouts'],['approvals','Approvals'],['eod','EOD report'],['playbook','Playbook']];
+let totalData, totalBusy=false, totalFailed=false, totalNext=0;
+async function refreshTotal(){
+  if(totalBusy||Date.now()<totalNext)return;
+  totalBusy=true;
+  try{
+    const r=await fetch('api/operations-total',{cache:'no-store'});
+    if(!r.ok)throw Error();
+    const data=await r.json();
+    if(!data.at)throw Error();
+    totalData=data;totalFailed=false;
+  }catch{totalFailed=true}
+  finally{
+    totalBusy=false;totalNext=Date.now()+55000;
+    const panel=$('#totalPanel');
+    if(panel)panel.innerHTML=totalContent();
+  }
+}
+function oTotal(){
+  refreshTotal();
+  return `<section id="totalPanel" aria-live="polite">${totalContent()}</section>`;
+}
+function totalContent(){
+  const d=totalData, cash=n=>Number.isFinite(n)?(n/100).toLocaleString('en-US',{style:'currency',currency:'USD',maximumFractionDigits:0}):'—';
+  const pct=n=>Number.isFinite(n)?(n*100).toFixed(1)+'%':'—';
+  const list=(rows,empty,renderRow)=>!rows?'<p class="amb">Data unavailable</p>':rows.length?'<div class="card">'+rows.map(renderRow).join('')+'</div>':'<p class="hint">'+empty+'</p>';
+  return `<h2>Total Launchpoint Operations</h2>
+    <p class="hint">Internal only · Launchpoint · Checks every minute while open${d?' · Last read '+esc(new Date(d.at).toLocaleString()):''}</p>
+    ${totalFailed||d&&Date.now()-Date.parse(d.at)>120000?'<p class="sample">Finance refresh unavailable. '+(d?'Showing the last successful read.':'Totals and alerts are unknown.')+'</p>':!d?'<p class="hint">Checking Launchpoint…</p>':''}
+    <h2>Total ${esc(d?.period||'')}</h2>
+    <div class="kpis">${kpi(cash(d?.revenue),'Delivered revenue')}${kpi(cash(d?.cost),'Delivery costs')}${kpi(cash(d?.profit),'Gross profit',d?.profit<0?'red':'')}${kpi(pct(d?.margin),'Margin',d?.margin<=0&&Number.isFinite(d?.margin)?'red':'')}</div>
+    <p class="hint">Month to date (ET) · Delivery costs equal delivered revenue less gross profit. Delivery data updated ${d?.deliveredAt?esc(new Date(d.deliveredAt).toLocaleString()):'at an unknown time'}.</p>
+    <h2>Major invoices</h2><p class="hint">Unpaid invoices of $10,000 or more, plus all overdue invoices</p>
+    ${list(d?.invoices,'No qualifying open invoices.',x=>`<div class="bar"><b>${esc(x.name)}</b><span class="tag ${x.overdue?'red':''}">${x.overdue?'Overdue':'Open'}</span><span class="hint">Due ${esc(x.due||'unknown')}</span><span class="sp"></span><b>${cash(x.balance)}</b></div>`)}
+    <h2>Major margin fires</h2><p class="hint">Client losses or gross margins below 10%</p>
+    ${list(d?.fires,'No qualifying margin alerts.',x=>`<div class="bar"><b>${esc(x.name)}</b><span class="tag red">${pct(x.margin)}</span><span class="sp"></span><b>${cash(x.profit)}</b></div>`)}`;
+}
 function vOps(sub){
   const cur=OTABS.some(t=>t[0]===sub)?sub:'highlights', wc=waitingClient().filter(m=>!(clientById(m.client)||{}).cm).length;
   const cnt={clients:wc,approvals:devinOver().length+opsArr('gated').filter(g=>!g.yes&&!g.declined&&!g.doneAt).length,team:actionsDue().length};
   let h=`<div class="tabs">${OTABS.map(([k,l])=>`<a href="#ops/${k}" class="${k===cur?'on':''}">${l}${cnt[k]?`<span class="cnt ${k==='clients'||k==='approvals'?'hot':''}">${cnt[k]}</span>`:''}</a>`).join('')}</div>`;
   h+=`<div class="bar" style="margin-top:-8px"><span class="hint">Eastern <b data-etclock="1">${etTime(Date.now())}</b> · Central ${ctTime(Date.now())} · All SOP times are Eastern</span><span class="sp"></span>${live?'':'<span class="hint">Preview: changes are not saved</span>'}</div>`;
-  return h+({highlights:oHighlights,today:oToday,clients:oClients,team:oTeam,money:oMoney,approvals:oApprovals,eod:oEod,playbook:oPlaybook}[cur])();
+  return h+({highlights:oHighlights,total:oTotal,today:oToday,clients:oClients,team:oTeam,money:oMoney,approvals:oApprovals,eod:oEod,playbook:oPlaybook}[cur])();
 }
 function schedToday(){const n=Date.now(),d=etDate(n),dow=etDow(n),M=opsObj('meet'),ev=[];
   ev.push({t:etAt(d,9,0),l:'Morning: internal dashboard for every campaign, overnight digest and Operations Bot alerts, catch up on coaches, review yesterday\'s coach performance',end:etAt(d,10,0)});

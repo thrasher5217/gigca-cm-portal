@@ -49,7 +49,7 @@ const campaignCards=(()=>{
     const dates=[m.periods?.day&&Number.isFinite(cost)?'CPM through '+stamp(Date.parse(m.periods.day+'T12:00Z')-(selected==='yesterday'?86400000:0)):'',m.periods?.day&&Number.isFinite(spend)?'Spend '+stamp(m.periods.day+'T12:00Z'):'',m.at?'Accounting '+stamp(m.at):''].filter(Boolean);
     const legend=[m.delayed?'Refresh delayed':'',note,...dates].filter(Boolean).join(' · ');
     return `<article class="moneyCard ${hero?'focusCard':''}"><a class="moneyMain" href="#${detail?'campaigns':esc(c.id)+'/insights'}">
-      <div class="moneyTop"><b>${esc(c.name)}</b>${status?`<span class="moneyStatus ${status==='Paused'?'':over?'above':'within'}">${status}</span>`:''}<span>${detail?'All campaigns ↗':'↗'}</span></div>
+      <div class="moneyTop"><b>${esc(c.name)}</b>${typeof coachFlag==="function"?coachFlag(c.id):""}${status?`<span class="moneyStatus ${status==='Paused'?'':over?'above':'within'}">${status}</span>`:''}<span>${detail?'All campaigns ↗':'↗'}</span></div>
       <div class="moneyBody">
         <div class="moneyCpm"><span>${m.period} CPM</span><strong>${cash(cost)}</strong><span>Target <b>${cash(target)}</b></span></div>
         <div class="moneyBudget">${ring(ratio)}<div><span>${month} · Campaign spend</span>
