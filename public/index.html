@@ -584,6 +584,7 @@ button.pri:hover{filter:brightness(.91)}
 <script src="campaign-detail.js"></script>
 <script src="campaign-ranks.js" defer></script>
 <script src="system-health.js"></script>
+<script src="creator-progress.js"></script>
 <script src="measurement.js"></script>
 <script src="coach-cards.js"></script>
 <script src="campaign-cards.js"></script>
@@ -2702,6 +2703,10 @@ document.addEventListener('click',async e=>{const t=e.target.closest('[data-opco
 });
 
 function vCreators(){
+  if(!route().sub)return progressCards();
+  const [id,flag]=route().sub.split('/');
+  F={camp:CAMPS.includes(id)?id:'all',flag:flag||'all'};
+
   const FL=[['all','All'],['missed','Missed yesterday'],['idle3','3+ days idle'],['today','No post today'],['warming','Warming up'],['rewarm','Rewarming'],['noposts','No first post'],['health','Red health'],['nodiscord','Not in Discord'],['lowviews','Low views'],['cut','Recommend cut'],['cutwatch','Watch (cut)'],['scale','Offer 5/day']];
   let rows=all().filter(r=>F.camp==='all'||r.c.id===F.camp);
   const count=k=>{
@@ -2709,9 +2714,14 @@ function vCreators(){
     if(field&&!rows.some(r=>r.x.accounts?.some(a=>a[field]!=null)))return 'Not measured';
     return k==='all'?rows.length:rows.filter(r=>has(r,k)).length;
   };
-  const shown=rows.filter(r=>F.flag==='all'||has(r,F.flag)).sort((a,b)=>b.f.length-a.f.length||(b.x.cpm||0)-(a.x.cpm||0));
-  return `<div class="bar"><div class="seg">${[['all','All campaigns'],...S.campaigns.map(c=>[c.id,c.name])].map(([k,l])=>`<span class="${F.camp===k?'on':''}" data-fc="${esc(k)}">${esc(l)}</span>`).join('')}</div></div>
-  <div class="bar"><div class="seg">${FL.map(([k,l])=>`<span class="${F.flag===k?'on':''}" data-ff="${k}">${l}<i>${count(k)}</i></span>`).join('')}</div></div>
+  const measured=F.camp!=='all'&&categories.some(([k])=>k===F.flag);
+  const match=measured?new Set(progressGroups(camp(F.camp)||{} )[F.flag]?.items):null;
+  const shown=rows.filter(r=>match?match.has(r.x):F.flag==='all'||has(r,F.flag)).sort((a,b)=>b.f.length-a.f.length||(b.x.cpm||0)-(a.x.cpm||0));
+  const flagsMenu=[...FL,...categories.filter(([k])=>!FL.some(([f])=>f===k))];
+  return `<div class="bar"><a href="#creators" class="lk">← Progress</a>
+    <select id="rosterCampaign" aria-label="Campaign">${[['all','All campaigns'],...S.campaigns.map(c=>[c.id,c.name])].map(([k,l])=>`<option value="${esc(k)}" ${k===F.camp?'selected':''}>${esc(l)}</option>`).join('')}</select>
+    <select id="rosterFlag" aria-label="Category">${flagsMenu.filter(([k])=>F.camp!=='all'||FL.some(([f])=>f===k)).map(([k,l])=>`<option value="${esc(k)}" ${k===F.flag?'selected':''}>${esc(l)}${count(k)==='Not measured'?' · Not measured':''}</option>`).join('')}</select>
+    <b>${plural(shown.length,'match')}</b></div>
   <div class="tw"><table><thead><tr><th>Creator</th><th>Campaign</th><th>Coach</th><th class="n">CPM 7d</th><th class="n">All-time</th><th class="n">Today</th><th class="n">Yest.</th><th class="n">7d</th><th class="n">Replies</th><th>Accounts</th><th>Flags</th></tr></thead><tbody>
   ${shown.map(({c,x,f})=>`<tr><td><b>${esc(x.name)}</b> <span class="faint">${esc(x.handle)}</span></td><td class="mute">${esc(c.name)}</td><td class="mute">${esc(x.coach)}</td><td class="n ${x.cpm==null||!c.targetCpm?'':x.cpm>c.targetCpm?'red':'grn'}">${x.cpm==null&&x.views7d>0?'Spend unavailable':money(x.cpm)}</td><td class="n ${x.cpmAllTime==null||!c.targetCpm?'':x.cpmAllTime>c.targetCpm?'red':'grn'}">${x.cpmAllTime==null&&x.viewsAllTime>0?'Spend unavailable':money(x.cpmAllTime)}</td><td class="n">${x.postsToday}/${x.expectedPerDay}</td><td class="n">${x.postsYesterday}</td><td class="n">${x.posts7d}</td><td class="n">${x.responseRate==null?'—':x.responseRate+'%'}</td><td>${(x.accounts||[]).map(a=>`<span class="tag ${a.avgViews!=null?(a.avgViews<T.lowViews?'red':''):({red:'red',amber:'amb',green:'grn'}[a.health]||'')}" title="${esc(a.handle)}${a.health?' · health '+a.health:''}">${esc(a.platform.slice(0,2))}${a.avgViews!=null?' '+fmtN(a.avgViews):''}</span>`).join(' ')}</td><td class="wrapc">${f.map(g=>`<span class="tag ${g.c}">${esc(g.t)}</span>`).join(' ')}</td></tr>`).join('')||'<tr><td colspan="11" class="faint">Nobody matches.</td></tr>'}</tbody></table></div>
   <h2>Cut recommendations</h2><div class="card"><div class="bar">
@@ -2991,7 +3001,9 @@ document.addEventListener('click',async e=>{
 });
 document.addEventListener('change',e=>{
   const t=e.target,d=t.dataset||{};
-  if(t.id==='mm_tpl')$('#mm_text').value=TEMPLATES[t.value].text;
+  if(t.id==='rosterCampaign')location.hash='creators/'+t.value+'/all';
+  else if(t.id==='rosterFlag')location.hash='creators/'+F.camp+'/'+t.value;
+  else if(t.id==='mm_tpl')$('#mm_text').value=TEMPLATES[t.value].text;
   else if(t.id==='sortsel'){SORT=t.value;render()}
   else if(t.id==='ovsel'){OVF=t.value;render()}
   else if(t.id==='askc'){ASKC=t.value}
