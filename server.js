@@ -170,9 +170,20 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
   // Replies to send go first: they're quick. A waiting scan is picked up on the next poll, 30 seconds later.
   for(const job of q){
     if(job.status!=='pending')continue;
-    if((job.type==='discord_send'&&job.live&&!allowedPending(job))||(job.type==='approve_videos'&&capcutStopped())){
+    if((job.type==='discord_send'&&job.live&&!allowedPending(job))||(job.type==='approve_videos'&&capcutStopped(job.source))){
       job.status='cancelled';job.finishedAt=now;job.detail='Campaign paused or recipient no longer eligible';
       writeJson(QUEUE,q);
+      if(job.type==='discord_send'&&job.campaign==='capcut'){
+        if(job.source==='auto welcome'){
+          const sent=readJson(WELCOMES,{});delete sent[job.channelId];writeJson(WELCOMES,sent);
+        }else if(/^check-in:/.test(job.source)){
+          const n=readJson(NUDGES,{});
+          if(n.sent?.[job.channelId]){
+            delete n.sent[job.channelId][/didn't post/.test(job.source)?'nopost':'formats'];
+            writeJson(NUDGES,n);
+          }
+        }
+      }
     }
   }
   const sends = q.filter(a => a.type === 'discord_send' && a.live && a.status === 'pending').slice(0, 10);
@@ -866,8 +877,8 @@ const policy=require('./campaign-policy');
 function suspended(c,card){
   return !c||c.paused===true||c.lifecycleState==='paused'||(card||portfolio.financials()[c.id])?.state==='paused';
 }
-function capcutStopped(){
-  return ccPaused()||suspended(getState().campaigns?.find(c=>c.id==='capcut'));
+function capcutStopped(source){
+  return policy.stopped(suspended(getState().campaigns?.find(c=>c.id==='capcut')),ccPaused(),source);
 }
 function recipientCheck(c){
   if(suspended(c))return ()=>true;
@@ -1466,7 +1477,7 @@ function tyChannels() {
   return { guildId: String((c && c.guildId) || '1569756845319520387'), channels: Object.entries(ch).filter(([id, v]) => !v.general && /^Ty\b/i.test(v.coach || '') && /^\d{15,22}$/.test(id)).map(([id, v]) => ({ id, name: v.name })) };
 }
 function queueVideoApprovals(source) {
-  if(capcutStopped())return {error:'CapCut is paused or unavailable'};
+  if(capcutStopped(source))return {error:'CapCut is paused or unavailable'};
   const q = getQueue();
   if (q.some(a => a.type === 'approve_videos' && ['pending', 'running'].includes(a.status))) return { error: 'already queued' };
   const t = tyChannels(); if (!t.channels.length) return { error: 'no channels for your creators yet: run a CapCut Discord scan first' };

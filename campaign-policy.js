@@ -78,4 +78,7 @@ function prepare(c,card={},prefs={},roster,aliases,cm){
   }else c.cpmSource='Launchpoint posts';
   return c;
 }
-module.exports={prepare,people,settings,key};
+function stopped(campaignPaused,automationPaused,source){
+  return campaignPaused||(automationPaused&&source!=='pressed Approve now');
+}
+module.exports={prepare,people,settings,key,stopped};

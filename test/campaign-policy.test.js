@@ -35,3 +35,12 @@ test('linked IDs unify different staff display names without collapsing unrelate
  assert.equal(c.creators[1].lpCoach,'Sample Coach');
  assert.equal(c.discord.channels.a.coach,'Sample Coach');
 });
+test('manual video approvals respect campaign pause, scheduled work also respects automation pause',()=>{
+ const {stopped}=require('../campaign-policy');
+ for(const source of ['pressed Approve now','11 PM run',undefined]){
+   assert.equal(stopped(true,false,source),true);
+   assert.equal(stopped(true,true,source),true);
+   assert.equal(stopped(false,true,source),source!=='pressed Approve now');
+   assert.equal(stopped(false,false,source),false);
+ }
+});
