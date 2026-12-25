@@ -309,3 +309,30 @@ document.addEventListener('click',e=>{
   if(row){row.open=true;row.querySelector('summary').focus()}
  }else root.querySelector(b.dataset.dim?'[aria-pressed=true]':'.diagnosisRow summary')?.focus({preventScroll:!!b.dataset.dim});
 });
+
+function teamReviewPanel(){
+ const mode=filters().get('review');
+ const labels={overdue:'Overdue',due:'Due today',proofNeeded:'Needs proof',strikes:'3+ strikes'};
+ if(!Object.hasOwn(labels,mode))return '';
+ const today=etDate(Date.now()),groups=weeklyAudit.teamReview(OPS,today);
+ const rows=groups[mode];
+ const campaign=id=>id?esc(ON(id)):'Operations';
+ const taskCard=({task:t,index:i})=>{
+  const link=followSuggestions.source(t.source)&&!t.source.toLowerCase().includes('notes.granola.ai')?
+   '<a class="lk" href="'+esc(t.source)+'" target="_blank" rel="noopener noreferrer">Source ↗</a>':'';
+  return '<article class="card"><div class="bar"><b>'+esc(t.owner||'Unassigned')+'</b><span class="hint">'+campaign(t.camp)+'</span>'+link+'</div>'+
+   '<p>'+esc(t.task||'Missing task')+'</p>'+
+   '<div class="bar">'+(t.done?'<span>Completed · '+(t.doneAt?esc(coachesTime(t.doneAt)):'Time unavailable')+'</span>':
+   '<label>Due (ET) '+oin('actions.'+i+'.due','','','date')+'</label>')+ock('actions.'+i+'.done','Done')+'</div>'+
+   taskProof(t,i)+'</article>';
+ };
+ const strikeCard=({name,records})=>'<article class="card"><b>'+esc(name)+' · '+plural(records.length,'strike')+'</b>'+
+  records.map(s=>'<p><small>'+esc(s.date)+' · '+campaign(s.camp)+'</small><br>'+esc(s.trig||'Trigger not recorded')+
+   '<br><span class="hint">'+esc(s.step||'Action step not recorded')+'</span></p>').join('')+'</article>';
+ return '<section class="teamReview"><div class="bar"><h2>Team follow-ups</h2><a class="lk" href="#ops/team">Full Team page →</a></div>'+
+  '<p class="hint">Team log · '+(S.ops?.updatedAt?esc(coachesTime(S.ops.updatedAt)):'Update time unavailable')+' · '+today+' ET</p>'+
+  '<div class="bar reviewLinks" role="navigation" aria-label="Team reviews">'+Object.entries(labels).map(([key,label])=>
+   '<a class="lk" href="#ops/team?review='+key+'" '+(mode===key?'aria-current="page"':'')+'>'+label+' · '+groups[key].length+'</a>').join('')+'</div>'+
+  '<p class="hint">'+({overdue:'Oldest deadlines first. Add proof before marking done or return to Needs proof.',due:'Open commitments due today in Eastern time.',proofNeeded:'Completed tasks without a supported result link.',strikes:'Current month across all campaigns. Overturned strikes are excluded. Review the records before escalating.'})[mode]+'</p>'+
+  (rows.length?rows.map(mode==='strikes'?strikeCard:taskCard).join(''):'<p>No matching records in the Team log.</p>')+'</section>';
+}

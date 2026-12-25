@@ -43,6 +43,30 @@ const weeklyAudit=(()=>{
   if(!delta)return 'unchanged';
   return (delta>0?'+':'−')+(unit==='$'?'$'+Math.abs(delta).toFixed(2):Math.abs(delta).toLocaleString('en-US'));
  }
- return {commitments,proof,period,change};
+ function teamReview(ops,today){
+  const actions=Array.isArray(ops?.actions)?ops.actions:[];
+  const overdue=[],due=[],proofNeeded=[],byPerson=new Map();
+  actions.forEach((task,index)=>{
+   if(!task)return;
+   const entry={task,index};
+   if(task.done){
+    if(!proof(task.proof))proofNeeded.push(entry);
+   }else if(date(task.due)){
+    if(task.due<today)overdue.push(entry);
+    if(task.due===today)due.push(entry);
+   }
+  });
+  overdue.sort((a,b)=>a.task.due.localeCompare(b.task.due));
+  for(const strike of Array.isArray(ops?.strikes)?ops.strikes:[]){
+   const name=String(strike?.who||'').trim().replace(/\s+/g,' '),key=name.toLowerCase();
+   if(!name||strike.void||!date(strike.date)||strike.date>today||strike.date.slice(0,7)!==today.slice(0,7))continue;
+   if(!byPerson.has(key))byPerson.set(key,{name,records:[]});
+   byPerson.get(key).records.push(strike);
+  }
+  const strikes=[...byPerson.values()].filter(x=>x.records.length>=3).sort((a,b)=>b.records.length-a.records.length);
+  for(const x of strikes)x.records.sort((a,b)=>b.date.localeCompare(a.date));
+  return {overdue,due,proofNeeded,strikes};
+ }
+ return {commitments,proof,period,change,teamReview};
 })();
 if(typeof module!=='undefined')module.exports=weeklyAudit;

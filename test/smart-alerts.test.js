@@ -18,3 +18,19 @@ test('alerts require actual crossings, open overdue dates and three current nonv
  for(const value of [4.5,null,undefined]){c.previousRollingCpm=value;assert.deepEqual(run().crossings,[])}
  c.previousRollingCpm=3;c.paused=true;assert.deepEqual(run().crossings,[]);
 });
+test('Team review matches alert counts and keeps original task indices after sorting',()=>{
+ const {teamReview}=require('../public/weekly-audit');
+ const ops={actions:[{due:'2026-02-30'},{due:'2026-12-24'},{due:'2026-12-21'},
+  {due:opts.today},{done:true},{done:true,proof:'https://www.notion.so/result'}],
+  strikes:['Sample Name',' sample  name ','SAMPLE NAME'].map(who=>({who,date:opts.today}))};
+ for(const date of ['2026-11-30','2026-12-26','2026-12-00'])ops.strikes.push({who:'Sample Name',date});
+ const q=teamReview(ops,opts.today),a=smartAlerts({campaigns:[],ops},opts);
+ assert.deepEqual(q.overdue.map(x=>x.index),[2,1]);
+ assert.deepEqual(q.due.map(x=>x.index),[3]);
+ assert.deepEqual(q.proofNeeded.map(x=>x.index),[4]);
+ assert.equal(q.strikes[0].records.length,3);
+ assert.equal(a.strikes,q.strikes.length);
+ assert.equal(a.late,q.overdue.length);
+ assert.equal(a.oldest,'2026-12-21');
+ assert.ok(!JSON.stringify(a).includes('Sample'));
+});

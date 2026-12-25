@@ -184,6 +184,30 @@ const assert=require('node:assert/strict');
    assert.equal(await page.inputValue('#followForm [name=camp]'),'capcut');
    assert.ok(await page.locator('dialog[open]').evaluate(d=>d.scrollWidth<=d.clientWidth+1));
    await page.keyboard.press('Escape');
+   await page.evaluate(()=>{
+    const today=etDate(Date.now());
+    OPS.actions=[{task:'Due now',due:today},{task:'Later deadline',due:addDay(today,-1)},
+     {task:'First deadline',due:addDay(today,-2),source:'https://notes.granola.ai/d/12345678-1234-1234-1234-123456789012'}];
+    OPS.strikes=Array.from({length:3},()=>({who:'Sample',date:today,trig:'Review sample'}));
+    S.today={alerts:{oldest:addDay(today,-2),late:2,strikes:1}};
+    window.history.replaceState(null,'','#today');render();
+   });
+   await page.click('.priorityLink[href="#ops/team?review=overdue"]');
+   const review=page.locator('.teamReview');
+   await review.waitFor();
+   assert.equal(await review.locator('article').count(),2);
+   assert.match(await review.locator('article').first().innerText(),/First deadline/);
+   assert.equal(await review.locator('a[href*="granola"]').count(),0);
+   assert.ok(await review.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+   await review.locator('article').first().locator('input[type=checkbox]').check();
+   await page.waitForFunction(()=>document.querySelectorAll('.teamReview article').length===1);
+   assert.deepEqual(await page.evaluate(()=>OPS.actions.map(x=>!!x.done)),[false,false,true]);
+   await review.locator('[href$="review=proofNeeded"]').click();
+   await review.locator('[aria-current=page][href$="review=proofNeeded"]').waitFor();
+   assert.match(await review.innerText(),/First deadline/);
+   await review.locator('[href$="review=strikes"]').click();
+   await review.locator('[aria-current=page][href$="review=strikes"]').waitFor();
+   assert.match(await review.innerText(),/Sample · 3 strikes/);
    assert.deepEqual(errors,[]);
    await page.close();
   }

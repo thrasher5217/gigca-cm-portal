@@ -71,3 +71,9 @@ body{font-variant-numeric:tabular-nums}
 .impactTrack{height:6px;background:var(--line);border-radius:4px}
 .impactTrack i{display:block;height:100%;border-radius:4px;background:currentColor}
 @media(max-width:550px){.diagnosisPair{grid-template-columns:1fr}.diagnosisRow summary{grid-template-columns:minmax(0,1fr) 18% 74px;font-size:13px;gap:6px}}
+.teamReview{max-width:850px;overflow-wrap:anywhere}
+.teamReview .reviewLinks a{padding:8px 12px;border-radius:9px;border:1px solid var(--line)}
+.teamReview .reviewLinks a[aria-current]{background:var(--green,#74c696);color:#081610}
+.teamReview article{margin:10px 0}
+.teamReview .bar{flex-wrap:wrap}
+.teamReview input{max-width:100%}

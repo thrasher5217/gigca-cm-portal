@@ -19,8 +19,8 @@ function vToday(){
     const c=S.campaigns.find(c=>c.id===id);
     if(c)alert(id+'/insights',c.name+' crossed target',money(c.cpm),'7-day CPM vs '+money(c.targetCpm)+' · At or below target yesterday · Launchpoint '+age(c.cpmAt));
   }
-  if(a.late)alert('ops/team','Overdue commitments',a.late,'Oldest due '+a.oldest+' ET · Team log '+age(a.updated));
-  if(a.strikes)alert('ops/team','People at 3+ strikes',a.strikes,'Current month · Team log '+age(a.updated));
+  if(a.late)alert('ops/team?review=overdue','Overdue commitments',a.late,'Oldest due '+a.oldest+' ET · Team log '+age(a.updated));
+  if(a.strikes)alert('ops/team?review=strikes','People at 3+ strikes',a.strikes,'Current month · Team log '+age(a.updated));
   const links=list=>list.map(a=>`<a class="priorityLink" href="#${esc(a.href)}"><span><b>${esc(a.name)}</b><small>${esc(a.detail)}</small></span><strong>${esc(String(a.n??'—'))}</strong><span>→</span></a>`).join('');
   const open=$('#routineSummary')?.open||(!$('#routineSummary')&&!urgent.length);
   return `<section class="todayFocus"><div class="glowHead"><h1>Today</h1><span>${esc($('#pdate').textContent)}</span></div>

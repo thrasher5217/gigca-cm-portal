@@ -21,13 +21,7 @@ function smartAlerts(s,{now,today,due,hash}){
         consider('s:'+m.channel+':'+(m.lastAt||'')+':'+hash(m.text),Date.parse(m.lastAt));
     }
   }
-  const strikes=new Map();
-  for(const x of list(ops.strikes)){
-    const name=String(x.who||'').trim().toLowerCase();
-    if(!name||x.void||!/^\d{4}-\d\d-\d\d$/.test(x.date)||x.date>today||!x.date.startsWith(today.slice(0,7)))continue;
-    strikes.set(name,(strikes.get(name)||0)+1);
-  }
-  const late=list(ops.actions).filter(a=>!a.done&&/^\d{4}-\d\d-\d\d$/.test(a.due)&&a.due<today);
+  const {strikes,overdue}=require('./public/weekly-audit').teamReview(ops,today);
   const failed=new Set();
   if(s.mcpConfigured){
     if(s.scanStatus?.lpFailures?.length||s.scanStatus?.lpError&&Date.parse(s.scanStatus.lpError)> (Date.parse(s.scanStatus.lpAt)||0))failed.add('Analytics');
@@ -40,7 +34,7 @@ function smartAlerts(s,{now,today,due,hash}){
     Number.isFinite(c.previousRollingCpm)&&c.previousRollingCpm<=c.targetCpm&&Number.isFinite(c.cpm)&&
     c.cpm>c.targetCpm&&!s.scanStatus?.lpFailures?.includes(c.id)).map(c=>c.id);
   return {clients:deadlines.length,earliest:deadlines.length?Math.min(...deadlines):null,
-    strikes:[...strikes.values()].filter(n=>n>=3).length,late:late.length,oldest:late.map(x=>x.due).sort()[0],
+    strikes:strikes.length,late:overdue.length,oldest:overdue[0]?.task.due,
     failed:[...failed],crossings,updated:ops.updatedAt};
 }
 module.exports={smartAlerts};
