@@ -181,7 +181,7 @@ async function applicationPage(id, params) {
 async function applications(programId,previous={}) {
   const pageAll = async (params, maxPages) => { const out = []; let page = 1, total = 0;
     for (;;) { const j = await applicationPage(programId, { ...params, page, limit: mini ? 50 : 100 }); total = j.total || 0; out.push(...(j.data || []));
-      if (page >= (j.totalPages || Math.ceil(total / 100) || 1) || page >= maxPages*(mini?2:1) || !(j.data || []).length) break; page++; }
+      if (page >= (j.totalPages || Math.ceil(total / (mini?50:100)) || 1) || page >= maxPages*(mini?2:1) || !(j.data || []).length) break; page++; }
     return { list: out, total }; };
   const slim = a => ({ name: a.creatorName || 'Unknown', creatorId: a.creatorId, handles: (a.handles || []).filter(h => h.platform !== 'discord').slice(0, 3).map(h => h.platform + ' @' + h.handle),
     submittedAt: a.submittedAt ? new Date(a.submittedAt).toISOString() : null, decidedAt: a.decidedAt ? new Date(a.decidedAt).toISOString() : null, video: a.applicationVideoUrl || null });
@@ -191,7 +191,7 @@ async function applications(programId,previous={}) {
   if(pend.total && (!P.length || !P[0].submittedAt)) throw Error('Missing pending application date');
   const pending={checkedAt:new Date().toISOString(),pending:pend.total,pendingAll:pendAll,
     pendingIncomplete:P.length!==pend.total,oldestPendingAt:P.length?new Date(P[0].submittedAt).toISOString():null,
-    newestPendingAt:P.length?new Date(P[P.length-1].submittedAt).toISOString():null,queue:P.slice(0,25).map(slim)};
+    newestPendingAt:P.length?new Date(P[P.length-1].submittedAt).toISOString():null,queue:P.map(slim)};
   let appr,rej;
   try {
     appr=await pageAll({status:'approved'},10);
@@ -233,7 +233,7 @@ async function relayFormats(programs) {
       const list = await pages(p => read('list_relay_formats', programId, p), mini ? 10 : 100);
       out.campaigns[cid] = { name, formats: list.map(f => {
         const ae = f.layout && f.layout.autoEdit, inc = f.included || {};
-        return { id: f.id, name: f.name || '(untitled format)', status: f.status, shownInApp: !!f.shownInApp, setupComplete: f.setupComplete, setupIssues: f.setupIssues || [],
+        return { id: f.id, name: f.name || '(untitled format)', status: f.status, shownInApp: f.shownInApp??null, notionStatus:f.notionStatus??null, setupComplete: f.setupComplete, setupIssues: f.setupIssues || [],
           delivered: f.deliveredPackageCount || 0, verified: f.verifiedPostCount || 0, editedAt: f.lastEditedAt ? new Date(f.lastEditedAt).toISOString() : null,
           editedBy: f.lastEditedBy ? f.lastEditedBy.name || (f.lastEditedBy.type === 'api_key' ? 'API key' : f.lastEditedBy.type === 'system' ? 'System' : null) : null,
           mode: f.layout ? f.layout.editingMode || null : null, canvas: ae && ae.canvas ? `${ae.canvas.width}×${ae.canvas.height}` : null,

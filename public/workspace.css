@@ -1,0 +1,39 @@
+body{font-variant-numeric:tabular-nums}
+:focus-visible{outline:3px solid var(--acc2)!important;outline-offset:3px}
+.areaBar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:16px}
+.areaBar a,.results a{display:block;border-radius:9px;padding:9px 12px;text-decoration:none;color:var(--t2)}
+.areaBar a:hover,.results a:hover,.areaBar [aria-current],.triList [aria-current],.seg>span.on,#quicknav a[aria-current=page]{background:var(--s3)!important;color:var(--text)!important;box-shadow:inset 0 0 0 1px var(--line)}
+.sopLink{margin-left:auto}
+#quicknav{min-width:0;overflow:auto}
+#quicknav a{flex-shrink:0}
+#quicknav a svg{display:none}
+#view #respbar{position:relative!important;inset:auto;height:24px;border-radius:10px;overflow:hidden;margin:18px 0}
+.tri{display:grid;grid-template-columns:minmax(210px,32%) minmax(0,1fr);gap:16px;align-items:start}
+.triList,#rosterWindow{max-height:65vh;overflow:auto;border:1px solid var(--line);border-radius:14px}
+.triList a{display:block;padding:14px;border-bottom:1px solid var(--line);text-decoration:none;color:var(--text);overflow-wrap:anywhere}
+.triList small,.triList span{display:block;margin-top:6px;color:var(--t2);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.tri article{min-width:0;overflow-wrap:anywhere}
+.tri textarea{width:100%}
+.workDialog{border:1px solid var(--line);border-radius:16px;background:var(--s2,#14201d);color:var(--text);width:min(590px,90vw);max-height:80vh;padding:20px}
+.workDialog::backdrop{background:#0008}
+.sidePanel{margin-right:0;height:100%;max-height:100%;border-radius:0}
+.rosterLine{width:100%;display:grid;grid-template-columns:1.2fr 1fr 1.4fr 1fr;gap:10px;align-items:center;text-align:left;height:76px;padding:10px;background:none;border:none;border-radius:0;border-bottom:1px solid var(--line)}
+.rosterLine>*{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#rosterWindow>.rosterLine{height:44px;background:var(--s2,#172521);position:sticky;top:0;z-index:1}
+.compare th{position:sticky;top:0}
+#askWork[hidden],[hidden]{display:none!important}
+.miniStrip{display:flex;gap:8px;overflow:auto;margin:16px 0}
+.miniStrip a{display:grid;gap:6px;min-width:155px;padding:14px;border:1px solid var(--line);border-radius:12px;text-decoration:none;color:var(--text)}
+.miniStrip small{color:var(--t2)}
+@media(max-width:760px){
+ .tri{grid-template-columns:100%}.triList{max-height:210px}
+ .top{gap:4px!important}.top .crumb,.top .glowBrand,#quicknav{display:none!important}
+ .top button{min-width:40px;padding:6px!important}
+ .areaBar{flex-wrap:nowrap;overflow:auto}.areaBar a{white-space:nowrap;display:flex;align-items:center}
+ button,select,.areaBar a,.seg>span,.actions a{min-height:44px!important}
+ .rosterLine{grid-template-columns:1fr 1fr;gap:4px;font-size:12px}
+ #rosterWindow>.rosterLine{height:60px}
+ .compare tr,.compare td{display:block;white-space:normal}.compare thead{display:none}
+ .compare td{display:flex;justify-content:space-between}.compare td:before{content:attr(data-label);color:var(--t2)}
+ .tri .actions,.mmsend{position:sticky;bottom:0;z-index:2;background:var(--s2,#172521)}
+}

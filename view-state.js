@@ -10,7 +10,7 @@ function overview(s,hash){
     const waiting=mine?(c.id==='yri'&&!own.length?all:own):all;
     const tags=(c.tagged||[]).filter(pending).filter(u=>!waiting.some(m=>m.channelId===u.channelId));
     const messages=[...waiting,...tags];
-    return {...pick(c,'id name paused messageCheckedAt discordScannedAt scannedAt cpm targetCpm cpmAt targetSource'),
+    return {...pick(c,'id name paused messageCheckedAt discordScannedAt scannedAt cpm trend budgetUsed targetCpm cpmAt targetSource'),
       open:messages.length,oldest:messages.map(m=>m.startAt||m.lastAt).filter(Boolean).sort()[0],
       blockers:c.bottlenecks?.evidence?.filter(e=>!e.stale).length};
   });
@@ -55,7 +55,7 @@ function project(s,view,hash){
     s.applications={[view]:s.applications?.[view]};
     delete s.discordInbox;
   }
-  if(!['today','brief','ops','calendar'].includes(view))delete s.calendar;
+  if(!['today','brief','ops','calendar','audits'].includes(view))delete s.calendar;
   if(!['today','brief','ops','settings'].includes(view))delete s.brief;
   if(!['formats','ops','settings'].includes(view)&&!selected)delete s.formats;
   if(['coaches','reports','health','slack','calendar','settings','formats'].includes(view))

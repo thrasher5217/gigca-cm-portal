@@ -911,7 +911,7 @@ const viewState=require('./view-state');
 app.get('/api/state',(req,res)=>viewState.sendView(req,res,stateForView()));
 app.get('/api/views/:view',(req,res)=>{
   const view=req.params.view;
-  if(![...CAMPS,'today','campaigns','coaches','slack','creators','calendar','ops','formats','brief','audits','reports','health','settings','portfolio','ops-queue'].includes(view))return res.sendStatus(404);
+  if(![...CAMPS,'today','inbox','campaigns','coaches','slack','creators','calendar','ops','formats','brief','audits','reports','health','settings','portfolio','ops-queue'].includes(view))return res.sendStatus(404);
   viewState.sendView(req,res,viewState.project(stateForView(),view,hh36));
 });
 // Ops POC tab: one JSON doc (checklists, clients, strikes, payouts, approvals, EOD). Each save replaces one top-level key.
@@ -1031,7 +1031,7 @@ app.post('/api/ops-queue',(req,res)=>{
   if(!req.is('application/json') || !req.body) return res.sendStatus(400);
   res.sendStatus(opsQueue.update(req.body));
 });
-const OPS_KEYS = ['checks', 'clients', 'cmsgs', 'strikes', 'actions', 'bottle', 'gated', 'devin', 'pay', 'fraud', 'eod', 'facts', 'meet', 'setup', 'dir', 'visits'];
+const OPS_KEYS = ['triage','eventTypes','reviewNotes','holidayDates','checks', 'clients', 'cmsgs', 'strikes', 'actions', 'bottle', 'gated', 'devin', 'pay', 'fraud', 'eod', 'facts', 'meet', 'setup', 'dir', 'visits'];
 app.post('/api/ops', (req, res) => { const { key, value } = req.body || {};
   if (!OPS_KEYS.includes(key)) return res.status(400).json({ error: 'unknown key' });
   if (JSON.stringify(value ?? null).length > 400000) return res.status(413).json({ error: 'too big' });

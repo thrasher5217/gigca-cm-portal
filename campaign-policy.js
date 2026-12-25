@@ -71,6 +71,9 @@ function prepare(c,card={},prefs={},roster,aliases,cm){
     }
   }
   if(c.discord)c.discord.coachStats=stats;
+  const trend=card.trend;
+  c.trend=trend?.previous?.cpm>0&&Number.isFinite(trend.current?.cpm)?Math.round(100*(trend.current.cpm/trend.previous.cpm-1)):null;
+  c.budgetUsed=!card.budgetShared&&card.monthly>0&&Number.isFinite(card.spend)?Math.round(100*card.spend/card.monthly):null;
   if(card.periods){
     c.cpm=card.periods.week==null?null:card.periods.week/100;
     c.cpmAllTime=card.periods.today==null?null:card.periods.today/100;

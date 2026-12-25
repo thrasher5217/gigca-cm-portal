@@ -170,7 +170,7 @@ function portfolio({call,extraSync,enabled,audits,programs=audits,signalsInput,c
       const rates=periods.get(r.id);
       const current=rates?.day===asOf?rates:null;
       const card=financialCard(r,data.month,data.summary?.deliveryRefreshedAt,delayed,asOf,current?.monthSpend);
-      return [r.cid,{...card,programId:r.id,periods:current,cpmAt:h?.at}];
+      return [r.cid,{...card,programId:r.id,trend:current?series.get(r.id)?.data?.[7]:null,periods:current,cpmAt:h?.at}];
     }));
   }
   function meetingHistory(){

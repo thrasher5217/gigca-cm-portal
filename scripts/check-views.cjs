@@ -16,7 +16,7 @@ const assert=require('node:assert/strict');
     return r.continue();
    });
    await page.goto('http://127.0.0.1:'+(Number(process.argv[2])||3010)+'/#campaigns');
-   await page.waitForSelector('.moneyCard');
+   await page.waitForSelector('.compare');
    const result=await page.evaluate(()=>{
     if(!S.sample)throw Error('Sample state required');
     live=false;S.sample=false;

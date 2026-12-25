@@ -1,7 +1,7 @@
 const opsQueueView=(()=>{
   const groups=['Needs my attention','Waiting on CMs','Waiting on coaches','Creator blockers','Campaign health','Follow-ups','All open','Cleared'];
   const sources=['Drafts','Onboarding','Campaigns','Applications'];
-  let data,failed,busy=false,next=0,group=0,campaign='',source='',page=0;
+  let data,failed,busy=false,next=0,group=0,campaign='mine',source='',page=0;
   const stamp=t=>new Date(t).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
   const overdue=i=>i.due && i.due<=Date.now();
   const role=i=>i.role||i.level;
@@ -53,11 +53,11 @@ const opsQueueView=(()=>{
       const stale=x.failed||x.missing?.length||!data.enabled||!x.at||Date.now()-x.at>20*60000;
       return `<span class="${stale?'amb':''}">${s} · ${x.missing?.length?x.missing.length+' unavailable · ':''}${x.failed?'failed · ':''}${x.at?(stale?'last good ':'')+stamp(x.at):'no snapshot'}</span>`;
     };
-    const filtered=data.items.filter(i=>(!campaign||campaign===i.id)&&(!source||source===i.source));
+    const filtered=data.items.filter(i=>(!campaign||(campaign==='mine'?i.mine||mine(i):campaign===i.id))&&(!source||source===i.source));
     const rows=filtered.filter(i=>matches(i,group)).sort((a,b)=>group===7?b.cleared-a.cleared:
       priority(a)-priority(b)||(a.due||Infinity)-(b.due||Infinity)||a.first-b.first||a.campaign.localeCompare(b.campaign));
     const campaigns=new Map(data.items.map(i=>[i.id,i.campaign]));
-    if(campaign&&!campaigns.has(campaign))campaigns.set(campaign,'Previous campaign');
+    if(campaign&&campaign!=='mine'&&!campaigns.has(campaign))campaigns.set(campaign,'Previous campaign');
     const pages=Math.max(1,Math.ceil(rows.length/30));
     page=Math.min(page,pages-1);
     return error+`<div class="bar"><b>Launchpoint activity</b><span class="sp"></span>
@@ -65,7 +65,7 @@ const opsQueueView=(()=>{
       <div class="bar hint">${sources.map(status).join('')}</div>
       ${data.enabled?'':'<p class="amb">Live reads unavailable. Connect direct Launchpoint access to refresh this queue.</p>'}
       <div class="oqgroups">${groups.map((g,k)=>`<button data-oqgroup="${k}" aria-pressed="${group===k}">${g}<b>${filtered.filter(i=>matches(i,k)).length}</b></button>`).join('')}</div>
-      <div class="bar"><select id="oqcampaign" aria-label="Campaign"><option value="">All campaigns</option>${[...campaigns].sort((a,b)=>a[1].localeCompare(b[1])).map(([id,n])=>`<option value="${esc(id)}" ${id===campaign?'selected':''}>${esc(n)}</option>`).join('')}</select>
+      <div class="bar"><select id="oqcampaign" aria-label="Campaign"><option value="mine" ${campaign==='mine'?'selected':''}>My campaigns</option><option value="" ${!campaign?'selected':''}>All campaigns</option>${[...campaigns].sort((a,b)=>a[1].localeCompare(b[1])).map(([id,n])=>`<option value="${esc(id)}" ${id===campaign?'selected':''}>${esc(n)}</option>`).join('')}</select>
       <select id="oqsource" aria-label="Source"><option value="">All sources</option>${options(sources,source)}</select>
       <span class="sp"></span><span class="hint">${rows.length} issues · views overlap</span></div>
       <div class="card oqtable">${rows.slice(page*30,page*30+30).map(row).join('')||'<div class="empty">No matching issues in the available snapshots.</div>'}</div>

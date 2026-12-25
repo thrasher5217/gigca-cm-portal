@@ -554,7 +554,7 @@ button.pri:hover{filter:brightness(.91)}
 <link rel="stylesheet" href="ops-queue.css">
 <link rel="stylesheet" href="portfolio.css">
 <link rel="stylesheet" href="campaign-cards.css">
-</head>
+<link rel="stylesheet" href="workspace.css"></head>
 <body>
 <nav id="nav"></nav><div id="navshade"></div>
 <main>
@@ -564,6 +564,7 @@ button.pri:hover{filter:brightness(.91)}
     <div id="quicknav"></div>
     <div class="crumb"><span class="ws">Workspace</span> <span>/</span> <b id="title"></b></div>
 
+    <button class="sm" id="findWork" aria-label="Search workspace" onclick="palette()">⌘K</button><button class="sm" id="askWork" data-chat="open" hidden>Ask</button>
     <button class="ccp" id="ccpause" data-ccpause="1" hidden></button>
     <button class="themebtn" id="themebtn" title="Switch light / dark mode" aria-label="Switch light or dark mode"></button>
     <div class="menuwrap"><button class="pri" id="scanbtn">↻ Rescan <span style="opacity:.7">▾</span></button><div class="menu" id="menu"></div></div>
@@ -571,7 +572,7 @@ button.pri:hover{filter:brightness(.91)}
   <div id="progress"></div>
   <div class="wrap"><div class="scanline" id="stamp"></div><div id="banner"></div><div class="ptitle"><h1 id="ptitle"></h1><span class="pdate" id="pdate"></span></div><div id="view"></div></div>
 </main>
-<div id="toast"></div>
+<div id="toast" role="status"></div>
 <div id="discordFallback" role="status" hidden>
   <span>Discord didn’t open?</span><a target="_blank" rel="noopener noreferrer">Open in browser ↗</a>
   <button type="button" class="sm ghost" aria-label="Dismiss Discord link">✕</button>
@@ -585,7 +586,7 @@ button.pri:hover{filter:brightness(.91)}
 <script src="campaign-ranks.js" defer></script>
 <script src="system-health.js"></script>
 <script src="creator-progress.js"></script>
-<script src="today.js"></script>
+<script src="workspace.js"></script><script src="triage.js"></script><script src="roster.js"></script><script src="today.js"></script>
 <script src="measurement.js"></script>
 <script src="coach-cards.js"></script>
 <script src="campaign-cards.js"></script>
@@ -607,7 +608,7 @@ const ICON={
   shield:'<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
   gear:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'};
 const svg=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICON[k]}</svg>`;
-const VIEWS=[['today','Today','today'],['capcut','CapCut','camp'],['artlist','Artlist','camp'],['creatify','Creatify','camp'],['melius','Melius','camp'],['stash','Stash','camp'],['atria','Atria','camp'],['astrocade','Astrocade','camp'],['yri','YRI','camp'],['calendar','Calendar','today'],['formats','Relay formats','film'],['coaches','Coaches server','chat'],['reports','End-of-day reports','doc'],['creators','Creators & flags','people'],['slack','Slack & DMs','chat'],['audits','Weekly audits','doc'],['brief','Daily brief','sun'],['ops','Ops POC','shield'],['portfolio','Portfolio','shield'],['ops-queue','Ops Queue','doc'],['health','System health','gear'],['settings','Settings','gear'],['campaigns','Campaigns','camp']];
+const VIEWS=[['today','Today','today'],['capcut','CapCut','camp'],['artlist','Artlist','camp'],['creatify','Creatify','camp'],['melius','Melius','camp'],['stash','Stash','camp'],['atria','Atria','camp'],['astrocade','Astrocade','camp'],['yri','YRI','camp'],['calendar','Calendar','today'],['formats','Relay formats','film'],['coaches','Coaches server','chat'],['reports','End-of-day reports','doc'],['creators','Creators & flags','people'],['slack','Slack & DMs','chat'],['audits','Weekly audits','doc'],['brief','Daily brief','sun'],['ops','Ops POC','shield'],['portfolio','Portfolio','shield'],['ops-queue','Ops Queue','doc'],['health','System health','gear'],['settings','Settings','gear'],['campaigns','Campaigns','camp'],['inbox','Inbox','chat']];
 // CapCut Discord channels used in the welcome message (<#id> renders as a channel link in Discord).
 const CH={startHere:'1569757043642867835',tyAnn:'1570964214728630322'};
 const CHNAME={[CH.startHere]:'🏁-start-here',[CH.tyAnn]:'team-ty-announcements'};
@@ -1045,7 +1046,7 @@ function lastScans(){
 
 /* ---------- render ---------- */
 function safeSub(s){try{return decodeURIComponent(s)}catch{return ''}}
-function route(){const [v,...rest]=(location.hash||'#today').slice(1).split('/');return {v:VIEWS.some(x=>x[0]===v)?v:'today',sub:safeSub(rest.join('/'))}}
+function route(){const [v,...rest]=(location.hash||'#today').slice(1).split('?')[0].split('/');return {v:VIEWS.some(x=>x[0]===v)?v:'today',sub:safeSub(rest.join('/'))}}
 /* ---------- click a grade: the exact items behind it ---------- */
 let DET=null; // 'campaign|coach|timeframe|check'
 const detAttr=(c,name,tf,k)=>`data-det="${esc([c.id,name,tf,k].join('|'))}"`;
@@ -1180,14 +1181,12 @@ function renderPage(){
     for(const c of S.campaigns)badges[c.id]=c.open;
   }
   const destination=k=>CAMPS.includes(k)&&badges[k]?k+'/'+(MINE.includes(k)?'reply':tagsOf(camp(k)).length?'tagged':'responses'):k;
-  const link=([k,l,i])=>`<a href="#${destination(k)}" class="${k===v?'on':''}">${svg(i)}${l}${CAMPS.includes(k)?coachFlag(k):""}${badges[k]?`<span class="cnt ${(k==='ops'&&opsHot())||MINE.includes(k)||k==='slack'||k==='coaches'||(CAMPS.includes(k)&&tagsOf(camp(k)).length)?'hot':''}" ${CAMPS.includes(k)&&!MINE.includes(k)&&tagsOf(camp(k)).length?`title="${tagsOf(camp(k)).length} tagged you"`:''}>${badges[k]}</span>`:''}</a>`;
-  const nC=1+CAMPS.length;
-  const quick=[['today','Overview','today'],['campaigns','Campaigns','camp'],['capcut/reply','Needs reply','chat'],['capcut/videos','Reviews','film'],['health','System','gear'],['ops','Operations','shield']];
-  const current=CAMPS.includes(v)?(v==='capcut'&&(sub==='reply'||sub==='videos')?'capcut/'+(sub||'reply'):'campaigns'):v;
-  $('#quicknav').innerHTML=quick.map(([url,label,i])=>`<a href="#${url}" ${current===url?'aria-current="page"':''}>${svg(i)}${label}</a>`).join('');
+  const current=areaFor(v,sub);
+  const navigation=areas.map(([u,l,i])=>'<a href="#'+u+'" '+(current===u?'aria-current="page" class="on"':'')+'>'+svg(i)+l+'</a>').join('');
+  $('#quicknav').innerHTML=navigation;
+  $('#nav').innerHTML='<div class="brand">GigaCM</div>'+navigation;
   $('#view').classList.toggle('replyView',MINE.includes(v)&&sub==='reply');
-  $('#nav').innerHTML=`<div class="brand"><div class="logo">G</div>GigaCM</div>`+link(VIEWS[0])+link(VIEWS.find(x=>x[0]==='ops'))+link(VIEWS.find(x=>x[0]==='portfolio'))+link(VIEWS.find(x=>x[0]==='ops-queue'))+link(VIEWS.find(x=>x[0]==='campaigns'))+VIEWS.slice(1,nC).map(link).join('')+'<div class="navsec">Everything else</div>'+VIEWS.slice(nC).filter(x=>x[0]!=='brief'&&x[0]!=='ops'&&x[0]!=='ops-queue'&&x[0]!=='portfolio'&&x[0]!=='campaigns').map(link).join('')+
-    `<div class="foot"><a href="#health">System health →</a><div class="me"><i>TM</i>Ty McGuire</div></div>`;
+  $('#askWork').hidden=!S.chat?.enabled;
   const ttl=CAMPS.includes(v)?(camp(v)||{}).name||NAMES[v]:(VIEWS.find(x=>x[0]===v)||VIEWS[0])[1];
   $('#title').textContent=ttl;$('#ptitle').textContent=ttl;$('.ptitle').style.display=v==='today'?'none':'';
   $('#pdate').textContent=new Date().toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',timeZone:'America/Chicago'});
@@ -1195,7 +1194,9 @@ function renderPage(){
   $('#stamp').innerHTML=live?syncLabel():'';
   $('#banner').innerHTML=''+(offline?'<div class="sample"><b>Can\'t reach the portal server right now</b> (it may be restarting). Showing the last data loaded; retrying every few seconds.</div>':S.sample?'<div class="sample"><b>Sample data.</b> Names and numbers are made up to show the layout.</div>':'');
 
-  $('#view').innerHTML=CAMPS.includes(v)?vCampaign(v,sub):({today:vToday,health:systemHealth,campaigns:()=>financialGrid()+campOverview(),calendar:vCalendar,formats:vFormats,coaches:vCoaches,reports:vReports,creators:vCreators,slack:vSlack,audits:vAudits,brief:vBrief,ops:()=>vOps(sub),'ops-queue':opsQueueView,portfolio:portfolioPage.render,settings:vSettings}[v]||vToday)();
+  $('#view').innerHTML=CAMPS.includes(v)?vCampaign(v,sub):({today:vToday,inbox:inboxView,health:systemHealth,campaigns:()=>comparison()+'<details><summary>Campaign cards</summary>'+financialGrid()+'</details>',calendar:vCalendar,formats:vFormats,coaches:vCoaches,reports:vReports,creators:vCreators,slack:vSlack,audits:vAudits,brief:vBrief,ops:()=>vOps(sub),'ops-queue':opsQueueView,portfolio:portfolioPage.render,settings:vSettings}[v]||vToday)();
+  $('#view').insertAdjacentHTML('afterbegin',barFor(v,sub));
+  enhanceWorkspace(v,sub);
   paginateLists($('#view'));
   const reviewed=opsObj('visits')[etDate(Date.now())]?.[v==='ops'?'ops:'+sub:v];
   $('#stamp').insertAdjacentHTML('beforeend','<button class="sm" id="markReviewed">Mark reviewed</button>');
@@ -1293,7 +1294,7 @@ function vCampaign(id,sub){
     ...(id==='capcut'?[['approvals','Approvals',null],['scale','Offer 5/day',null],['mass','Mass message',null],['offboard','Ready to offboard',offList(c).length,offList(c).length>0]]:[]),...(cap?[['queue','Queue',null]]:[])];
   const cur=sub&&tabs.some(t=>t[0]===sub)?sub:'insights';
   let h=(cur==='inbox'?'':coachNotice(id))+(id==='capcut'?ccBanner():'')+campaignCards.group(id,tabs,cur);
-  if(cur==='insights')h+=campaignBottlenecks(c)+`<campaign-ranks data-cid="${esc(id)}"></campaign-ranks>`;
+  if(cur==='insights')h+=campaignLead(c)+campaignBottlenecks(c)+`<campaign-ranks data-cid="${esc(id)}"></campaign-ranks>`;
   if(cur==='insights')h+=campaignCards.selector()+campaignCards.card(campaignCards.metric(c),true,true);
   if(cur!=='inbox')h+=`<div class="bar" style="margin-top:-8px"><span class="hint">Analytics ${ago(c.scannedAt)} · ${id!=='yri'?'MCP messages · '+(c.messageCheckedAt?ago(c.messageCheckedAt):c.discordScannedAt?'cached Discord audit '+ago(c.discordScannedAt):'unverified · cached messages'):'Discord audit '+(c.discordScannedAt?ago(c.discordScannedAt):'not scanned yet')}</span><span class="sp"></span>${id==='capcut'?'<button class="sm ghost" data-rescan="mine" title="Refresh CapCut via MCP">↻ My channels</button>':''}<button class="sm ghost" data-rescan="parts:dc.${id}">↻ Messages</button><button class="sm ghost" data-rescan="parts:lp.${id}">↻ Analytics</button></div>${id==='yri'&&!c.scannedAt?'<p class="hint" style="margin-top:-4px">No LaunchPoint analytics for YRI yet, so posting checks are empty. Replies come from Team Ty in the UGC University Discord.</p>':''}`;
   if(id!=='yri'&&['summary','caudit','tagged'].includes(cur))
@@ -1358,7 +1359,7 @@ function vPendingVideos(c){
   return h+'<div class="list">'+list.map(v=>{
     const url=msgUrl(c,v);
     return `<div class="item">${av(v.creator)}<div><div class="ihead"><b>${esc(v.creator)}</b><span class="meta">${esc(v.coach)}</span><span class="sp"></span><span class="tag amb">${ago(v.submittedAt)}</span></div>
-      <div class="quote">${esc(v.title)}</div>
+      <div class="quote">${esc(v.title)}</div>${videoReview(v,c)}
       <div class="actions">${url?`<a class="lk" href="${esc(url)}" target="_blank" rel="noopener">Open submission in Discord ↗</a>`:'<span class="hint">Review in Launchpoint · no Discord link</span>'}</div></div></div>`;
   }).join('')+'</div>';
 }
@@ -1539,11 +1540,11 @@ function serverIssues(c){
 }
 function vCoach(c,a){
   if(!a)return '<div class="empty">Coach not found.</div>';
-  const per=Object.fromEntries(TFS.map(([k])=>[k,audit(c,a.name,k)])), keys=per.today.checks.map(k=>k.k), msg=coachMsg(a);
+  const per=Object.fromEntries(TFS.map(([k])=>[k,audit(c,a.name,k)])), keys=per.today.checks.map(k=>k.k).filter(k=>Object.values(per).some(b=>b.checks.some(x=>x.k===k&&x.state!=='na'))), msg=coachMsg(a);
   let h=`<div class="kpis">${kpi(a.cr.length,'Creators')}${kpi(a.counts.posting||0,'Posting','grn')}${kpi(a.counts.warming||0,'Warming up','blu')}${kpi(a.un.length,'Waiting on a reply now',a.un.length?'amb':'')}${kpi(a.cs.medianResponseMin!=null?wait(a.cs.medianResponseMin):'—','Median response, 7d',a.cs.medianResponseMin>300?'red':'')}${kpi(per['7d'].strikes.length+a.now.filter(k=>k.strike).length,'Strike risks this week',per['7d'].strikes.length?'amb':'')}${(()=>{const p=approvalOf(c,a.name,TF);return kpi(p.rate!=null?p.rate+'%':'—',`Video approval rate, ${tfLow(TF)} (${p.a} approved · ${p.r} sent back)`,p.rate!=null&&p.rate<60?'amb':'')})()}</div>`;
-  h+=`<h2>Performance by timeframe</h2><div class="tw"><table><thead><tr><th>Metric</th>${TFS.map(([k,l])=>`<th class="c">${esc(k==='custom'?tfLabel('custom'):l)}</th>`).join('')}</tr></thead><tbody>${keys.map(k=>`<tr><td style="white-space:normal;min-width:170px" ${tipAttr(k)}>${esc(MLABEL[k])}</td>${TFS.map(([t])=>{const x=per[t].checks.find(q=>q.k===k);return `<td class="c" ${tipAttr(k,x,tfLabel(t))} ${detAttr(c,a.name,t,k)}><span style="display:inline-flex;gap:8px;align-items:center">${ck(x.state)}<span class="${x.state==='bad'?'red':x.state==='warn'?'amb':'mute'}" style="min-width:58px;text-align:left;font-size:12.5px">${esc(x.v||'')}</span></span></td>`}).join('')}</tr>`).join('')}</tbody></table></div>`;
-  h+=`<h2>Right now</h2><div class="card checklist">${a.now.map(k=>checkRow(k)).join('')}</div>`;
-  h+=`<div class="bar" style="margin-top:28px"><h2 style="margin:0">Details</h2><span class="sp"></span>${tfSeg()}</div><div class="card checklist">${a.checks.map(k=>checkRow(k)).join('')}</div>`;
+  h+=`<p class="hint">${keys.length} of ${per.today.checks.length} checks measured in at least one timeframe · unmeasured rows hidden</p><h2>Performance by timeframe</h2><div class="tw"><table><thead><tr><th>Metric</th>${TFS.map(([k,l])=>`<th class="c">${esc(k==='custom'?tfLabel('custom'):l)}</th>`).join('')}</tr></thead><tbody>${keys.map(k=>`<tr><td style="white-space:normal;min-width:170px" ${tipAttr(k)}>${esc(MLABEL[k])}</td>${TFS.map(([t])=>{const x=per[t].checks.find(q=>q.k===k);return `<td class="c" ${tipAttr(k,x,tfLabel(t))} ${detAttr(c,a.name,t,k)}><span style="display:inline-flex;gap:8px;align-items:center">${ck(x.state)}<span class="${x.state==='bad'?'red':x.state==='warn'?'amb':'mute'}" style="min-width:58px;text-align:left;font-size:12.5px">${esc(x.v||'')}</span></span></td>`}).join('')}</tr>`).join('')}</tbody></table></div>`;
+  h+=`<h2>Right now</h2><div class="card checklist">${a.now.filter(k=>k.state!=='na').map(k=>checkRow(k)).join('')}</div>`;
+  h+=`<div class="bar" style="margin-top:28px"><h2 style="margin:0">Details</h2><span class="sp"></span>${tfSeg()}</div><div class="card checklist">${a.checks.filter(k=>k.state!=='na').map(k=>checkRow(k)).join('')}</div>`;
   if(msg)h+=`<h2>Message to ${esc(first(a.name))} <span class="sub">${esc(a.tfLabel.toLowerCase())}</span></h2><div class="card"><textarea id="cm_one" style="min-height:140px">${esc(msg)}</textarea><div class="actions"><button class="pri sm" data-copyta="cm_one">Copy message</button><span class="hint">Send it in their channel in the Launchpoint Coaches Discord</span></div></div>`;
   h+=`<h2>Creators</h2>`+creatorTable(c,a.cr.map(r=>r.x),false);
   if(a.un.length)h+=`<h2>Waiting on ${esc(first(a.name))}</h2><div class="list">${a.un.map(u=>`<div class="item">${av(u.creator)}<div><div class="ihead"><b>${esc(u.creator)}</b><span class="meta">${esc(u.channel)}</span><span class="sp"></span><span class="tag ${waitCls(u.waitingMin)}">${wait(u.waitingMin)}</span></div><div class="quote">${esc(u.message)}</div><div class="actions">${openLink(msgUrl(c,u),!!u.messageId)}</div></div></div>`).join('')}</div>`;
@@ -1647,13 +1648,13 @@ function vReports(){
   loadReports();
   const data=EOD.data;
   if(!data)return '<div class="empty">'+(EOD.error?'Could not load reports. Retrying shortly.':'Loading reports…')+'</div>';
-  const selection=data.rows.filter(r=>!EOD.campaign||r.campaign===EOD.campaign);
+  const selection=data.rows.filter(r=>!camp(r.campaign)?.paused&&(!EOD.campaign||r.campaign===EOD.campaign));
   const coaches=new Map(selection.map(r=>[r.key,r.coach]));
   const rows=selection.filter(r=>(!EOD.coach||r.key===EOD.coach)&&(!EOD.date||etDay(r.at)===EOD.date)&&(!EOD.focus||r.notes[EOD.focus].length));
   const select=(key,label,values)=>`<select aria-label="${label}" data-report-filter="${key}"><option value="">${label}</option>${values.map(([k,v])=>`<option value="${esc(k)}" ${EOD[key]===k?'selected':''}>${esc(v)}</option>`).join('')}</select>`;
   const groups=[['actions','Possible asks for you','blu'],['flags','Red flags','red'],['highlights','Highlights','grn']];
   const status=!data.cursor?'Waiting for the first Coaches sync':(data.complete?'Archive checked':'Importing older reports')+' · '+etDay(data.cursor)+' to '+etDay(data.through)+' ET';
-  let html=`<div class="hint">Coaches Discord · ${status} · Visible messages outside threads</div>
+  let html=reportWeek(selection,data)+`<div class="hint">Coaches Discord · ${status} · Visible messages outside threads</div>
     ${EOD.error||data.delayed||data.problem||data.gap?'<p class="red">Coverage incomplete. Retrying automatically. '+esc(data.issue||'')+'</p>':''}
     ${data.missing?.length||data.unmapped?`<p class="hint">Some channels are unmapped. ${data.missing?.length?'Missing categories · '+esc(data.missing.join(', ')):''}</p>`:''}
     <div class="eodbar">${select('campaign','All campaigns',data.campaigns.slice().sort().map(c=>[c,c]))}
@@ -1700,7 +1701,7 @@ async function loadAttendance(){
     if(!res.ok)throw Error();
     ATT.data=await res.json();ATT.error=false;
   }catch{ATT.error=true}
-  finally{ATT.at=Date.now();ATT.busy=false;if(route().v==='coaches'&&!typing())render()}
+  finally{ATT.at=Date.now();ATT.busy=false;if(['reports','coaches'].includes(route().v)&&!typing())render()}
 }
 function attendancePanel(){
   loadAttendance();
@@ -1911,12 +1912,13 @@ const until=t=>{const m=Math.round((+new Date(t)-Date.now())/6e4);return m<=0?'n
 const generalOf=id=>((S.coaches||{}).generals||{})[id]||null;
 const sentLike=(chId,kind)=>(S.queue||[]).filter(a=>a.type==='discord_send'&&a.live&&a.channelId===chId&&a.creator===kind).sort((a,b)=>+new Date(b.createdAt)-+new Date(a.createdAt))[0];
 function vCalendar(){
-  const C=S.calendar, wk=(C&&C.week)||[], act=oversee().filter(o=>o.active), now=Date.now(), sunday=new Date().toLocaleDateString('en-US',{weekday:'long',timeZone:'America/Chicago'})==='Sunday';
+  const C=S.calendar, events=scheduleView(C?.week||[],opsObj('eventTypes')),wk=events.filter(e=>e.type!=='Slot'), act=oversee().filter(o=>o.active), now=Date.now(), sunday=new Date().toLocaleDateString('en-US',{weekday:'long',timeZone:'America/Chicago'})==='Sunday';
   let h='';
   if(!C)h+='<div class="sample">Google Calendar isn\'t connected yet: add GOOGLE_CALENDAR_ICS_URL in Railway.</div>';
   else if(C.ok===false)h+=`<div class="sample">Google Calendar sync failed: ${esc(C.error||'')}</div>`;
+  h+=eventLabels(events);
   // client calls
-  h+=`<h2 style="margin-top:0">Client calls <span class="sub">this week, from your Google Calendar</span></h2><div class="cards">${act.map(o=>{const evs=wk.filter(ccMatch(o)),nx=evs.find(e=>+new Date(e.end)>now),g=generalOf(o.id),sd=g&&sentLike(g.channelId,'Client call check'),busy=sd&&(sd.status==='pending'||sd.status==='running');
+  h+=`<h2 style="margin-top:0">Client calls <span class="sub">this week, from your Google Calendar</span></h2><div class="cards">${act.map(o=>{const evs=wk.filter(e=>e.type==='Client'&&ccMatch(o)(e)),nx=evs.find(e=>+new Date(e.end)>now),g=generalOf(o.id),sd=g&&sentLike(g.channelId,'Client call check'),busy=sd&&(sd.status==='pending'||sd.status==='running');
     return `<div class="card"><h3><span class="clogo">${esc(o.name[0])}</span>${esc(o.name)}<span class="sp"></span>${nx&&nx.recurring?'<span class="tag grn">weekly</span>':''}</h3>
       ${nx?`<div style="font-size:17px;font-weight:700">${esc(fmtWhen(nx))}</div><div class="hint" style="margin:2px 0 10px">${esc(nx.title)} · <b>${until(nx.start)}</b>${nx.link?` · <a class="lk" href="${esc(nx.link)}" target="_blank" rel="noopener">Join ↗</a>`:''}</div>`:`<div class="hint" style="margin-bottom:10px">${C?'No client call found on your calendar in the next 7 days.':'Waiting for Google Calendar.'}</div>`}
       <div class="actions" style="margin-top:0"><button class="sm pri" data-ccheck="${esc(o.id)}" ${g&&!busy?'':'disabled'}>Check with team</button>${sd?sendTag(sd):''}<span class="hint">${g?esc(g.channel):'no general channel found in the coaches server yet'}</span></div>
@@ -1938,7 +1940,7 @@ async function saveSettings(body,msg){if(!live){toast('Preview: not saved');retu
 const fillT=(t,o,nx)=>t.replaceAll('{campaign}',o.name).replaceAll('{time}',nx?' at '+new Date(nx.start).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:'America/Chicago'})+(chiDate(nx.start)===chiDate(Date.now())?' today':' on '+new Date(nx.start).toLocaleDateString('en-US',{weekday:'long',timeZone:'America/Chicago'})):'');
 async function clientCheck(id){
   const o=oversee().find(x=>x.id===id),g=generalOf(id);if(!o||!g)return;
-  const nx=((S.calendar||{}).week||[]).filter(ccMatch(o)).find(e=>+new Date(e.end)>Date.now()),text=fillT(($('#tpl_clientCheck')||{}).value||tpl('clientCheck'),o,nx).trim();
+  const nx=scheduleView(S.calendar?.week||[],opsObj('eventTypes')).filter(e=>e.type==='Client'&&ccMatch(o)(e)).find(e=>+new Date(e.end)>Date.now()),text=fillT(($('#tpl_clientCheck')||{}).value||tpl('clientCheck'),o,nx).trim();
   if(!text)return toast('Write the message first');if(!confirm(`Post in ${g.channel} (${o.name}):\n\n${text}`))return;
   if(await act([{type:'discord_send',live:true,campaign:'coaches',creator:'Client call check',channel:g.channel,channelId:g.channelId,guildId:(S.coaches||{}).guildId||'1552479657566142566',text}])){toast(live?'Queued · the Mac Mini posts it as you':'Queued (preview)');render()}
 }
@@ -1954,22 +1956,23 @@ async function weeklySend(){
 const ISSUE={no_clips:'No clips',no_reference_video:'No reference video',no_package_limit:'No package limit',auto_edit_without_recipe:'Auto edit has no recipe',workflow_clip_without_workflow:'Workflow clip has no workflow',workflow_clip_names_removed_workflow:'Clip uses a removed workflow',workflow_clip_names_unfinished_workflow:'Clip uses an unfinished workflow',unlinked:'Not linked to a brief'};
 const CAPTURE={record:'Record in app',upload:'Upload',workflow_demo:'Workflow demo'};
 let FMC='all',FMF='active',FMOPEN={},FMQ='';
-const fmStatus=f=>f.status==='archived'?'archived':(f.setupIssues||[]).length||f.setupComplete===false?'issues':!f.shownInApp?'hidden':'live';
-const FMTAG={live:['Live in app','grn'],hidden:['Hidden','amb'],issues:['Needs setup','red'],archived:['Archived','']};
+const fmStatus=relayState;
+const FMTAG={unknown:['Visibility unknown',''],live:['Live in app','grn'],hidden:['Hidden','amb'],issues:['Needs setup','red'],archived:['Archived','']};
 function vFormats(){
+  if(filters().has('q')){FMQ=filters().get('q');FMF='all'}
   const F=S.formats, camps=oversee().filter(o=>o.active).map(o=>o.id);
   let h=`<div class="bar"><span class="hint">${F?'From the LaunchPoint MCP · updated '+ago(F.fetchedAt)+' · refreshes every hour':'Not loaded yet'}</span><span class="sp"></span><button class="sm" data-fmrefresh="1">↻ Refresh formats</button></div>`;
   if(!F)return h+`<div class="empty">${live?'Relay formats load from the LaunchPoint MCP within a minute of the server starting, or press Refresh.':'Preview: formats load on the live portal.'}</div>`;
   const all=[];Object.entries(F.campaigns||{}).forEach(([k,v])=>(v.formats||[]).forEach(f=>all.push({...f,cid:k,cname:v.name})));
   const inC=all.filter(f=>FMC==='all'?camps.includes(f.cid)||!oversee().some(o=>o.id===f.cid):f.cid===FMC);
-  const cnt=k=>inC.filter(f=>k==='all'||(k==='active'?f.status==='active':fmStatus(f)===k)).length;
-  h+=`<div class="kpis">${kpi(inC.filter(f=>f.status==='active').length,'Active formats')}${kpi(inC.filter(f=>fmStatus(f)==='live').length,'Live in app','grn')}${kpi(inC.filter(f=>fmStatus(f)==='issues').length,'Need setup',inC.some(f=>fmStatus(f)==='issues')?'red':'')}${kpi(fmtN(inC.reduce((a,f)=>a+f.delivered,0)),'Packages delivered')}${kpi(fmtN(inC.reduce((a,f)=>a+f.verified,0)),'Verified posts')}</div>`;
+  const cnt=k=>inC.filter(f=>k==='all'||(k==='active'?f.status==='active'&&fmStatus(f)!=='archived':fmStatus(f)===k)).length;
+  h+=`<div class="kpis">${kpi(inC.filter(f=>f.status==='active'&&fmStatus(f)!=='archived').length,'Active formats')}${kpi(inC.filter(f=>fmStatus(f)==='live').length,'Live in app','grn')}${kpi(inC.filter(f=>fmStatus(f)==='issues').length,'Need setup',inC.some(f=>fmStatus(f)==='issues')?'red':'')}${kpi(fmtN(inC.reduce((a,f)=>a+f.delivered,0)),'Packages delivered')}${kpi(fmtN(inC.reduce((a,f)=>a+f.verified,0)),'Verified posts')}</div>`;
   h+=`<div class="bar" style="margin-top:16px"><div class="seg">${[['all','All campaigns'],...Object.entries(F.campaigns||{}).map(([k,v])=>[k,v.name])].map(([k,l])=>`<span class="${FMC===k?'on':''}" data-fmc="${esc(k)}">${esc(l)}</span>`).join('')}</div>
     <div class="seg">${[['active','Active'],['live','Live in app'],['issues','Needs setup'],['hidden','Hidden'],['archived','Archived'],['all','All']].map(([k,l])=>`<span class="${FMF===k?'on':''}" data-fmf="${k}">${l}<i>${cnt(k)}</i></span>`).join('')}</div>
     <input id="fmq" placeholder="Search formats or scripts…" value="${esc(FMQ)}" style="flex:1;min-width:200px"></div>`;
   const errs=Object.entries(F.campaigns||{}).filter(([k,v])=>v.error&&(FMC==='all'||FMC===k));
   if(errs.length)h+=`<p class="hint">${errs.map(([k,v])=>`${esc(v.name)}: ${esc(v.error)}`).join(' · ')}</p>`;
-  const q=FMQ.trim().toLowerCase(), shown=inC.filter(f=>FMF==='all'||(FMF==='active'?f.status==='active':fmStatus(f)===FMF)).filter(f=>!q||(f.name+' '+f.clips.map(c=>c.script+' '+c.directions+' '+c.introScript).join(' ')).toLowerCase().includes(q))
+  const q=FMQ.trim().toLowerCase(), shown=inC.filter(f=>FMF==='all'||(FMF==='active'?f.status==='active'&&fmStatus(f)!=='archived':fmStatus(f)===FMF)).filter(f=>!q||(f.name+' '+f.clips.map(c=>c.script+' '+c.directions+' '+c.introScript).join(' ')).toLowerCase().includes(q))
     .sort((a,b)=>({issues:0,hidden:1,live:2,archived:3}[fmStatus(a)]-{issues:0,hidden:1,live:2,archived:3}[fmStatus(b)])||b.delivered-a.delivered);
   if(!shown.length)return h+'<div class="empty">No formats match.</div>';
   return h+`<div class="list">${shown.map(f=>{const st=FMTAG[fmStatus(f)],open=!!FMOPEN[f.id];
@@ -2076,8 +2079,9 @@ function respStats(){
 const respColor=p=>`hsl(${Math.round(Math.max(0,Math.min(100,p))*1.2)} 70% 42%)`;
 let RESPOPEN=false;
 function renderRespBar(){
-  if(S.today||CAMPS.includes(route().v)||['health','settings','reports','calendar','formats'].includes(route().v)){$('#respbar')?.remove();return}
-  let el=$('#respbar'); if(!el){el=document.createElement('div');el.id='respbar';el.setAttribute('role','progressbar');el.setAttribute('aria-label','Messages answered');el.innerHTML='<div class="fill"></div><div class="lbl"></div>';document.body.appendChild(el);const pop=document.createElement('div');pop.id='resppop';document.body.appendChild(pop)}
+  if(route().v!=='inbox'){$('#respbar')?.remove();$('#resppop')?.remove();return}
+  let el=$('#respbar'); if(!el){$('#resppop')?.remove();el=document.createElement('div');el.id='respbar';el.setAttribute('role','progressbar');el.setAttribute('aria-label','Messages answered');el.innerHTML='<div class="fill"></div><div class="lbl"></div>';document.body.appendChild(el);const pop=document.createElement('div');pop.id='resppop';document.body.appendChild(pop)}
+  $('#view').append(el);
   const s=respStats();
   el.setAttribute('aria-valuenow',s.pct);el.title='Click for the breakdown';
   el.querySelector('.fill').style.cssText=`width:${s.pct}%;background-color:${respColor(s.pct)}`;
@@ -2098,7 +2102,7 @@ const mdLite=t=>esc(t).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/^[-•] (.
 function renderChat(){
   let el=$('#chatpanel'); if(!el){el=document.createElement('div');el.id='chatpanel';document.body.appendChild(el)}
   const on=S.chat&&S.chat.enabled;
-  if(!CHATOPEN){el.innerHTML=route().v==='today'||!on?'':'<button class="chatfab" data-chat="open" aria-label="Ask Opswork">Ask Opswork</button>';return}
+  if(!CHATOPEN){el.innerHTML='';return}
   el.innerHTML=`<div class="chatbox" role="dialog" aria-label="Ask Opswork"><div class="chathead"><b>Ask Opswork</b><span class="sp"></span>${CHAT.length?'<button class="sm ghost" data-chat="clear">Clear</button>':''}<button class="sm ghost" data-chat="close" aria-label="Close">×</button></div>
     <div class="chatlog" id="chatlog">${CHAT.length?CHAT.map(m=>`<div class="cm ${m.role}">${m.role==='user'?esc(m.content):m.err?'⚠ '+esc(m.content):md(m.content)}</div>`).join(''):`<div class="hint">${opsHint()}</div>`}${CHATBUSY?'<div class="cm assistant faint">Asking Opswork…</div>':''}</div>
     <form class="chatin" id="chatform"><input id="chatq" maxlength="2000" placeholder="${on?'Ask Opswork…':'Opswork offline'}" ${on&&!CHATBUSY?'':'disabled'} autocomplete="off"><button class="pri sm" ${on&&!CHATBUSY?'':'disabled'}>Ask</button></form></div>`;
@@ -2136,7 +2140,7 @@ const MMG=[
   {k:'health',label:'Account health issue',on:true,tpl:"Hey {first}, your {platform} account is showing a health warning. Can you check for any restrictions or warnings in the app and send me a screenshot?"},
   {k:'lowviews',label:'Low views',on:false,tpl:"Hey {first}, your {platform} views are averaging around {views}. Let's try some new hooks: send me your next 2 drafts before posting and I'll give feedback"},
   {k:'today',label:'No post yet today',on:false,tpl:TEMPLATES.checkin.text}];
-let MMD={}, MMOFF=new Set(), MMGOFF=new Set(MMG.filter(g=>!g.on).map(g=>g.k));
+let segmentTemplates={},MMD={}, MMOFF=new Set(), MMGOFF=new Set(MMG.filter(g=>!g.on).map(g=>g.k));
 function mmGroups(c){
   const seen=new Set(), out={};
   const ok=x=>!c.paused&&!x.isStaff&&x.inDiscord&&x.channelId;
@@ -2148,17 +2152,17 @@ function mmGroups(c){
   return out;
 }
 const mmFill=(g,r)=>{const x=r.x,red=(x.accounts||[]).find(a=>a.health==='red'),low=(x.accounts||[]).find(a=>a.avgViews!=null&&a.avgViews<T.lowViews);
-  return fill(g.tpl,x.name).replaceAll('{day}',String(x.daysOnCampaign||'?')).replaceAll('{idle}',String(r.s.days||3)).replaceAll('{platform}',(red||low||{}).platform||'TikTok').replaceAll('{views}',String((low||{}).avgViews??''))};
+  return fill(segmentTemplates[g.k]??g.tpl,x.name).replaceAll('{day}',String((g.k==='warmlong'?warmDays(camp('capcut'),x):x.daysOnCampaign)||'?')).replaceAll('{idle}',String(r.s.days||3)).replaceAll('{platform}',(red||low||{}).platform||'TikTok').replaceAll('{views}',String((low||{}).avgViews??''))};
 const mmText=(g,r)=>MMD[r.x.id]??mmFill(g,r);
 function vMass(c){
   const G=mmGroups(c), today0=new Date(chiMid(Date.now())).toISOString();
   let n=0;
   let h=`<p class="lede">Creators grouped by what's going on, each with a message drafted for them. Edit any message, untick anyone you want to skip, then <b>Send selected</b>: the Mac Mini posts each one in that creator's channel, as you, one at a time.</p>`;
   for(const g of MMG){const rows=G[g.k];if(!rows.length)continue;const gon=!MMGOFF.has(g.k);
-    h+=`<div class="card" style="margin-top:12px"><h3><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-mmgroup="${g.k}" ${gon?'checked':''}> ${esc(g.label)}</label><span class="tag">${rows.length}</span><span class="sp"></span><button class="sm ghost" data-mmreset="${g.k}">Reset drafts</button></h3>
+    h+=`<div class="card" style="margin-top:12px"><h3><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-mmgroup="${g.k}" ${gon?'checked':''}> ${esc(g.label)}</label><span class="tag">${rows.length}</span><span class="sp"></span><button class="sm ghost" data-mmreset="${g.k}">Reset drafts</button></h3><label>Segment template<textarea data-segment="${g.k}">${esc(segmentTemplates[g.k]??g.tpl)}</textarea></label><details><summary>Review recipients and edit exceptions</summary>
     ${rows.map(r=>{const x=r.x,sd=sendOf(c,{channelId:x.channelId,lastAt:today0}),busy=sd&&(sd.status==='pending'||sd.status==='running'),on=gon&&r.ok&&!MMOFF.has(x.id)&&!busy;if(on)n++;
       return `<div class="mmrow ${on?'':'off'}"><input type="checkbox" data-mmpick="${esc(x.id)}" ${on?'checked':''} ${r.ok&&gon&&!busy?'':'disabled'}><div><div class="ihead"><b>${esc(x.name)}</b><span class="meta">${esc(x.channel||'')} · ${esc(x.coach||'')}${r.s.why?' · '+esc(r.s.why):''}</span><span class="sp"></span>${sd?sendTag(sd):''}${r.ok?'':'<span class="tag">not in Discord</span>'}</div>
-        <textarea data-mmtext="${esc(x.id)}" data-mmg="${g.k}" rows="2" ${busy?'disabled':''}>${esc(busy?sd.text:mmText(g,r))}</textarea></div></div>`}).join('')}</div>`;}
+        <textarea data-mmtext="${esc(x.id)}" data-mmg="${g.k}" rows="2" ${busy?'disabled':''}>${esc(busy?sd.text:mmText(g,r))}</textarea></div></div>`}).join('')}</details></div>`;}
   if(!n&&!MMG.some(g=>G[g.k].length))h+='<div class="empty">Nobody needs a nudge right now.</div>';
   h+=`<div class="bar mmsend"><button class="pri" data-mmsend="1" ${n?'':'disabled'}>Send selected (${n})</button><span class="hint">{first}, {day}, {idle}, {platform}, {views} are filled in per creator</span></div>`;
   h+=`<h2>Message everyone</h2><div class="card"><div class="bar"><label>To <select id="mm_aud"><option value="all">All CapCut creators in Discord (${c.creators.filter(x=>x.inDiscord&&x.channelId).length})</option><option value="today">Active, no post yet today (${c.creators.filter(x=>x.inDiscord&&x.channelId&&cutoffReached(c)&&x.postsToday===0&&['posting','idle'].includes(cstat(c,x).k)).length})</option></select></label>
@@ -2188,9 +2192,10 @@ function vApps(c){
   <div class="hero" style="grid-template-columns:repeat(4,1fr)"><div class="hcard ${a.pending?'main':''}" style="min-height:0"><div class="hv" style="font-size:44px">${a.pending}</div><div><div class="hl" style="font-size:16px">In the application queue</div><small>${a.pendingAll!=null&&a.pendingAll!==a.pending?`${a.pendingAll} counting All applicants · `:''}${a.oldestPendingAt?'oldest waiting '+ago(a.oldestPendingAt).replace(' ago',''):'nobody waiting'}</small></div></div>
     ${dec(a.lastApproved,'Last accepted')}${dec(a.lastRejected,'Last rejected')}
     <div class="hcard" style="min-height:0"><div class="hl" style="font-size:14px;color:var(--t2)">Last 7 days</div><div><div style="font-size:24px;font-weight:800"><span class="grn">${a.historyStale?'—':a.approved7d}</span> / <span class="red">${a.historyStale?'—':a.rejected7d}</span></div><small>accepted / rejected</small></div></div></div>`;
-  const row=x=>`<tr><td><b>${esc(x.name)}</b></td><td class="mute">${esc((x.handles||[]).join(', '))}</td><td class="mute">${x.submittedAt?ago(x.submittedAt):''}</td><td>${x.video&&/^https:\/\//.test(x.video)?`<a class="lk" href="${esc(x.video)}" target="_blank" rel="noopener">Application video ↗</a>`:''}</td></tr>`;
+  const row=x=>`<tr><td><b>${esc(x.name)}</b></td><td class="mute">${esc((x.handles||[]).join(', '))}</td><td class="mute">${x.submittedAt?ago(x.submittedAt):'Unknown'} ${Date.now()-Date.parse(x.submittedAt)>7*DAY?'<b class="red">Over 7 days</b>':''}</td><td>${x.video&&/^https:\/\//.test(x.video)?`<a class="lk" href="${esc(x.video)}" target="_blank" rel="noopener">Application video ↗</a>`:''}</td></tr>`;
+  if(c.lpId)h+=`<a class="lk" target="_blank" rel="noopener" href="https://dashboard.launchpointhq.com/campaigns/${encodeURIComponent(c.lpId)}">Review campaign in Launchpoint ↗</a>`;
   h+=`<h2>Waiting longest <span class="sub">${a.queue.length<a.pending?`oldest ${a.queue.length} of ${a.pending}`:plural(a.pending,'application')} · review them in LaunchPoint</span></h2>`+(a.queue.length?`<div class="tw"><table><thead><tr><th>Creator</th><th>Accounts</th><th>Applied</th><th></th></tr></thead><tbody>${a.queue.map(row).join('')}</tbody></table></div>`:'<div class="empty">Nobody in the queue.</div>');
-  h+=`<h2>Latest decisions</h2>`+(a.recent&&a.recent.length?`<div class="tw"><table><thead><tr><th>Creator</th><th>Decision</th><th>When</th><th>Applied</th></tr></thead><tbody>${a.recent.map(x=>`<tr><td><b>${esc(x.name)}</b></td><td><span class="tag ${x.status==='approved'?'grn':'red'}">${x.status==='approved'?'Accepted':'Rejected'}</span></td><td class="mute">${ago(x.decidedAt)}</td><td class="mute">${x.submittedAt?ago(x.submittedAt):''}</td></tr>`).join('')}</tbody></table></div>`:`<div class="empty">${a.historyStale?'Decision history unavailable.':'No decisions recorded yet.'}</div>`);
+  h+=`<h2>Latest decisions</h2>`+(a.recent&&a.recent.length?`<div class="tw"><table><thead><tr><th>Creator</th><th>Decision</th><th>When</th><th>Applied</th></tr></thead><tbody>${a.recent.map(x=>`<tr><td><b>${esc(x.name)}</b></td><td><span class="tag ${x.status==='approved'?'grn':'red'}">${x.status==='approved'?'Accepted':'Rejected'}</span></td><td class="mute">${ago(x.decidedAt)}</td><td class="mute">${x.submittedAt?ago(x.submittedAt):'Unknown'} ${Date.now()-Date.parse(x.submittedAt)>7*DAY?'<b class="red">Over 7 days</b>':''}</td></tr>`).join('')}</tbody></table></div>`:`<div class="empty">${a.historyStale?'Decision history unavailable.':'No decisions recorded yet.'}</div>`);
   return h+`<p class="hint" style="margin-top:10px">Brief-based campaigns approve creators per brief, so LaunchPoint doesn't list them here.</p>`;
 }
 
@@ -2258,7 +2263,7 @@ function vOffboard(c){
   return h+`<div class="list">${rows.map(x=>{const j=offJob(x),busy=j&&(j.status==='pending'||j.status==='running'),idle=x.lastPostAt?Math.floor((Date.now()-new Date(x.lastPostAt))/DAY):null;
     return `<div class="item">${av(x.name)}<div><div class="ihead"><b>${esc(x.name)}</b><span class="meta">${esc(x.channel||'no channel')} · ${esc(x.coach||'')} · ${x.postsAllTime||0} posts all-time · last post ${x.lastPostAt?ago(x.lastPostAt):'unknown'}</span><span class="sp"></span>${idle!=null?`<span class="tag red">${plural(idle,'day')} no post</span>`:''}</div>
       <textarea data-offtext="${esc(x.id)}" rows="2" ${busy?'disabled':''} placeholder="Message posted in their channel (leave empty to post none)">${esc(busy&&j.text!=null?j.text:OFFD[x.id]??offNote())}</textarea>
-      <div class="actions"><button class="danger sm" data-offboard="${esc(x.id)}" ${S.mcpWrites===false||busy||!x.channelId?'disabled':''}>${S.mcpWrites===false?'Offboarding disabled':busy?'Offboarding…':j&&j.status==='failed'?'Try again':'Offboard'}</button>${offTag(j)}${x.channelId?openLink(chanUrl(c,x.channelId)):'<span class="hint">No Discord channel on file: rescan CapCut first</span>'}</div></div></div>`}).join('')}</div>`;
+      <div class="actions"><button class="danger sm" data-offboard="${esc(x.id)}" ${S.mcpWrites===false||busy||!x.channelId?'disabled':''}>${S.mcpWrites===false?'Writes disabled · enable Launchpoint writes':!x.channelId?'Link Discord first':busy?'Offboarding…':j&&j.status==='failed'?'Try again':'Offboard'}</button>${offTag(j)}${x.channelId?openLink(chanUrl(c,x.channelId)):'<span class="hint">No Discord channel on file: rescan CapCut first</span>'}</div></div></div>`}).join('')}</div>`;
 }
 async function offboard(id){
   const c=camp('capcut'),x=c&&c.creators.find(y=>y.id===id);if(!x)return;
@@ -2339,13 +2344,13 @@ const payEffect=n=>n>=3?['Escalate to Rich Lin (termination decision)','red']:n=
 const lastMonth=()=>{const m=etMonth(Date.now());const d=new Date(m+'-15T12:00:00Z');d.setUTCMonth(d.getUTCMonth()-1);return d.toISOString().slice(0,7)};
 
 /* --- money --- */
-function nextPayout(p,from=Date.now()){const today=etDate(from);
+function nextPayout(p,from=Date.now()){const today=etDate(from);if(p.capRule)return capDate(today);
   if(p.mode==='dates'){const y=+today.slice(0,4),m=+today.slice(5,7),d=+today.slice(8,10),last=new Date(Date.UTC(y,m,0)).getUTCDate(),e30=Math.min(30,last);
     if(d<=15)return today.slice(0,8)+'15';if(d<=e30)return today.slice(0,8)+String(e30).padStart(2,'0');return new Date(Date.UTC(y,m,15)).toISOString().slice(0,10)}
   if(!p.start)return null;const days=Math.round((Date.parse(today+'T12:00:00Z')-Date.parse(p.start+'T12:00:00Z'))/DAY);if(days<=0)return addDay(p.start,14);
   const k=Math.ceil(days/14)*14;return addDay(p.start,k)}
 const DEFSTART={capcut:'2026-11-10',artlist:'2026-11-09',creatify:'2026-10-20',melius:'2026-10-17',stash:'2026-11-10',atria:'2026-11-19',astrocade:'2026-12-10'};
-const opPay=k=>{const P=opsObj('pay');if(!P[k])P[k]={start:DEFSTART[k]||'',mode:'manual'};return P[k]};
+const opPay=k=>{const P=opsObj('pay');if(!P[k])P[k]={start:DEFSTART[k]||'',mode:'manual'};return k==='capcut'?{...P[k],capRule:true}:P[k]};
 const nextRun=()=>{const n=Date.now(),d=etDate(n);for(const dd of [d,addDay(d,1)])for(const h of [11,15]){const t=etAt(dd,h,0);if(t>n)return t}};
 
 /* --- approvals --- */
@@ -2394,9 +2399,9 @@ function totalContent(){
     ${list(d?.fires,'No qualifying margin alerts.',x=>`<div class="bar"><b>${esc(x.name)}</b><span class="tag red">${pct(x.margin)}</span><span class="sp"></span><b>${cash(x.profit)}</b></div>`)}`;
 }
 function vOps(sub){
-  const cur=OTABS.some(t=>t[0]===sub)?sub:'highlights', wc=waitingClient().filter(m=>!(clientById(m.client)||{}).cm).length;
+  const cur=sub==='today'?'highlights':OTABS.some(t=>t[0]===sub)?sub:'highlights', wc=waitingClient().filter(m=>!(clientById(m.client)||{}).cm).length;
   const cnt={clients:wc,approvals:devinOver().length+opsArr('gated').filter(g=>!g.yes&&!g.declined&&!g.doneAt).length,team:actionsDue().length};
-  let h=`<div class="tabs">${OTABS.map(([k,l])=>`<a href="#ops/${k}" class="${k===cur?'on':''}">${l}${cnt[k]?`<span class="cnt ${k==='clients'||k==='approvals'?'hot':''}">${cnt[k]}</span>`:''}</a>`).join('')}</div>`;
+  let h=`<div class="tabs">${OTABS.filter(([k])=>k!=='today').map(([k,l])=>`<a href="#ops/${k}" class="${k===cur?'on':''}">${l}${cnt[k]?`<span class="cnt ${k==='clients'||k==='approvals'?'hot':''}">${cnt[k]}</span>`:''}</a>`).join('')}</div>`;
   h+=`<div class="bar" style="margin-top:-8px"><span class="hint">Eastern <b data-etclock="1">${etTime(Date.now())}</b> · Central ${ctTime(Date.now())} · All SOP times are Eastern</span><span class="sp"></span>${live?'':'<span class="hint">Preview: changes are not saved</span>'}</div>`;
   return h+({highlights:oHighlights,total:oTotal,today:oToday,clients:oClients,team:oTeam,money:oMoney,approvals:oApprovals,eod:oEod,playbook:oPlaybook}[cur])();
 }
@@ -2530,7 +2535,7 @@ function oMoney(){
   let h=`<p class="lede">You own payouts. Creators are paid every 2 weeks from each campaign's start date. Releases go out daily at 11 AM and 3 PM ET; anything approved on payout day goes out at the next run. Canvas (organic UGC) campaigns default to manual; non-Canvas are always auto. Start dates are prefilled from when the campaign was created in LaunchPoint, so fix any that started later.</p>`;
   h+=`<div class="kpis">${kpi(etTime(nr),'Next release run (ET) · in '+wait((nr-n)/6e4))}${kpi(OCAMPS().filter(k=>{const p=opPay(k);return p.mode==='manual'&&nextPayout(p)===d}).length,'Manual payouts due today')}${kpi(F.filter(f=>!f.decision).length,'Fraud flags to decide',F.some(f=>!f.decision)?'amb':'')}</div>`;
   h+=`<h2>Payout calendar & budget</h2><div class="tw"><table><thead><tr><th>Campaign</th><th>Start date</th><th>Release mode</th><th>Next payout</th><th>Contract $ / spend $</th><th>Budget used</th><th>Client CPM / creator cost per 1K</th></tr></thead><tbody>${OCAMPS().map(k=>{const p=opPay(k),np=nextPayout(p),dd=np?Math.round((Date.parse(np+'T12:00:00Z')-Date.parse(d+'T12:00:00Z'))/DAY):null,pct=+p.budget>0&&p.spend!==''&&p.spend!=null?Math.round(+p.spend/+p.budget*100):null,mg=+p.clientCpm>0&&+p.creatorCpm>0?+p.creatorCpm<+p.clientCpm:null;
-    return `<tr><td><b>${ON(k)}</b></td><td>${oin(`pay.${k}.start`,'','140px','date')}</td><td>${osel(`pay.${k}.mode`,MODES)}${p.mode==='xposts'?oin(`pay.${k}.x`,'X','60px','number'):''}</td><td>${np?`${fmtD(np)} <span class="tag ${dd===0?'blu':dd<=2?'amb':''}">${dd===0?'today':'in '+plural(dd,'day')}</span>${p.mode==='manual'?'':'<div class="hint">auto: no click needed</div>'}`:'—'}</td><td>${oin(`pay.${k}.budget`,'contract','90px','number')} ${oin(`pay.${k}.spend`,'spend','90px','number')}</td><td>${pct==null?'—':`<span class="tag ${pct>=90?'red':pct>=80?'amb':'grn'}">${pct}%</span>${pct>=90?'<div class="hint red">At the 90% auto-pause. Allow overages needs Rich\'s yes first, then unpause (the hourly check re-pauses otherwise)</div>':pct>=80?'<div class="hint amb">Close to the 90% auto-pause: raise it with Rich now</div>':''}`}</td><td>${oin(`pay.${k}.clientCpm`,'client','70px','number')} ${oin(`pay.${k}.creatorCpm`,'creator','70px','number')}${mg===false?'<div class="hint red">Creator cost is at or over what the client pays: no margin</div>':mg?'<div class="hint grn">Margin OK</div>':''}</td></tr>`}).join('')}</tbody></table></div><div class="hint" style="margin-top:6px">Client CPM is private: never share it with a client. Before a CM changes a pay structure, check the margin: creator cost per 1,000 views has to stay under what the client pays per 1,000 views.</div>`;
+    return `<tr><td><b>${ON(k)}</b></td><td>${oin(`pay.${k}.start`,'','140px','date')}</td><td>${k==='capcut'?'14th &amp; 28th · posts live for at least 14 days':osel(`pay.${k}.mode`,MODES)}${p.mode==='xposts'?oin(`pay.${k}.x`,'X','60px','number'):''}</td><td>${np?`${fmtD(np)} <span class="tag ${dd===0?'blu':dd<=2?'amb':''}">${dd===0?'today':'in '+plural(dd,'day')}</span>${p.mode==='manual'?'':'<div class="hint">auto: no click needed</div>'}`:'—'}</td><td>${oin(`pay.${k}.budget`,'contract','90px','number')} ${oin(`pay.${k}.spend`,'spend','90px','number')}</td><td>${pct==null?'—':`<span class="tag ${pct>=90?'red':pct>=80?'amb':'grn'}">${pct}%</span>${pct>=90?'<div class="hint red">At the 90% auto-pause. Allow overages needs Rich\'s yes first, then unpause (the hourly check re-pauses otherwise)</div>':pct>=80?'<div class="hint amb">Close to the 90% auto-pause: raise it with Rich now</div>':''}`}</td><td>${oin(`pay.${k}.clientCpm`,'client','70px','number')} ${oin(`pay.${k}.creatorCpm`,'creator','70px','number')}${mg===false?'<div class="hint red">Creator cost is at or over what the client pays: no margin</div>':mg?'<div class="hint grn">Margin OK</div>':''}</td></tr>`}).join('')}</tbody></table></div><div class="hint" style="margin-top:6px">Client CPM is private: never share it with a client. Before a CM changes a pay structure, check the margin: creator cost per 1,000 views has to stay under what the client pays per 1,000 views.</div>`;
   const soon=k=>{const np=nextPayout(opPay(k));return np&&np<=addDay(d,3)},man=OCAMPS().filter(k=>opPay(k).mode==='manual'),due=man.filter(soon),later=man.filter(k=>!soon(k));
   h+=`<h2>Manual release checks <span class="sub">every time, in order · payouts in the next 3 days${later.length?' (later: '+later.map(k=>ON(k)+(nextPayout(opPay(k))?' '+fmtD(nextPayout(opPay(k))):'')).join(', ')+')':''}</span></h2><div class="cards">${due.map(k=>{const np=nextPayout(opPay(k));return `<div class="card"><h3>${ON(k)} <span class="tag ${np===d?'blu':''}">${np?fmtD(np):'set a start date'}</span></h3>${[['m','Tracked and matured? (view window is often 14 days and restarts from the latest repost)'],['f','Fraud flags reviewed: pay it or leave it pending (a flag is a warning, not a hold; a rejection stays unpaid)'],['p','No platform-wide payout pause (ask in #devin-questions if unsure, retry once confirmed)'],['r','Released from the brand workspace (Ops POC on a launchpointhq.com email)']].map(([c,l])=>ock(`pay.${k}.ck.${np}.${c}`,l)).join('')}</div>`}).join('')||'<div class="empty">No manual payout in the next 3 days.</div>'}</div>`;
   h+=`<h2>Fraud flags <span class="sub">coach → CM → you. Your call: pay it or leave it pending</span></h2><div class="tw"><table><thead><tr><th>Flagged</th><th>Creator</th><th>Campaign</th><th>What the CM said</th><th>Decision</th><th></th></tr></thead><tbody>${F.map((f,i)=>`<tr><td>${fmtD(f.at)}</td><td>${esc(f.creator)}</td><td>${f.camp?ON(f.camp):''}</td><td>${esc(f.note||'')}</td><td>${osel(`fraud.${i}.decision`,[['','Decide…'],['pay','Pay it'],['pending','Leave pending']])}</td><td><button class="sm ghost" data-opdel="fraud:${f.id}">Remove</button></td></tr>`).join('')}<tr><td></td><td><input id="nf_creator" placeholder="Creator" style="width:150px"></td><td><select id="nf_camp">${OCAMPS().map(k=>`<option value="${k}">${ON(k)}</option>`).join('')}</select></td><td><input id="nf_note" placeholder="Why it was flagged"></td><td colspan="2"><button class="pri sm" data-opaddfraud="1">Add flag</button></td></tr></tbody></table></div>`;
@@ -2568,7 +2573,7 @@ function oEod(){
   let h=`<p class="lede">One DM to Operations Bot a day. It starts with <b>EOD</b>, then each campaign by name so the notes file into the right campaign. What matters most is off-platform context: anything that happened in Discord or Slack that the dashboard can't see. The portal fills in what it saw you do today.</p>`;
   h+=`<div class="bar"><input type="date" id="op_eoddate" value="${d}" style="width:150px"><span class="sp"></span>${e.sentAt?`<span class="tag grn">Sent ${ago(e.sentAt)}${e.via?' · '+esc(e.via):''}</span>`:''}</div>`;
   h+=`<div class="card"><h3>Anything that applies to every campaign</h3>${ota(`eod.${d}.general`,'e.g. talked with Rich about…, Devin fixed…',2)}</div><div class="cards" style="margin-top:12px">${OCAMPS().map(k=>{const auto=eodAuto(k,d);return `<div class="card"><h3>${ON(k)}</h3>${oin(`eod.${d}.notes.${k}.w`,'Worked on (most useful things)')}${oin(`eod.${d}.notes.${k}.o`,'Left open')}${oin(`eod.${d}.notes.${k}.t`,'Kept for tomorrow')}${oin(`eod.${d}.notes.${k}.d`,'Dropped')}${auto.length?`<div class="hint" style="margin-top:6px">From the portal: ${esc(auto.join('; '))}</div>`:''}</div>`}).join('')}</div>`;
-  h+=`<h2>Your EOD</h2><div class="card"><textarea id="op_eod" rows="14">${esc(eodText(d))}</textarea><div class="bar">${copyBtn('op_eod','Copy')}<button class="pri sm" data-opeodsend="1" ${busy?'disabled':''}>${busy?(job.status==='running'?'Sending in Slack…':'Queued for the Mac Mini…'):'Send to '+esc(bot)+' in Slack'}</button><button class="sm ghost" data-opeodmark="1">I sent it myself</button><span class="sp"></span><span class="hint">DM name</span>${oin('setup.bot','Operations Bot','150px')}</div>${job&&job.status==='failed'?`<div class="hint red">Last send failed: ${esc(job.detail||'')}</div>`:job&&job.status==='done'?`<div class="hint grn">Last EOD went out ${ago(job.finishedAt)}${job.via?' via '+esc(job.via):''}</div>`:''}<div class="hint">Edit the text above before sending if you like; your edits go out as written. The Mac Mini sends it from your Slack in Chrome.</div></div>`;
+  h+=`<details class="card"><summary>Discord EOD · ${e.discordSent?'Marked sent':'Draft'}</summary><textarea id="discordEod" readonly>${esc(eodText(d).replace(/^EOD/,'**EOD · '+d+'**'))}</textarea>${copyBtn('discordEod','Copy Discord version')}<label><input type="checkbox" data-o="eod.${d}.discordSent" ${e.discordSent?'checked':''}> Sent in Discord</label></details><h2>Operations Bot EOD</h2><div class="card"><textarea id="op_eod" rows="14">${esc(eodText(d))}</textarea><div class="bar">${copyBtn('op_eod','Copy')}<button class="pri sm" data-opeodsend="1" ${busy?'disabled':''}>${busy?(job.status==='running'?'Sending in Slack…':'Queued for the Mac Mini…'):'Send to '+esc(bot)+' in Slack'}</button><button class="sm ghost" data-opeodmark="1">I sent it myself</button><span class="sp"></span><span class="hint">DM name</span>${oin('setup.bot','Operations Bot','150px')}</div>${job&&job.status==='failed'?`<div class="hint red">Last send failed: ${esc(job.detail||'')}</div>`:job&&job.status==='done'?`<div class="hint grn">Last EOD went out ${ago(job.finishedAt)}${job.via?' via '+esc(job.via):''}</div>`:''}<div class="hint">Edit the text above before sending if you like; your edits go out as written. The Mac Mini sends it from your Slack in Chrome.</div></div>`;
   const hist=Object.keys(opsObj('eod')).filter(x=>/^\d{4}-/.test(x)&&opsObj('eod')[x].sentAt).sort().reverse().slice(0,10);
   if(hist.length)h+=`<div class="hint" style="margin-top:8px">Sent: ${hist.map(x=>fmtD(x)).join(' · ')}</div>`;
   return h}
@@ -2636,7 +2641,7 @@ function hlChecks(){
   add({g:'Messages',l:'@ tags in the campaigns you oversee',auto:1,state:!rs.tagW?'ok':'part',detail:rs.tagW?plural(rs.tagW,'tag')+' waiting':'None waiting'});
   // 10 clients
   const cw=waitingClient().filter(m=>!(clientById(m.client)||{}).cm),over=cw.filter(m=>slaDue(m.at)<n),todayR=opsArr('cmsgs').filter(m=>m.repliedAt&&onDay(m.repliedAt,d)),lateR=todayR.filter(m=>Date.parse(m.repliedAt)>slaDue(Date.parse(m.at)));
-  add({g:'Messages',l:'Clients answered within 1 hour',auto:1,state:over.length||lateR.length?'bad':cw.length?'part':'ok',detail:[todayR.length?`${todayR.length-lateR.length}/${todayR.length} on time today`:'',cw.length?plural(cw.length,'message')+' waiting'+(over.length?`, ${over.length} past the hour`:''):'none waiting'].filter(Boolean).join(' · ')+(opsArr('clients').length?'':' (add your clients on the Clients tab)'),href:'#ops/clients'});
+  add({g:'Messages',l:opsArr('clients').length?'Clients answered within 1 hour':'Clients · configure Slack channels first',auto:1,state:!opsArr('clients').length?'na':over.length||lateR.length?'bad':cw.length?'part':'ok',detail:[todayR.length?`${todayR.length-lateR.length}/${todayR.length} on time today`:'',cw.length?plural(cw.length,'message')+' waiting'+(over.length?`, ${over.length} past the hour`:''):'none waiting'].filter(Boolean).join(' · ')+(opsArr('clients').length?'':' (add your clients on the Clients tab)'),href:'#ops/clients'});
   // 11 response rate
   add({g:'Messages',l:'Answered 90%+ of what\'s waiting on you',auto:1,state:rs.pct>=90?'ok':rs.pct>=70?'part':'bad',detail:`${rs.pct}% answered (bar at the bottom)`});
   // 12 strikes
@@ -2704,7 +2709,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest('[data-opco
   if(d.opaddclient){opsArr('clients').push({id:oid(),name:'',camp:OCAMPS()[0]||'',cm:false,match:''});opsSave('clients');return render()}
   if(d.opaddmsg){const c=val('nc_client');if(!c)return toast('Add the client first');const at=val('nc_at');opsArr('cmsgs').push({id:oid(),client:c,at:at?new Date(at).toISOString():now,text:val('nc_text'),cpm:val('nc_cpm'),src:'manual'});opsSave('cmsgs');toast('1-hour clock started');return render()}
   if(d.opstrikefrom){const[w,k,s]=d.opstrikefrom.split('|');render();setTimeout(()=>{const set=(id,v)=>{const el=document.getElementById(id);if(el)el.value=v};set('ns_who',w);set('ns_camp',k);set('ns_note',s);const tr=/median/i.test(s)?TRIGGERS[2]:/warm/i.test(s)?TRIGGERS[3]:/check-?in/i.test(s)?TRIGGERS[4]:/1,?000|1K/i.test(s)?TRIGGERS[5]:/relay/i.test(s)?TRIGGERS[6]:'Other';set('ns_trig',tr);const el=document.getElementById('ns_who');if(el){el.scrollIntoView({block:'center'});el.focus()}},50);return}
-  if(d.opaddstrike){const who=val('ns_who');if(!who)return toast('Who gets the strike?');opsArr('strikes').push({id:oid(),date:val('ns_date')||etDate(n),who,role:val('ns_role'),camp:val('ns_camp'),trig:val('ns_trig'),note:val('ns_note'),talked:false,step:''});opsSave('strikes');const c=strikesOf(who,etMonth(n)).length;toast(c>=3?`${who}: third strike this month · escalate to Rich Lin`:`Strike logged (${c} this month). Issue it in the dashboard too`);return render()}
+  if(d.opaddstrike){const who=val('ns_who');if(!who)return toast('Who gets the strike?');if(!val('ns_note').trim())return toast('Add a review note first');opsArr('strikes').push({id:oid(),date:val('ns_date')||etDate(n),who,role:val('ns_role'),camp:val('ns_camp'),trig:val('ns_trig'),note:val('ns_note'),talked:false,step:''});opsSave('strikes');const c=strikesOf(who,etMonth(n)).length;toast(c>=3?`${who}: third strike this month · escalate to Rich Lin`:`Strike logged (${c} this month). Issue it in the dashboard too`);return render()}
   if(d.opaddaction){const task=val('na_task');if(!task)return toast('What needs doing?');opsArr('actions').push({id:oid(),task,owner:val('na_owner'),camp:val('na_camp'),due:val('na_due'),done:false});opsSave('actions');return render()}
   if(d.opaddfraud){const cr=val('nf_creator');if(!cr)return toast('Which creator?');opsArr('fraud').push({id:oid(),creator:cr,camp:val('nf_camp'),note:val('nf_note'),at:etDate(n),decision:''});opsSave('fraud');return render()}
   if(d.opaddgated){const a=val('ng_action'),k=val('ng_camp'),why=val('ng_why');const txt=`Hey Rich, can I get your yes to ${a.toLowerCase()} on ${ON(k)}?${why?' '+why:''}`;await copy(txt);opsArr('gated').push({id:oid(),action:a,camp:k,why,askedAt:now,yes:''});opsSave('gated');toast('Ask copied · paste it to Rich Lin in Slack, then paste his yes here');return render()}
@@ -2736,9 +2741,7 @@ function vCreators(){
   return `<div class="bar"><a href="#creators" class="lk">← Progress</a>
     <select id="rosterCampaign" aria-label="Campaign">${[['all','All campaigns'],...S.campaigns.map(c=>[c.id,c.name])].map(([k,l])=>`<option value="${esc(k)}" ${k===F.camp?'selected':''}>${esc(l)}</option>`).join('')}</select>
     <select id="rosterFlag" aria-label="Category">${flagsMenu.filter(([k])=>F.camp!=='all'||FL.some(([f])=>f===k)).map(([k,l])=>`<option value="${esc(k)}" ${k===F.flag?'selected':''}>${esc(l)}${count(k)==='Not measured'?' · Not measured':''}</option>`).join('')}</select>
-    <b>${plural(shown.length,'match')}</b></div>
-  <div class="tw"><table><thead><tr><th>Creator</th><th>Campaign</th><th>Coach</th><th class="n">CPM 7d</th><th class="n">All-time</th><th class="n">Today</th><th class="n">Yest.</th><th class="n">7d</th><th class="n">Replies</th><th>Accounts</th><th>Flags</th></tr></thead><tbody>
-  ${shown.map(({c,x,f})=>`<tr><td><b>${esc(x.name)}</b> <span class="faint">${esc(x.handle)}</span></td><td class="mute">${esc(c.name)}</td><td class="mute">${esc(x.coach)}</td><td class="n ${x.cpm==null||!c.targetCpm?'':x.cpm>c.targetCpm?'red':'grn'}">${x.cpm==null&&x.views7d>0?'Spend unavailable':money(x.cpm)}</td><td class="n ${x.cpmAllTime==null||!c.targetCpm?'':x.cpmAllTime>c.targetCpm?'red':'grn'}">${x.cpmAllTime==null&&x.viewsAllTime>0?'Spend unavailable':money(x.cpmAllTime)}</td><td class="n">${x.postsToday}/${x.expectedPerDay}</td><td class="n">${x.postsYesterday}</td><td class="n">${x.posts7d}</td><td class="n">${x.responseRate==null?'—':x.responseRate+'%'}</td><td>${(x.accounts||[]).map(a=>`<span class="tag ${a.avgViews!=null?(a.avgViews<T.lowViews?'red':''):({red:'red',amber:'amb',green:'grn'}[a.health]||'')}" title="${esc(a.handle)}${a.health?' · health '+a.health:''}">${esc(a.platform.slice(0,2))}${a.avgViews!=null?' '+fmtN(a.avgViews):''}</span>`).join(' ')}</td><td class="wrapc">${f.map(g=>`<span class="tag ${g.c}">${esc(g.t)}</span>`).join(' ')}</td></tr>`).join('')||'<tr><td colspan="11" class="faint">Nobody matches.</td></tr>'}</tbody></table></div>
+    </div>${rosterView(shown)}
   <h2>Cut recommendations</h2><div class="card"><div class="bar">
   <label>Posted on fewer than <input class="num" data-t="cutCons" type="number" value="${T.cutCons}" style="width:70px">% of days</label>
   <label>Avg views under <input class="num" data-t="cutViewsPct" type="number" value="${T.cutViewsPct}" style="width:70px">% of the campaign's typical creator</label>
@@ -2755,8 +2758,8 @@ function vSlack(){
   <h2>Slack <span class="sub">${sl.length}${slackVia()}</span></h2>${sl.length?`<div class="list">${sl.map(m=>item(m,readBtn(slKey(m),m.from+' '+m.channel))).join('')}</div>`:`<div class="empty">${(S.scanStatus&&S.scanStatus.slack==='ok')||S.sample?'Nothing waiting on you in Slack.':'Not scanned yet.'}</div>`}${readSection(S.readSlack||[],slKey,item)}`;
 }
 function vAudits(){
-  if(!S.audits.length)return '<div class="empty">No weekly audits loaded yet. Daily coach checks are on each campaign\'s Coach audit tab.</div>';
-  return `<div class="tw"><table><thead><tr><th>Campaign</th><th>Coach</th><th>Week</th><th class="n">Score</th><th class="n">Strikes</th><th>Summary</th><th></th></tr></thead><tbody>${S.audits.map(a=>`<tr><td>${esc((camp(a.campaign)||{}).name||a.campaign)}</td><td><b>${esc(a.coach)}</b></td><td class="mute">${esc(a.week)}</td><td class="n ${a.score<70?'red':a.score<85?'amb':'grn'}">${a.score}</td><td class="n ${a.strikes>=2?'red':a.strikes?'amb':''}">${a.strikes}</td><td class="wrapc">${esc(a.summary)}</td><td>${a.notionUrl?`<a class="lk" href="${esc(a.notionUrl)}">Notion ↗</a>`:''}</td></tr>`).join('')}</tbody></table></div>`;
+  if(!S.audits.length)return weeklyTeam();
+  return weeklyTeam()+`<div class="tw"><table><thead><tr><th>Campaign</th><th>Coach</th><th>Week</th><th class="n">Score</th><th class="n">Strikes</th><th>Summary</th><th></th></tr></thead><tbody>${S.audits.map(a=>`<tr><td>${esc((camp(a.campaign)||{}).name||a.campaign)}</td><td><b>${esc(a.coach)}</b></td><td class="mute">${esc(a.week)}</td><td class="n ${a.score<70?'red':a.score<85?'amb':'grn'}">${a.score}</td><td class="n ${a.strikes>=2?'red':a.strikes?'amb':''}">${a.strikes}</td><td class="wrapc">${esc(a.summary)}</td><td>${a.notionUrl?`<a class="lk" href="${esc(a.notionUrl)}">Notion ↗</a>`:''}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
 /* ---------- rescan menu ---------- */
@@ -2907,7 +2910,7 @@ document.addEventListener('click',async e=>{
   if(d.weeklysend){weeklySend();return}
   if(d.savetpl){const v=($('#tpl_'+d.savetpl)||{}).value||'';delete TPLD[d.savetpl];saveSettings({templates:{[d.savetpl]:v}},'Template saved');return}
   if(d.ccsave){const v=(document.querySelector(`[data-ccmatch="${CSS.escape(d.ccsave)}"]`)||{}).value||'';saveSettings({clientCallMatch:{[d.ccsave]:v}},v?'Saved: matching “'+v+'”':'Back to matching by campaign name');return}
-  if(d.mmreset){const c=camp('capcut'),G=mmGroups(c);(G[d.mmreset]||[]).forEach(r=>delete MMD[r.x.id]);render();return}
+  if(d.mmreset){delete segmentTemplates[d.mmreset];const c=camp('capcut'),G=mmGroups(c);(G[d.mmreset]||[]).forEach(r=>delete MMD[r.x.id]);render();return}
   if(d.det){hideTip();DET=d.det;renderDet();return}
   if(d.detclose||e.target.id==='detpanel'){DET=null;renderDet();if(!d.detclose||t.tagName!=='A')return}
   if(d.jobinfo){e.preventDefault();JOB=d.jobinfo;renderJob();return}
