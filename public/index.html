@@ -586,7 +586,7 @@ button.pri:hover{filter:brightness(.91)}
 <script src="campaign-ranks.js" defer></script>
 <script src="system-health.js"></script>
 <script src="creator-progress.js"></script>
-<script src="payout-date.js"></script><script src="voice-prompt.js"></script><script src="follow-suggestions.js"></script><script src="reply-assistant.js"></script><script src="campaign-rules.js"></script><script src="weekly-audit.js"></script><script src="cpm-diagnosis.js"></script><script src="phase-three.js"></script><script src="workspace.js"></script><script src="triage.js"></script><script src="roster.js"></script><script src="today.js"></script>
+<script src="payout-date.js"></script><script src="voice-prompt.js"></script><script src="follow-suggestions.js"></script><script src="reply-assistant.js"></script><script src="campaign-rules.js"></script><script src="weekly-audit.js"></script><script src="cpm-diagnosis.js"></script><script src="phase-three.js"></script><script src="workspace.js"></script><script src="triage.js"></script><script src="roster.js"></script><script src="client-deadlines.js"></script><script src="today.js"></script>
 <script src="measurement.js"></script>
 <script src="coach-cards.js"></script>
 <script src="campaign-cards.js"></script>
@@ -2332,13 +2332,10 @@ const NONNEG=['Check the internal dashboard every morning','10 AM ET Ops POC mee
 /* --- clients: the 1-hour rule --- */
 const slaDue=at=>{const h=+etP(at).hour;if(h>=10&&h<22)return at+H;const d=etDate(at);return etAt(h<10?d:addDay(d,1),11,0)};
 const clientById=id=>opsArr('clients').find(c=>c.id===id);
-function clientMatches(){ // Slack items waiting on you that come from a client's channel or person
-  const out=[];opsArr('clients').forEach(cl=>{const keys=String(cl.match||'').split(',').map(s=>s.trim().toLowerCase().replace(/^#/,'')).filter(Boolean);if(!keys.length)return;
-    (S.slack||[]).forEach(m=>{const ch=String(m.channel||'').toLowerCase().replace(/^#/,''),fr=String(m.from||'').toLowerCase();if(keys.some(k=>ch.includes(k)||fr.includes(k))&&!opsArr('cmsgs').some(x=>x.key===slKey(m)&&x.repliedAt))out.push({id:'sl:'+slKey(m),key:slKey(m),client:cl.id,at:Date.parse(m.lastAt)||Date.now()-(m.waitingMin||0)*6e4,text:m.text,url:m.url,src:'slack'})})});
-  return out}
-const waitingClient=()=>[...opsArr('cmsgs').filter(m=>!m.repliedAt).map(m=>({...m,at:Date.parse(m.at)})),...clientMatches()].sort((a,b)=>slaDue(a.at)-slaDue(b.at));
+const clientQueue=now=>clientDeadlines(OPS,S.slack,{now,due:slaDue,hash:hh});
+const waitingClient=()=>clientQueue(Date.now()).waiting;
 const cdTxt=ms=>{const m=Math.round(Math.abs(ms)/6e4);return (ms<0?'over by ':'')+wait(m)+(ms<0?'':' left')};
-const cdCls=ms=>ms<0?'red':ms<15*6e4?'amb':'grn';
+const cdCls=ms=>ms<0?'red':ms<=15*6e4?'amb':'grn';
 function clientStats(){const wk=Date.now()-7*DAY,r=opsArr('cmsgs').filter(m=>m.repliedAt&&Date.parse(m.at)>wk&&!(clientById(m.client)||{}).cm);
   const ok=r.filter(m=>Date.parse(m.repliedAt)<=slaDue(Date.parse(m.at))).length;return {n:r.length,ok,pct:r.length?Math.round(ok/r.length*100):null}}
 
@@ -2366,8 +2363,8 @@ const nextRun=()=>{const n=Date.now(),d=etDate(n);for(const dd of [d,addDay(d,1)
 const devinOver=()=>opsArr('devin').filter(x=>!x.doneAt&&!x.richAt&&Date.now()-Date.parse(x.at)>30*6e4);
 const actionsDue=()=>opsArr('actions').filter(a=>!a.done&&a.due&&a.due<=etDate(Date.now()));
 
-function opsBadge(){const w=waitingClient().filter(m=>!(clientById(m.client)||{}).cm);return w.length+devinOver().length+actionsDue().length}
-function opsHot(){return waitingClient().some(m=>!(clientById(m.client)||{}).cm&&slaDue(m.at)-Date.now()<15*6e4)||devinOver().length>0}
+function opsBadge(){const w=clientQueue(Date.now()).mine;return w.length+devinOver().length+actionsDue().length}
+function opsHot(){return clientQueue(Date.now()).urgent.length>0||devinOver().length>0}
 
 /* --- views --- */
 const OTABS=[['highlights','Highlights'],['total','Total Launchpoint Operations'],['today','Today'],['clients','Clients'],['team','Team & strikes'],['money','Payouts'],['approvals','Approvals'],['eod','EOD report'],['playbook','Playbook']];
@@ -2408,7 +2405,7 @@ function totalContent(){
     ${list(d?.fires,'No qualifying margin alerts.',x=>`<div class="bar"><b>${esc(x.name)}</b><span class="tag red">${pct(x.margin)}</span><span class="sp"></span><b>${cash(x.profit)}</b></div>`)}`;
 }
 function vOps(sub){
-  const cur=sub==='today'?'highlights':OTABS.some(t=>t[0]===sub)?sub:'highlights', wc=waitingClient().filter(m=>!(clientById(m.client)||{}).cm).length;
+  const cur=sub==='today'?'highlights':OTABS.some(t=>t[0]===sub)?sub:'highlights', wc=clientQueue(Date.now()).mine.length;
   const cnt={clients:wc,approvals:devinOver().length+opsArr('gated').filter(g=>!g.yes&&!g.declined&&!g.doneAt).length,team:actionsDue().length};
   let h=`<div hidden class="tabs">${OTABS.filter(([k])=>k!=='today').map(([k,l])=>`<a href="#ops/${k}" class="${k===cur?'on':''}">${l}${cnt[k]?`<span class="cnt ${k==='clients'||k==='approvals'?'hot':''}">${cnt[k]}</span>`:''}</a>`).join('')}</div>`;
   h+=`<div class="bar" style="margin-top:-8px"><span class="hint">Eastern <b data-etclock="1">${etTime(Date.now())}</b> · Central ${ctTime(Date.now())} · All SOP times are Eastern</span><span class="sp"></span>${live?'':'<span class="hint">Preview: changes are not saved</span>'}</div>`;
@@ -2430,7 +2427,7 @@ function schedToday(){const n=Date.now(),d=etDate(n),dow=etDow(n),M=opsObj('meet
 function oToday(){
   const n=Date.now(),d=etDate(n),wk=etWeek(n),dc=opsObj('checks'),D=dc['d:'+d]||{},W=dc['w:'+wk]||{};
   const eodSent=!!(opsObj('eod')[d]||{}).sentAt; if(eodSent)D.eod=1;
-  const wcl=waitingClient().filter(m=>!(clientById(m.client)||{}).cm),inWin=etHM(n)>=600&&etHM(n)<1320;
+  const wcl=clientQueue(Date.now()).mine,inWin=etHM(n)>=600&&etHM(n)<1320;
   const sr=scoreRows(),notGreen=sr.filter(r=>!r.green),ask=opsArr('gated').filter(g=>!g.yes&&!g.declined&&!g.doneAt),dv=devinOver(),ad=actionsDue();
   const due=OCAMPS().filter(k=>{const p=opPay(k);return p.mode==='manual'&&nextPayout(p)===d});
   const at2=[...new Set(opsArr('strikes').filter(s=>!s.void&&String(s.date||'').startsWith(etMonth(n))).map(s=>s.who))].map(w=>[w,strikesOf(w,etMonth(n)).length]).filter(x=>x[1]>=2);
@@ -2452,10 +2449,17 @@ function oToday(){
   return h}
 
 function oClients(){
-  const n=Date.now(),cl=opsArr('clients'),w=waitingClient(),st=clientStats(),inWin=etHM(n)>=600&&etHM(n)<1320;
-  let h=`<p class="lede">You reply first, within 1 hour, 10 AM–10 PM ET, every day including weekends (unless the CM was given that client). Messages after 10 PM are due by 11 AM ET. Client messages in Slack show up here by themselves once you add the client's Slack channel or contact name below.</p>`;
-  h+=`<div class="kpis">${kpi(inWin?'Open':'Closed','Client window now',inWin?'grn':'')}${kpi(w.filter(m=>!(clientById(m.client)||{}).cm).length,'Waiting on you',w.some(m=>slaDue(m.at)<n)?'red':'')}${kpi(st.pct!=null?st.pct+'%':'—',`Answered within 1h, last 7 days (${st.ok}/${st.n}) · target 100%`,st.pct!=null&&st.pct<100?'amb':'grn')}</div>`;
-  h+=`<h2>Waiting on a reply <span class="sub">${w.length}</span></h2>`+(w.length?`<div class="list">${w.map(m=>{const c=clientById(m.client)||{},due=slaDue(m.at),ms=due-n;return `<div class="item"><div class="av">${esc((c.name||'?').slice(0,2).toUpperCase())}</div><div><div class="ihead"><b>${esc(c.name||'Client')}</b><span class="meta">${c.camp?ON(c.camp)+' · ':''}${m.src==='slack'?'from Slack':'logged'} ${ago(new Date(m.at).toISOString())}</span>${c.cm?`<span class="tag">CM owns: ${esc(c.cmName||'CM')}</span>`:''}${m.cpm?'<span class="tag red">CPM / Relay question</span>':''}<span class="sp"></span>${c.cm?'':`<span class="tag ${cdCls(ms)}" data-due="${due}">${cdTxt(ms)}</span>`}</div>${m.text?`<div class="quote">${esc(m.text)}</div>`:''}${m.cpm?`<div class="ctx red">Don't answer this. Escalate to Rich Lin in Slack. Never share CPM, what Relay costs, or what Relay is.</div>`:''}<div class="actions"><button class="pri sm" data-opreplied="${esc(m.id)}">Replied</button>${m.url&&slackUrl(m.url)?`<a class="lk" href="${esc(m.url)}" target="_blank" rel="noopener">Open in Slack ↗</a>`:''}${m.cpm?`<button class="sm" data-oprich="${esc(m.id)}">Copy note for Rich</button>`:`<button class="sm ghost" data-opcpm="${esc(m.id)}">It's a CPM / Relay question</button>`}<span class="sp"></span>${m.src==='slack'?'':`<button class="sm ghost" data-opdel="cmsgs:${esc(m.id)}">Remove</button>`}</div></div></div>`}).join('')}</div>`:'<div class="empty">No client is waiting on you.</div>');
+  const n=Date.now(),cl=opsArr('clients'),queue=clientQueue(n),st=clientStats(),inWin=etHM(n)>=600&&etHM(n)<1320;
+  const focused=filters().get('review')==='urgent',w=focused?queue.urgent:queue.waiting;
+  let h=`<div class="bar"><a class="lk" href="#ops/clients?review=urgent">Due within 15 min or overdue · ${queue.urgent.length}</a> ${focused?'<a class="lk" href="#ops/clients">All clients →</a>':''}</div>
+   <p class="hint">Slack · ${S.scanStatus?.slackAt?ago(S.scanStatus.slackAt):'Sync time unknown'} · Client log · ${S.ops?.updatedAt?ago(S.ops.updatedAt):'Update time unknown'} · Deadlines in ET</p>`;
+  if(!focused){
+  h+=`<p class="lede">You reply first, within 1 hour, 10 AM–10 PM ET, every day including weekends (unless the CM was given that client). Messages after 10 PM are due by 11 AM ET. Client messages in Slack show up here by themselves once you add the client's Slack channel or contact name below.</p>`;
+  h+=`<div class="kpis">${kpi(inWin?'Open':'Closed','Client window now',inWin?'grn':'')}${kpi(queue.mine.length,'Waiting on you',queue.mine.some(m=>m.deadline<n)?'red':'')}${kpi(st.pct!=null?st.pct+'%':'—',`Answered within 1h, last 7 days (${st.ok}/${st.n}) · target 100%`,st.pct!=null&&st.pct<100?'amb':'grn')}</div>`;
+  }
+  if(!focused&&queue.unknown.length)h+=`<details class="card"><summary>Missing message time · ${queue.unknown.length}</summary><p>These messages have no verified deadline. Check the original conversation.</p>${queue.unknown.map(m=>`<p><b>${esc(clientById(m.client)?.name||'Client')}</b> · ${esc(m.text||'No preview')} ${slackLink(m.url)}</p>`).join('')}</details>`;
+  h+=`<h2>${focused?'Client reply deadlines':'Waiting on a reply'} <span class="sub">${w.length}</span></h2>`+(w.length?`<div class="list">${w.map(m=>{const c=clientById(m.client)||{},due=m.deadline,ms=due-n;return `<div class="item clientReply"><div class="av">${esc((c.name||'?').slice(0,2).toUpperCase())}</div><div><div class="ihead"><b>${esc(c.name||'Client')}</b><span class="meta">${c.camp?esc(ON(c.camp))+' · ':''}${m.src==='slack'?'from Slack':'logged'} ${ago(new Date(m.at).toISOString())}${c.cm?'':' · Due '+etDate(due)+' '+etTime(due)+' ET'}</span>${c.cm?`<span class="tag">CM owns: ${esc(c.cmName||'CM')}</span>`:''}${m.cpm?'<span class="tag red">CPM / Relay question</span>':''}<span class="sp"></span>${c.cm?'':`<span class="tag ${cdCls(ms)}" data-due="${due}">${cdTxt(ms)}</span>`}</div>${m.text?`<div class="quote">${esc(m.text)}</div>`:''}${m.cpm?`<div class="ctx red">Don't answer this. Escalate to Rich Lin in Slack. Never share CPM, what Relay costs, or what Relay is.</div>`:''}<div class="actions"><button class="pri sm" data-opreplied="${esc(m.id)}">Replied</button>${m.url&&slackUrl(m.url)?`<a class="lk" href="${esc(m.url)}" target="_blank" rel="noopener">Open in Slack ↗</a>`:''}${m.cpm?`<button class="sm" data-oprich="${esc(m.id)}">Copy note for Rich</button>`:`<button class="sm ghost" data-opcpm="${esc(m.id)}">It's a CPM / Relay question</button>`}<span class="sp"></span>${m.src==='slack'?'':`<button class="sm ghost" data-opdel="cmsgs:${esc(m.id)}">Remove</button>`}</div></div></div>`}).join('')}</div>`:'<div class="empty">'+(focused?'No verified deadlines within 15 minutes or overdue.':'No timed messages waiting.')+'</div>');
+  if(focused)return '<section class="clientFocus">'+h+'</section>';
   h+=`<div class="card" style="margin-top:12px"><h3>Log a client message</h3><div class="bar"><select id="nc_client">${cl.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')||'<option value="">Add a client first</option>'}</select><input id="nc_at" type="datetime-local" title="When they sent it (leave empty for now)"><label class="opck" style="margin:0"><input type="checkbox" id="nc_cpm"> <span>Asks about CPM or Relay</span></label></div><textarea id="nc_text" rows="2" placeholder="Paste what they said (optional)"></textarea><div class="bar"><button class="pri sm" data-opaddmsg="1">Start the 1-hour clock</button></div></div>`;
   h+=`<h2>Your clients <span class="sub">${cl.length}</span></h2><div class="tw"><table><thead><tr><th>Client</th><th>Campaign</th><th>Who replies first</th><th>Slack channel or contact (to spot their messages)</th><th>Weekly meeting</th><th></th></tr></thead><tbody>${cl.map((c,i)=>`<tr><td>${oin(`clients.${i}.name`,'Brand team','150px')}</td><td>${osel(`clients.${i}.camp`,[['','—'],...OCAMPS().map(k=>[k,ON(k)])])}</td><td>${ock(`clients.${i}.cm`,'CM was given this client')}${c.cm?oin(`clients.${i}.cmName`,'CM name','120px'):''}</td><td>${oin(`clients.${i}.match`,'e.g. ext-capcut-launchpoint, Jane','230px')}</td><td>${oin(`clients.${i}.meet`,'e.g. Tue 2 PM ET','120px')}</td><td><button class="sm ghost" data-opdel="clients:${c.id}">Remove</button></td></tr>`).join('')}<tr><td colspan="6"><button class="sm" data-opaddclient="1">+ Add client</button></td></tr></tbody></table></div>`;
   h+=`<h2>Never tell a client</h2><div class="card opwarn"><ul class="opul"><li><b>CPM.</b> Clients have their own CPM (what they pay) and Launchpoint tracks an internal one. Don't answer; escalate to Rich Lin in Slack.</li><li><b>What Relay costs.</b> Escalate to Rich Lin.</li><li><b>What Relay is.</b> Never explain it. Just report views and posts.</li><li>CMs send these questions to you; you escalate them the same way.</li><li>Brand logins show Spend and CPM tiles: that's the client's CPM (spend ÷ eligible views at their price), not the internal one.</li></ul></div>`;
@@ -2651,7 +2655,7 @@ function hlChecks(){
   // 9 other campaigns' tags
   add({g:'Messages',l:'@ tags in the campaigns you oversee',auto:1,state:!rs.tagW?'ok':'part',detail:rs.tagW?plural(rs.tagW,'tag')+' waiting':'None waiting'});
   // 10 clients
-  const cw=waitingClient().filter(m=>!(clientById(m.client)||{}).cm),over=cw.filter(m=>slaDue(m.at)<n),todayR=opsArr('cmsgs').filter(m=>m.repliedAt&&onDay(m.repliedAt,d)),lateR=todayR.filter(m=>Date.parse(m.repliedAt)>slaDue(Date.parse(m.at)));
+  const cw=clientQueue(Date.now()).mine,over=cw.filter(m=>slaDue(m.at)<n),todayR=opsArr('cmsgs').filter(m=>m.repliedAt&&onDay(m.repliedAt,d)),lateR=todayR.filter(m=>Date.parse(m.repliedAt)>slaDue(Date.parse(m.at)));
   add({g:'Messages',l:opsArr('clients').length?'Clients answered within 1 hour':'Clients · configure Slack channels first',auto:1,state:!opsArr('clients').length?'na':over.length||lateR.length?'bad':cw.length?'part':'ok',detail:[todayR.length?`${todayR.length-lateR.length}/${todayR.length} on time today`:'',cw.length?plural(cw.length,'message')+' waiting'+(over.length?`, ${over.length} past the hour`:''):'none waiting'].filter(Boolean).join(' · ')+(opsArr('clients').length?'':' (add your clients on the Clients tab)'),href:'#ops/clients'});
   // 11 response rate
   add({g:'Messages',l:'Answered 90%+ of what\'s waiting on you',auto:1,state:rs.pct>=90?'ok':rs.pct>=70?'part':'bad',detail:`${rs.pct}% answered (bar at the bottom)`});

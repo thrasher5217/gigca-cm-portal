@@ -208,6 +208,29 @@ const assert=require('node:assert/strict');
    await review.locator('[href$="review=strikes"]').click();
    await review.locator('[aria-current=page][href$="review=strikes"]').waitFor();
    assert.match(await review.innerText(),/Sample · 3 strikes/);
+   await page.evaluate(()=>{
+    const at=new Date(Date.now()-48*3600000).toISOString();
+    const m={channel:'example',text:'Question',lastAt:at,url:'https://example.slack.com/archives/test'};
+    S.slack=[m];OPS.clients=[{id:'one',name:'Sample',match:'example'},{id:'two',name:'Delegated',cm:true}];
+    OPS.cmsgs=[{id:'logged',client:'one',key:slKey(m),at,cpm:true,text:'Example question'},
+      {id:'other',client:'two',at},{id:'no-time',client:'one',at:'invalid'}];
+    S.today={alerts:{clients:1,earliest:slaDue(Date.parse(at))}};
+    window.history.replaceState(null,'','#today');render();
+   });
+   await page.click('.priorityLink[href="#ops/clients?review=urgent"]');
+   const clients=page.locator('.clientFocus');
+   await clients.waitFor();
+   assert.equal(await clients.locator('.clientReply').count(),1);
+   assert.match(await clients.innerText(),/CPM .* Relay question/);
+   assert.match(await clients.innerText(),/Due .* ET/);
+   assert.equal(await clients.locator('a[href*="example.slack.com"]').count(),1);
+   assert.ok(await clients.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+   await clients.locator('[data-opreplied="logged"]').click();
+   await clients.locator('.empty').waitFor();
+   await clients.locator('a[href="#ops/clients"]').click();
+   await page.waitForSelector('#nc_client');
+   assert.equal(await page.locator('.clientReply').count(),1);
+   assert.match(await page.locator('#view').innerText(),/Missing message time · 1/);
    assert.deepEqual(errors,[]);
    await page.close();
   }

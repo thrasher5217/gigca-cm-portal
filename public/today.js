@@ -13,7 +13,7 @@ function vToday(){
   const rows=actions.sort((a,b)=>a.order-b.order);
   const urgent=[],a=t.alerts||{};
   const alert=(href,name,n,detail)=>urgent.push({href,name,n,detail});
-  if(a.clients)alert('ops/clients','Client reply deadline',a.clients,'Earliest '+cdTxt(a.earliest-Date.now())+' · Client log and Slack');
+  if(a.clients)alert('ops/clients?review=urgent','Client reply deadline',a.clients,'Earliest '+cdTxt(a.earliest-Date.now())+' · Client log and Slack');
   if(a.failed?.length)alert('health','Source checks failed',a.failed.length,a.failed.join(' · '));
   for(const id of a.crossings||[]){
     const c=S.campaigns.find(c=>c.id===id);

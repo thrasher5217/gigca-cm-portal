@@ -34,3 +34,29 @@ test('Team review matches alert counts and keeps original task indices after sor
  assert.equal(a.oldest,'2026-12-21');
  assert.ok(!JSON.stringify(a).includes('Sample'));
 });
+const queue=require('../public/client-deadlines');
+test('client queue preserves logged escalation and Slack link with one alert at the exact boundary',()=>{
+ const at='2026-12-25T18:15Z',key='s:sample:'+at+':1';
+ const ops={clients:[{id:'a',match:'sample'}],cmsgs:[{id:'logged',key,at,client:'a',cpm:true}]};
+ const m={channel:'sample',text:'example',lastAt:at,url:'https://example.slack.com/archives/sample'};
+ const q=queue(ops,[m,m],opts);
+ assert.equal(q.waiting.length,1);
+ assert.equal(q.urgent[0].id,'logged');
+ assert.equal(q.urgent[0].cpm,true);
+ assert.equal(q.urgent[0].url,m.url);
+ assert.equal(q.urgent[0].deadline,opts.now+900000);
+ assert.equal(ops.cmsgs[0].url,undefined);
+ ops.cmsgs[0].repliedAt=at;
+ assert.equal(queue(ops,[m],opts).waiting.length,0);
+});
+test('exact client matches outrank partial matches and untimed records stay outside deadline counts',()=>{
+ const ops={clients:[{id:'a',match:'sample'},{id:'b',match:'#sample-other',cm:true}],
+  cmsgs:[{id:'early',client:'a',at:'2026-12-25T18:15:01Z'},{id:'old',client:'a',at:'2026-12-25T16:30Z'}]};
+ const slack=[{channel:'sample-other',lastAt:'2026-12-25T17:00Z'},{channel:'sample',waitingMin:125}];
+ const q=queue(ops,slack,opts),a=smartAlerts({ops,slack,campaigns:[]},opts);
+ assert.equal(q.unknown.length,1);
+ assert.deepEqual(q.waiting.map(x=>x.client),['a','b','a']);
+ assert.deepEqual(q.urgent.map(x=>x.id),['old']);
+ assert.equal(a.clients,q.urgent.length);
+ assert.equal(a.earliest,q.urgent[0].deadline);
+});

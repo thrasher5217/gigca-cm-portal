@@ -77,3 +77,7 @@ body{font-variant-numeric:tabular-nums}
 .teamReview article{margin:10px 0}
 .teamReview .bar{flex-wrap:wrap}
 .teamReview input{max-width:100%}
+.clientFocus{max-width:900px;overflow-wrap:anywhere}
+.clientFocus .bar,.clientReply .actions,.clientReply .ihead{flex-wrap:wrap}
+.clientReply>div:last-child{min-width:0;overflow-wrap:anywhere}
+@media(max-width:550px){.clientFocus .clientReply>.av{display:none}.clientFocus .clientReply{display:block}}
