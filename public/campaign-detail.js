@@ -77,7 +77,7 @@ const campaignDetail=(()=>{
     if(!key||!el.isConnected)return;
     if(el.open)openMeetings.add(key);else openMeetings.delete(key);
   },true);
-  function meetings(m){
+  function meetings(m,cid){
     const rows=m?.rows||[];
     const bullets=(label,items)=>items?.length?'<b>'+label+'</b><ul>'+items.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':'';
     const status=m?.failed?'Refresh failed. Showing any previously loaded meetings.':
@@ -89,10 +89,10 @@ const campaignDetail=(()=>{
       rows.map(x=>`<details class="meetingRow" data-meeting="${esc(x.key)}" ${openMeetings.has(x.key)?'open':''}>
         <summary><strong>${esc(x.title)}</strong><small>${stamp(x.at)}</small></summary>
         <div>${bullets('Discussion',x.points)}${bullets('Follow-ups mentioned',x.actions)}
-        ${!x.points.length&&!x.actions.length?'<p>No preview available.</p>':''}
+        ${x.actions.length&&followSuggestions.source(x.url)?'<button class="sm" data-meeting-action="'+esc(JSON.stringify({source:'Granola',person:x.title,actions:x.actions,url:x.url,at:x.at,c:{id:cid}}))+'">Review follow-up</button>':!x.points.length&&!x.actions.length?'<p>No preview available.</p>':''}
         ${link(x.url,'Open in Granola')||'<small>Original link unverified</small>'}</div></details>`).join('');
   }
-  function renderDetails(d={},r){
+  function renderDetails(d={},r,cid){
     const p=d.pay,f=d.formats;
     const partial=f&&f.at-f.start<7*86400000;
     return `<section class="reviewBlock">${r?'':sentiment(d.sentiment)}<h3>Creators & formats</h3>
@@ -103,7 +103,7 @@ const campaignDetail=(()=>{
       ${d.payError?'<p class="red">Pay refresh failed. Check dates before use.</p>':''}
       ${p?.people?.length?`${coachPay(p,d.finance?.programId||r?.cid)}
       <p class="hint">Launchpoint Pay totals include campaign managers and archived coaches. Totals require all listed values. ${p.mixed?'* Estimated from the 30-day scorecard ratio × pod size when Pay omits units.':''}</p>`:'<p>Team statements not found yet.</p>'}
-      ${meetings(d.meetings)}
+      ${meetings(d.meetings,r?.cid||cid)}
       <h3>Notion · campaign Discord</h3>
       ${(d.links||[]).map(l=>'<p>'+link(l.url,l.title)+' <small>'+stamp(l.at)+(l.branded?'':' · check relevance')+'</small></p>').join('')||'<p>No matching page found yet.</p>'}
       <small>${d.discordError?'Discord search incomplete.':d.searching?'Checking earlier messages…':''}</small>

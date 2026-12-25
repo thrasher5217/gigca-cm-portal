@@ -35,7 +35,7 @@ async function loadDecisions(){
   if(out.dataset.request!==key)return;
   const offset=historyFilters.offset;
   const rows=items.map(e=>{
-   const source=/^https:\/\/(?:discord\.com\/channels\/|calendar\.google\.com\/calendar\/|(?:[\w-]+\.)*(?:notion\.(?:so|site|com)|slack\.com)\/)/i.test(e.source)?'<a class="lk" target="_blank" rel="noopener" href="'+esc(e.source)+'">Source ↗</a>':'';
+   const source=(followSuggestions.source(e.source)||/^https:\/\/(?:[\w-]+\.)?notion\.(?:so|site|com)\//i.test(e.source))?'<a class="lk" target="_blank" rel="noopener" href="'+esc(e.source)+'">Source ↗</a>':'';
    return '<article style="overflow-wrap:anywhere;border-top:1px solid var(--line);padding:12px 0"><small>'+esc([coachesTime(e.at),e.actor,NAMES[e.campaign]||e.campaign,decisionTypes[e.kind]].filter(Boolean).join(' · '))+'</small><div><b>'+esc(e.title)+'</b></div>'+
     (e.rules?'<p>'+esc(ruleLabel(e.rules))+'</p>':'')+'<div class="hint">'+esc(e.note||'No review note')+'</div>'+source+'</article>';
   }).join('');
@@ -76,11 +76,29 @@ function editPolicy(b){
  const r=campaignRules.active(S.policyEvents||[],c.id,etDate(Date.now()))||campaignRules.defaults;
  const field=(name,label,type,value,options='required')=>'<label>'+label+' <input name="'+name+'" type="'+type+'" value="'+esc(String(value??''))+'" '+options+'></label>';
  const d=pop('<h2>'+esc(c.name)+' · '+(week?'Notion count for '+week:'Rules preview')+'</h2><form class="policyEditor">'+
- (week?field('owner','CM','text',past?.owner||S.settings?.cms?.[c.id])+field('count','Published','number',past?.count,'required min="0" max="10000"')+field('source','Notion evidence','url',past?.source):
+ (week?field('owner','CM','text',past?.owner||S.settings?.cms?.[c.id])+field('count','Published','number',past?.count,'required min="0" max="10000"')+field('source','Notion evidence','url',past?.source)+'<button type="button" data-find-pages>Find Notion pages</button>':
  field('date','Effective date (ET)','date',etDate(Date.now()))+
  [['fast','5/day below $'],['standard','3/day below $'],['review','Removal review above $'],['runs','Format runs'],['breakout','Breakout views per platform']].map(([k,l])=>field(k,l,'number',r[k],(k==='breakout'?'':'required ')+(['runs','breakout'].includes(k)?'min="1"':'min=".01" step=".01"'))).join(''))+
  field('note','Evidence or reason','text','','required maxlength="500"')+'<section></section><button class="pri">Review and save</button><p role="status"></p></form>');
  const f=d.querySelector('.policyEditor'),preview=f.querySelector('section'),status=f.querySelector('[role=status]');
+ if(week){
+  const find=f.querySelector('[data-find-pages]');
+  find.onclick=async()=>{
+   find.disabled=true;preview.textContent='Checking Notion…';
+   try{
+    const response=await fetch('api/format-evidence/'+encodeURIComponent(c.id));
+    if(!response.ok)throw Error();
+    const {pages,at}=await response.json();
+    preview.innerHTML='<p class="hint">Notion search · '+ago(at)+' · Verify publication dates for '+week+' through '+addDay(week,6)+' ET. Search matches never change the count.</p>'+
+     (pages.map((x,i)=>'<div class="bar"><a class="lk" style="overflow-wrap:anywhere" target="_blank" rel="noopener noreferrer" href="'+esc(x.url)+'">'+esc(x.title)+' ↗</a><button type="button" data-page-index="'+i+'">Use link</button></div>').join('')||'<p>No matching pages found. Paste a verified page link above.</p>');
+    for(const button of preview.querySelectorAll('[data-page-index]'))button.onclick=()=>{
+     f.elements.source.value=pages[Number(button.dataset.pageIndex)].url;
+     status.textContent='Source selected. Confirm the count before saving.';
+    };
+   }catch{preview.textContent='Notion search unavailable. Paste a verified link or try again later.'}
+   finally{find.disabled=false}
+  };
+ }
  function read(){
   const v=Object.fromEntries(new FormData(f)),rules={minimum:1};
   for(const k of ['fast','standard','review','runs','breakout'])rules[k]=v[k]?Number(v[k]):null;
@@ -93,13 +111,13 @@ function editPolicy(b){
  f.oninput=read;read();
  f.onsubmit=async e=>{
   e.preventDefault();const row=read();
-  if(!row||!confirm('Save '+c.name+' · '+row.date+'?\n'+(week?row.count+' formats · '+row.owner:ruleLabel(row.rules))+'\n'+row.note))return;
-  f.querySelector('button').disabled=true;
+  if(!row||!confirm('Save '+c.name+' · '+row.date+'?\n'+(week?row.count+' formats · '+row.owner+'\n'+row.source:ruleLabel(row.rules))+'\n'+row.note))return;
+  f.querySelector('button.pri').disabled=true;
   try{
    const res=await fetch('api/policy-events',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(row)});
    if(!res.ok)throw Error((await res.json()).error);
    d.close();await load();
-  }catch(err){status.textContent=err.message;f.querySelector('button').disabled=false}
+  }catch(err){status.textContent=err.message;f.querySelector('button.pri').disabled=false}
  };
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-quota],[data-rules]');if(b)editPolicy(b)});

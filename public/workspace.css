@@ -46,3 +46,7 @@ body{font-variant-numeric:tabular-nums}
 #campaignList{margin:18px 0}
 #campaignList summary{cursor:pointer;font-weight:650;padding:10px 0;min-height:44px}
 #campaignList[open] summary{margin-bottom:10px}
+#followForm,#followForm label{display:grid;gap:8px;min-width:0}
+#followForm{gap:14px}
+#followForm :is(input,textarea,select){width:100%;min-width:0;box-sizing:border-box}
+#followForm small{color:var(--t3)}

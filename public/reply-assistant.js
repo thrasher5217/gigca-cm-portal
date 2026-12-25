@@ -113,31 +113,60 @@ async function proposeReply(button){
 function followUp(r=activeGroup()?.at(-1)){
  if(!r)return;
  const link=r.source==='Coaches'?msgUrl({id:'coaches',guildId:S.coaches?.guildId||GUILD.coaches},r.m):r.url;
- const d=pop('<h2>Review follow-up</h2><p>'+esc(r.person||r.source)+'</p><form id="followForm"><label>Commitment<textarea required maxlength="500" name="task"></textarea></label><label>Owner<input name="owner" required maxlength="80"></label><label>Due date (ET)<input type="date" name="due" required></label><label>Source link<input type="url" required name="source" value="'+esc(link||'')+'"></label><button class="pri">Approve and save</button></form>');
- const f=d.querySelector('#followForm');f.elements.task.value=String(r.body||'').slice(0,500);f.elements.owner.value=opsObj('triage')[r.id]?.owner||'Ty';
+ const items=r.actions||followSuggestions.tasks(r.body);
+ const sourceAt=r.m?.lastAt||r.at;
+ const campaign=r.c?.id||CAMPS.find(k=>NAMES[k]===r.m?.category)||'';
+ const d=pop('<h2>Review follow-up</h2><p class="hint">'+esc(r.person||r.source)+' · '+esc(r.source)+(sourceAt?' · '+esc(coachesTime(sourceAt)):'')+'</p>'+
+  '<form id="followForm">'+(items.length>1?'<label>Suggested commitments<select name="choice">'+items.map((t,i)=>'<option value="'+i+'">'+esc(t.slice(0,90))+'</option>').join('')+'</select></label>':'')+
+  '<label>Commitment<textarea required maxlength="500" rows="3" name="task"></textarea></label>'+
+  '<label>Owner<input name="owner" required maxlength="80" placeholder="Confirm owner"></label>'+
+  '<label>Campaign<select name="camp"><option value="">Operations</option>'+CAMPS.map(id=>'<option value="'+esc(id)+'">'+esc(NAMES[id])+'</option>').join('')+'</select></label>'+
+  '<label>Due date (ET)<input type="date" name="due" required></label>'+
+  '<label>Source link<input type="url" required name="source" value="'+esc(link||'')+'"></label>'+
+  '<small>Check the wording, owner and date before saving to Team. Keep private meeting details out of the task.</small>'+
+  '<div role="alert" class="red"></div><button class="pri">Approve and save</button></form>');
+ const f=d.querySelector('#followForm'),fields=f.elements,error=f.querySelector('[role=alert]');
+ fields.camp.value=CAMPS.includes(campaign)?campaign:'';
+ function fillTask(i){
+  const task=String(items[i]||r.body||'').slice(0,500);
+  fields.task.value=task;
+  fields.owner.value=opsObj('triage')[r.id]?.owner||r.owner||(/^i(?:['’]ll| will)\b/i.test(task)&&['EOD','Coaches','Slack','DMs','Creators'].includes(r.source)?r.person:'')||'';
+  fields.due.value=followSuggestions.due(task,sourceAt);
+ }
+ fillTask(0);
+ if(fields.choice)fields.choice.onchange=()=>fillTask(Number(fields.choice.value));
  f.onsubmit=async e=>{
   e.preventDefault();
-  const data=Object.fromEntries(new FormData(f));
-  if(!data.owner.trim()||!data.task.trim()||!/^https:\/\/(?:discord\.com\/channels\/|calendar\.google\.com\/calendar\/|(?:[\w-]+\.)*slack\.com\/)/.test(data.source))return toast('Enter the task, owner and Discord, Slack or Calendar source.');
-  const button=f.querySelector('button');button.disabled=true;
+  const data=Object.fromEntries(new FormData(f));delete data.choice;
+  for(const key of ['task','owner','source'])data[key]=data[key].trim();
+  if(!data.owner||!data.task||!followSuggestions.source(data.source)){
+   error.textContent='Enter a task, owner and Discord, Slack, Calendar or Granola source.';return;
+  }
+  const button=f.querySelector('button');if(button.disabled)return;
+  button.disabled=true;
   try{
-   const response=await fetch('api/follow-up',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...data,camp:r.c?.id||CAMPS.find(k=>NAMES[k]===r.m.category)||''})});
+   const response=await fetch('api/follow-up',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
    if(!response.ok)throw Error();
-   d.close();toast('Saved under Team → Strikes & actions');await load();
-  }catch{button.disabled=false;toast('Could not verify the save. Check Team before retrying.')}
+   d.close();toast(response.status===204?'Already saved in Team.':'Saved under Team → Strikes & actions');await load();
+  }catch{button.disabled=false;error.textContent='Could not verify the save. Check Team before retrying.'}
  };
 }
 document.addEventListener('click',e=>{
  const draft=e.target.closest('[data-voice]');
  if(draft)proposeReply(draft);
  if(e.target.id==='followUp')followUp();
+ if(e.target.dataset.followPrior!==undefined){
+  const row=activeGroup()?.slice(-15,-1)[Number(e.target.dataset.followPrior)];
+  if(row)followUp(row);
+ }
+ if(e.target.dataset.meetingAction)followUp(JSON.parse(e.target.dataset.meetingAction));
  const {followReport,followEvent}=e.target.dataset;
  if(followReport){
   const m=EOD.data?.rows.find(x=>String(x.id)===followReport);
-  if(m)followUp({m:{category:m.campaign},person:m.coach,source:'EOD',body:m.notes.actions[0]||'',url:msgUrl({id:'coaches'}, {...m,messageId:m.parts[0]})});
+  if(m)followUp({m:{category:m.campaign},person:m.coach,at:m.at,source:'EOD',actions:m.notes.actions,body:'',url:msgUrl({id:'coaches'}, {...m,messageId:m.parts[0]})});
  }
  if(followEvent){
   const m=scheduleView(S.calendar?.week||[],opsObj('eventTypes')).find(x=>x.ref===followEvent);
-  if(m)followUp({m,person:m.title,source:'Calendar',body:'',url:'https://calendar.google.com/calendar/u/0/r/day/'+chiDate(m.start).replaceAll('-','/')});
+  if(m)followUp({m,person:m.title,source:'Calendar',at:m.start,body:'',url:'https://calendar.google.com/calendar/u/0/r/day/'+chiDate(m.start).replaceAll('-','/')});
  }
 });

@@ -135,7 +135,8 @@ async function call(name, args) {
     const portfolioRead = direct() && require('./portfolio').permit(name,args);
     const ranks = direct() && require('./campaign-ranks').rankRead(name,args);
     const accounting = direct() && require('./operations-total').permitted(name,args);
-    if (!ranks && !accounting && !portfolioRead && !queueRead && !coaches && !names && !videos && !roster && !inbox && !reads.has(name)) throw Error('Mini and Railway OAuth only permit reads');
+    const notionEvidence=direct()&&require('./notion-evidence').permitted(name,args);
+    if (!notionEvidence && !ranks && !accounting && !portfolioRead && !queueRead && !coaches && !names && !videos && !roster && !inbox && !reads.has(name)) throw Error('Mini and Railway OAuth only permit reads');
     if (oauth?.status() === 'reauthorize') throw Error('Launchpoint pairing required');
     if (!direct()) {
       if(name==='list_posts'&&!args.changed_since)await pacePosts();

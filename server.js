@@ -948,6 +948,13 @@ function portalState(){
   return state;
 }
 function stateForView(){return { ...portalState(), syncClock, capcutVideos:videos.view(), coachesStatus, coachesError:!!coachesStatus.problem, mcpConfigured:lpMcp.enabled(), mcpOAuth:oauth?.status(), mcpMini:mini && !transport.direct() && oauth?.status()!=='reauthorize' ? {online:mini.online()} : null, mcpWrites:lpMcp.writes(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), autoWelcome: { enabled: (readJson(SETTINGS, {}) || {}).autoWelcome !== false, status: welcomeStatus(), sent: Object.entries(readJson(WELCOMES, {})).slice(-20).map(([id, v]) => ({ channelId: id, ...v })) }, mineCheck: mineCfg(), devinReminder: { cfg: remindCfg(), log: (readJson(SLACKLOG, { items: [] }).items || []).slice(0, 10), job: getQueue().filter(a => a.type === 'slack_msg').slice(-1)[0] || null }, videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg(), job: getQueue().filter(a => a.type === 'approve_videos').slice(-1)[0] || null }, applications: readJson(APPS, null), ops: decisions.visibleOps(readJson(OPS, {})), texts: textsInfo(), capcutPause: ccPause(), lpDash: readJson(LPDASH, null), support: supportInfo(), nudges: { cfg: nudgeCfg(), slots: Object.entries((readJson(NUDGES, {}) || {}).slots || {}).sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, 6).map(([k, v]) => ({ key: k, ...v })) }, settings: getSettings(), pings: getPings(), chat: opsAsk.status() }}
+const notionEvidence=require('./notion-evidence').lookup(transport.call);
+app.get('/api/format-evidence/:campaign',async(req,res)=>{
+  if(!CAMPS.includes(req.params.campaign))return res.sendStatus(404);
+  if(!PASS||!transport.direct())return res.sendStatus(503);
+  try{res.json(await notionEvidence(req.params.campaign))}
+  catch{res.sendStatus(503)}
+});
 const decisions=require('./decision-history');
 function decisionData(file,empty){
   if(!fs.existsSync(file))return empty;
@@ -1107,12 +1114,12 @@ app.post('/api/follow-up',(req,res)=>{
   const {owner,task,source,due,camp}=req.body||{};
   if(![owner,task,source,due,camp].every(x=>typeof x==='string')||!owner.trim()||!task.trim()||
     owner.length>80||task.length>500||source.length>1000||camp&&!CAMPS.includes(camp)||
-    !/^https:\/\/(?:discord\.com\/channels\/|calendar\.google\.com\/calendar\/|(?:[\w-]+\.)*slack\.com\/)/.test(source)||
+    !require('./public/follow-suggestions').source(source)||
     !/^\d{4}-\d{2}-\d{2}$/.test(due)||!Number.isFinite(Date.parse(due))||new Date(due).toISOString().slice(0,10)!==due)return res.sendStatus(400);
   const ops=decisionData(OPS,{});
   if(!ops)return res.status(503).json({error:'Operations records unavailable.'});
   const actions=ops.actions||=[];
-  if(actions.some(a=>a.source===source&&a.task===task&&a.owner===owner&&a.due===due))return res.sendStatus(204);
+  if(actions.some(a=>a.source===source&&a.task===task&&a.owner===owner&&a.due===due&&(a.camp||'')===camp))return res.sendStatus(204);
   ops.updatedAt=new Date().toISOString();
   actions.push({id:crypto.randomUUID(),task,owner,due,camp,source,done:false,approvedAt:ops.updatedAt});
   if(JSON.stringify(actions).length>400000)return res.sendStatus(413);

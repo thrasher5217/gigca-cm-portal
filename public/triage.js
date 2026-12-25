@@ -47,7 +47,7 @@ function inboxView(){
  const x=a.at(-1);return '<a href="'+link(mode,x.id)+'" '+(a===g?'aria-current="true"':'')+'><b>'+esc(x.person||x.source)+'</b> '+(a.length>1?'× '+a.length:'')+'<small>'+esc(x.source)+' · '+clock(a[0])+' '+esc(state[x.id]?.owner||'')+'</small><span>'+fmt(x)+'</span></a>';
  }).join('')+[page-1,page+1].map(p=>triageRows[p*40]?'<a href="'+link(mode,triageRows[p*40][0].id)+'">'+(p<page?'Previous':'Next')+'</a>':'').join('')+'</div>'+
  '<article class="card"><div class="bar"><b>'+esc(r.person||r.source)+'</b>'+clock(g[0])+'</div>'+
- g.slice(-15,-1).map(x=>'<p>'+fmt(x)+'</p>').join('')+
+ g.slice(-15,-1).map((x,i)=>'<p>'+fmt(x)+(followSuggestions.tasks(x.body).length?' <button class="sm" data-follow-prior="'+i+'">Follow up</button>':'')+'</p>').join('')+
  (r.source==='Coaches'?coachMessageRow(r.m):r.source==='Creators'?replyItem(r.c,r.m,r.body):'<p class="quote">'+fmt(r)+'</p>'+(r.url?'<a class="lk" target="_blank" rel="noopener" href="'+esc(r.url)+'">Reply in source ↗</a>':r.source==='Clients'?'<a href="#ops/clients">Review client log →</a>':'<span class="hint">Open the original channel to reply</span>'))+
  attachmentPreview(r.m)+'<div class="bar">'+(r.key&&r.source!=='Clients'?'<button class="red" id="triRead">Mark read</button>':'')+'<button id="triLater">'+(mode==='Snoozed'?'Wake now':'Snooze 1h')+'</button><button id="followUp">Follow up</button><button id="triAssign">'+esc(state[r.id]?.owner||'Assign')+'</button><button id="triSave">Save reply</button><button id="triUse">Use saved reply</button></div></article></div>');
 }
