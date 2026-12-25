@@ -157,3 +157,23 @@ a.progressLine:hover{color:var(--acc)}
 .progressLine progress::-webkit-progress-value{background:var(--fill);border-radius:6px}
 .progressLine progress::-moz-progress-bar{background:var(--fill)}
 .progressGrid article>.hint:last-child{border-top:1px solid var(--line);padding-top:12px;margin-top:14px;font-size:12px}
+.todayFocus{max-width:860px;margin:auto}
+.todayFocus>.bar{gap:16px;margin:22px 0;flex-wrap:wrap}
+.priorityLink{display:flex;align-items:center;gap:14px;padding:18px 6px;color:var(--text);text-decoration:none;font-size:16px}
+.priorityLink+.priorityLink{border-top:1px solid var(--line)}
+.priorityLink strong{font-variant-numeric:tabular-nums;color:var(--acc)}
+.priorityLink>span:first-child{flex:1}
+.priorityLink small{display:block;margin-top:5px;font-size:13px;color:var(--t3)}
+.priorityLink:hover,.priorityLink:focus-visible{color:var(--acc);background:var(--s2)}
+#stamp{display:flex;justify-content:flex-end;gap:10px;align-items:center;margin-bottom:12px}
+#stamp a{text-decoration:none}
+#stamp a:hover{text-decoration:underline}
+#stamp button{min-height:32px}
+@media(max-width:620px){
+  #stamp{justify-content:space-between;flex-wrap:nowrap}
+  #stamp a{font-size:12px;white-space:normal;overflow-wrap:anywhere}
+  #stamp button{white-space:nowrap}
+  .campaignBar [role=navigation]{overflow:auto}
+  .campaignBar select{max-width:100%}
+  #chatpanel .chatfab{font-size:12px;padding:8px 10px}
+}
