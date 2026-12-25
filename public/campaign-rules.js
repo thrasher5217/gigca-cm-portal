@@ -1,0 +1,31 @@
+'use strict';
+const campaignRules=(()=>{
+ const defaults={fast:4,standard:10,review:15,minimum:1,runs:5,breakout:null};
+ function validate(r){
+  return r&&[r.fast,r.standard,r.review].every(x=>Number.isFinite(x)&&x>0&&x<1e5)&&
+   r.fast<r.standard&&r.standard<r.review&&r.minimum===1&&
+   Number.isInteger(r.runs)&&r.runs>=1&&r.runs<=1000&&
+   (r.breakout===null||Number.isSafeInteger(r.breakout)&&r.breakout>0);
+ }
+ function active(list,id,date){
+  const event=[...list].reverse().filter(x=>x.kind==='rules'&&x.campaign===id&&x.date<=date)
+   .sort((a,b)=>b.date.localeCompare(a.date))[0];
+  return event?.rules||(id==='capcut'?defaults:null);
+ }
+ function limits(r,x){
+  if(!r||!Number.isFinite(x.cpm)||x.cpm<0)return null;
+  return {max:x.cpm<r.fast?5:x.cpm<r.standard?3:1,min:r.minimum,review:x.cpm>r.review};
+ }
+ function evaluate(c,r){
+  if(!r||c.paused)return [];
+  return (c.creators||[]).filter(x=>!x.isStaff).map(x=>({name:x.name,cpm:x.cpm,...limits(r,x)}));
+ }
+ function stop(r,format){
+  return !!r?.breakout&&format.videos>=r.runs&&Number.isFinite(format.peak)&&format.peak<r.breakout;
+ }
+ function quota(events,id,week){
+  return [...events].reverse().find(x=>x.campaign===id&&x.kind==='quota'&&x.date===week);
+ }
+ return {defaults,validate,active,limits,evaluate,stop,quota};
+})();
+if(typeof module!=='undefined')module.exports=campaignRules;

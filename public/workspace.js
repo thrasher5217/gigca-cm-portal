@@ -80,7 +80,7 @@ function comparison(){
  }).join('')+'</tbody></table></div>';
 }
 function relayState(f){
- if(/archive|do not create|retired/i.test([f.status,f.notionStatus].join(' ')))return 'archived';
+ if(/archive|do not create|retired|banned|under construction/i.test([f.status,f.notionStatus].join(' ')))return 'archived';
  if(f.setupIssues?.length)return 'issues';
  if(f.shownInApp===true&&(f.setupComplete||f.delivered>0))return 'live';
  if(f.shownInApp===false)return 'hidden';
@@ -136,6 +136,7 @@ function enhanceWorkspace(v,sub){
  child.hidden=index!==k;
  }
  $('#view .areaBar').insertAdjacentHTML('afterend','<div class="areaBar">'+labels.map((l,i)=>'<a href="#settings/'+encodeURIComponent(l)+'" '+(i===k?'aria-current="page"':'')+'>'+l+'</a>').join('')+'</div>');
+ if(k===2)$('#view').insertAdjacentHTML('beforeend',policyLog());
  if(k===3)$('#view').insertAdjacentHTML('beforeend',systemHealth());
  }
  if(v==='ops'&&sub==='clients'){

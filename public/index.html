@@ -586,7 +586,7 @@ button.pri:hover{filter:brightness(.91)}
 <script src="campaign-ranks.js" defer></script>
 <script src="system-health.js"></script>
 <script src="creator-progress.js"></script>
-<script src="payout-date.js"></script><script src="reply-assistant.js"></script><script src="workspace.js"></script><script src="triage.js"></script><script src="roster.js"></script><script src="today.js"></script>
+<script src="payout-date.js"></script><script src="reply-assistant.js"></script><script src="campaign-rules.js"></script><script src="phase-three.js"></script><script src="workspace.js"></script><script src="triage.js"></script><script src="roster.js"></script><script src="today.js"></script>
 <script src="measurement.js"></script>
 <script src="coach-cards.js"></script>
 <script src="campaign-cards.js"></script>
@@ -1196,9 +1196,10 @@ function renderPage(){
   $('#stamp').innerHTML=live?syncLabel():'';
   $('#banner').innerHTML=''+(offline?'<div class="sample"><b>Can\'t reach the portal server right now</b> (it may be restarting). Showing the last data loaded; retrying every few seconds.</div>':S.sample?'<div class="sample"><b>Sample data.</b> Names and numbers are made up to show the layout.</div>':'');
 
-  $('#view').innerHTML=CAMPS.includes(v)?vCampaign(v,sub):({today:vToday,inbox:inboxView,health:systemHealth,campaigns:()=>comparison()+'<details><summary>Campaign cards</summary>'+financialGrid()+'</details>',calendar:vCalendar,formats:vFormats,coaches:vCoaches,reports:vReports,creators:vCreators,slack:vSlack,audits:vAudits,brief:vBrief,ops:()=>vOps(sub),'ops-queue':opsQueueView,portfolio:portfolioPage.render,settings:vSettings}[v]||vToday)();
+  $('#view').innerHTML=CAMPS.includes(v)?vCampaign(v,sub):({today:vToday,inbox:inboxView,health:systemHealth,campaigns:campaignOverview,calendar:vCalendar,formats:()=>formatBoard()+vFormats(),coaches:vCoaches,reports:vReports,creators:vCreators,slack:vSlack,audits:vAudits,brief:vBrief,ops:()=>vOps(sub),'ops-queue':opsQueueView,portfolio:portfolioPage.render,settings:vSettings}[v]||vToday)();
   $('#view').insertAdjacentHTML('afterbegin',barFor(v,sub));
   enhanceWorkspace(v,sub);
+  if(v==='audits')$('#view').insertAdjacentHTML('beforeend',policyLog());
   paginateLists($('#view'));
   const reviewed=opsObj('visits')[etDate(Date.now())]?.[v==='ops'?'ops:'+sub:v];
   $('#stamp').insertAdjacentHTML('beforeend','<button class="sm" id="markReviewed">Mark reviewed</button>');
@@ -1279,6 +1280,10 @@ function discordMentions(){
 function activeFinancials(){
   return oversee().filter(o=>o.active).map(o=>camp(o.id)).filter(Boolean).map(campaignCards.metric);
 }
+function campaignOverview(){
+  const open=$('#campaignList')?.open;
+  return financialGrid()+'<details id="campaignList" class="card" '+(open?'open':'')+'><summary>Campaign list</summary>'+comparison()+'</details>';
+}
 function financialGrid(){
   const data=activeFinancials().sort((a,b)=>Number(b.ratio!=null)-Number(a.ratio!=null));
   return campaignCards.selector()+'<div class="paceCards">'+data.map(m=>campaignCards.card(m)).join('')+'</div>'+
@@ -1296,7 +1301,7 @@ function vCampaign(id,sub){
     ...(id==='capcut'?[['approvals','Approvals',null],['scale','Offer 5/day',null],['mass','Mass message',null],['offboard','Ready to offboard',offList(c).length,offList(c).length>0]]:[]),...(cap?[['queue','Queue',null]]:[])];
   const cur=sub&&tabs.some(t=>t[0]===sub)?sub:'insights';
   let h=(cur==='inbox'?'':coachNotice(id))+(id==='capcut'?ccBanner():'')+campaignCards.group(id,tabs,cur);
-  if(cur==='insights')h+=campaignLead(c)+campaignBottlenecks(c)+`<campaign-ranks data-cid="${esc(id)}"></campaign-ranks>`;
+  if(cur==='insights')h+=campaignLead(c)+rulesPanel(c)+diagnosis(c)+campaignBottlenecks(c)+`<campaign-ranks data-cid="${esc(id)}"></campaign-ranks>`;
   if(cur==='insights')h+=campaignCards.selector()+campaignCards.card(campaignCards.metric(c),true,true);
   if(cur!=='inbox')h+=`<div class="bar" style="margin-top:-8px"><span class="hint">Analytics ${ago(c.scannedAt)} · ${id!=='yri'?'MCP messages · '+(c.messageCheckedAt?ago(c.messageCheckedAt):c.discordScannedAt?'cached Discord audit '+ago(c.discordScannedAt):'unverified · cached messages'):'Discord audit '+(c.discordScannedAt?ago(c.discordScannedAt):'not scanned yet')}</span><span class="sp"></span>${id==='capcut'?'<button class="sm ghost" data-rescan="mine" title="Refresh CapCut via MCP">↻ My channels</button>':''}<button class="sm ghost" data-rescan="parts:dc.${id}">↻ Messages</button><button class="sm ghost" data-rescan="parts:lp.${id}">↻ Analytics</button></div>${id==='yri'&&!c.scannedAt?'<p class="hint" style="margin-top:-4px">No LaunchPoint analytics for YRI yet, so posting checks are empty. Replies come from Team Ty in the UGC University Discord.</p>':''}`;
   if(id!=='yri'&&['summary','caudit','tagged'].includes(cur))
@@ -1319,7 +1324,7 @@ function vCampaign(id,sub){
   if(cur==='tagged'&&!cap)return h+vInbox({...c,unanswered:tagsOf(c)});
   if(cur==='tagged'){const t=tagsOf(c).sort((a,b)=>b.waitingMin-a.waitingMin);return h+`<p class="lede">${plural(t.length,'message')} where someone tagged you in a ${esc(c.name)} creator channel and you haven't replied or reacted yet. These don't count against the coach.</p>`+(t.length?`<div class="list">${t.map(u=>replyItem(c,u)).join('')}</div>`:'<div class="empty">Nobody is waiting on you here.</div>')}
   if(cur==='summary')return h+vSummary(c,audits);
-  if(cur==='caudit')return h+vCampAudit(c);
+  if(cur==='caudit')return h+auditPrep(c)+vCampAudit(c);
   if(cur.startsWith('coach:'))return h+vCoach(c,audits.find(a=>a.name===cur.slice(6)));
   if(cur==='apps')return h+vApps(c);
   if(cur==='fmtviews')return h+vFormatsViews(c);
@@ -1550,7 +1555,7 @@ function vCoach(c,a){
   if(msg)h+=`<h2>Message to ${esc(first(a.name))} <span class="sub">${esc(a.tfLabel.toLowerCase())}</span></h2><div class="card"><textarea id="cm_one" style="min-height:140px">${esc(msg)}</textarea><div class="actions"><button class="pri sm" data-copyta="cm_one">Copy message</button><span class="hint">Send it in their channel in the Launchpoint Coaches Discord</span></div></div>`;
   h+=`<h2>Creators</h2>`+creatorTable(c,a.cr.map(r=>r.x),false);
   if(a.un.length)h+=`<h2>Waiting on ${esc(first(a.name))}</h2><div class="list">${a.un.map(u=>`<div class="item">${av(u.creator)}<div><div class="ihead"><b>${esc(u.creator)}</b><span class="meta">${esc(u.channel)}</span><span class="sp"></span><span class="tag ${waitCls(u.waitingMin)}">${wait(u.waitingMin)}</span></div><div class="quote">${esc(u.message)}</div><div class="actions">${openLink(msgUrl(c,u),!!u.messageId)}</div></div></div>`).join('')}</div>`;
-  return h;
+  return coachPrep(c,a)+h;
 }
 const MLABEL={reply:'Replies within 15h',median:'Median response under 5h',checkins:'3 check-ins a day',contact:'New creators contacted in 24h',posted:'Active creators posting',volume:'Post volume vs quota',idle:'No 3+ day posting gaps',cpm:'Group CPM under target'};
 const checkRow=k=>`<div class="ci">${ck(k.state)}<div><div class="lbl">${esc(k.label)}</div><div class="det">${esc(k.detail)}${k.strike?` · <span class="amb">${esc(k.strike)}</span>`:''}</div>${k.items.length&&k.state!=='ok'?`<ul>${k.items.slice(0,24).map(i=>`<li>${esc(i)}</li>`).join('')}${k.items.length>24?`<li>…and ${k.items.length-24} more</li>`:''}</ul>`:''}</div><span class="faint" style="font-size:12px">${esc(k.v||'')}</span></div>`;

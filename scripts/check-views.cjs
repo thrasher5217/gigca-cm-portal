@@ -16,7 +16,13 @@ const assert=require('node:assert/strict');
     return r.continue();
    });
    await page.goto('http://127.0.0.1:'+(Number(process.argv[2])||3010)+'/#campaigns');
+   await page.waitForSelector('.paceCards .moneyCard');
+   assert.equal(await page.locator('.compare').isVisible(),false);
+   await page.click('#campaignList summary');
    await page.waitForSelector('.compare');
+   await page.evaluate(()=>render());
+   assert.ok(await page.locator('.compare').isVisible());
+   assert.ok(await page.evaluate(()=>document.querySelector('.paceCards').compareDocumentPosition(document.querySelector('#campaignList'))&Node.DOCUMENT_POSITION_FOLLOWING));
    const result=await page.evaluate(()=>{
     if(!S.sample)throw Error('Sample state required');
     live=false;S.sample=false;

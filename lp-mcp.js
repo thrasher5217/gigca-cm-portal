@@ -58,11 +58,13 @@ async function programFormats(programId) {
 function formatStats(posts, today, ids) {
   const groups = new Map();
   for (const p of posts) { if (ids && !ids.has(p.creatorId)) continue; const g = p.crossPostGroupId || p.id, cur = groups.get(g) || { t: null, v: 0, d: chiDate(p.uploadedAt), c: p.creatorId };
-    cur.t = cur.t || String(p.title || '').trim() || null; cur.v += p.views || 0; if (p.uploadedAt && chiDate(p.uploadedAt) < cur.d) cur.d = chiDate(p.uploadedAt); groups.set(g, cur); }
+    cur.t = cur.t || String(p.title || '').trim() || null; cur.v += p.views || 0;
+    if(!Number.isFinite(p.views))cur.incomplete=true;
+    else cur.peak=Math.max(cur.peak||0,p.views); if (p.uploadedAt && chiDate(p.uploadedAt) < cur.d) cur.d = chiDate(p.uploadedAt); groups.set(g, cur); }
   const vids = [...groups.values()], win = from => vids.filter(v => !from || v.d >= from);
   const agg = list => { const m = new Map(), tot = list.reduce((a, v) => a + v.v, 0);
-    for (const v of list) { const k = v.t || '(no format)', e = m.get(k) || { name: k, views: 0, videos: 0, cr: new Set(), first: v.d }; e.views += v.v; e.videos++; e.cr.add(v.c); if (v.d && (!e.first || v.d < e.first)) e.first = v.d; m.set(k, e); }
-    const out = [...m.values()].sort((a, b) => b.views - a.views).map(e => ({ name: e.name, views: e.views, videos: e.videos, creators: e.cr.size, first: e.first || null, share: tot ? +(e.views / tot * 100).toFixed(1) : 0 }));
+    for (const v of list) { const k = v.t || '(no format)', e = m.get(k) || { name: k, views: 0, videos: 0, cr: new Set(), first: v.d }; e.views += v.v; e.videos++; e.incomplete ||= v.incomplete; e.peak=Math.max(e.peak||0,v.peak||0); e.cr.add(v.c); if (v.d && (!e.first || v.d < e.first)) e.first = v.d; m.set(k, e); }
+    const out = [...m.values()].sort((a, b) => b.views - a.views).map(e => ({ name: e.name, views: e.views, videos: e.videos, peak:e.incomplete?null:e.peak, creators: e.cr.size, first: e.first || null, share: tot ? +(e.views / tot * 100).toFixed(1) : 0 }));
     return { totalViews: tot, videos: list.length, formats: out }; };
   return { d7: agg(win(addDay(today, -6))), d30: agg(win(addDay(today, -29))), all: agg(win(null)) };
 }
@@ -105,6 +107,7 @@ function build(camp, programId, creators, posts, prev) {
   const inR = (from, to) => P.filter(p => { const d = chiDate(p.uploadedAt); return d >= from && d <= to; });
   const w7 = pw(inR(days7[0], today)), lw = pw(inR(lwStart, lwEnd)), prw = pw(inR(pwStart, pwEnd)), at = pw(P);
   return {
+    cpmBreakdown:require('./cpm-breakdown').breakdown(out,P,chiDate,earned,pwStart,lwStart,lwEnd),
     formatViews: formatStats(posts, today, new Set(out.map(x => x.id))),
     id: camp.cid, lpId: programId, name: camp.name, role: camp.role, targetCpm: prev?.targetCpm??null, expectedPerDay: (prev && prev.expectedPerDay) || 3,
     cpm: cpm(w7.c, w7.v), views7d: w7.v, cpmAllTime: cpm(at.c, at.v), viewsAllTime: at.v,

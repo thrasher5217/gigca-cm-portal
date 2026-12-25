@@ -55,6 +55,7 @@ function project(s,view,hash){
     s.applications={[view]:s.applications?.[view]};
     delete s.discordInbox;
   }
+  if(!selected)for(const c of s.campaigns)delete c.cpmBreakdown;
   if(!['today','brief','ops','calendar','audits'].includes(view))delete s.calendar;
   if(!['today','brief','ops','settings'].includes(view))delete s.brief;
   if(!['formats','ops','settings'].includes(view)&&!selected)delete s.formats;
