@@ -1,0 +1,20 @@
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const {smartAlerts}=require('../smart-alerts');
+const opts={today:'2026-12-25',now:Date.parse('2026-12-25T19:00Z'),due:x=>x+3600000,hash:()=>1};
+test('alerts suppress answered, delegated, duplicate and early items without returning messages',()=>{
+ const at='2026-12-25T18:15Z',slack=[{channel:'sample',text:'private',lastAt:at}];
+ const ops={clients:[{id:'a',match:'sample'},{id:'b',cm:true}],cmsgs:[{client:'b',at},{at:'2026-12-25T18:16Z'},{at,key:'s:sample:'+at+':1'}]};
+ const run=()=>smartAlerts({campaigns:[],ops,slack},opts);
+ assert.equal(run().clients,1);assert.ok(!JSON.stringify(run()).includes('private'));
+ ops.cmsgs[2].repliedAt=at;assert.equal(run().clients,0);
+});
+test('alerts require actual crossings, open overdue dates and three current nonvoid strikes',()=>{
+ const c={id:'sample',targetCpm:4,previousRollingCpm:4,cpm:4.1};
+ const strike={who:'sample',date:opts.today};
+ const ops={actions:[{due:opts.today},{due:'2026-12-24'},{due:'2026-12-23',done:true}],strikes:[strike,strike,{...strike,void:true}]};
+ const run=()=>smartAlerts({campaigns:[c],ops,mcpConfigured:true,discordInbox:{failed:true}},opts);
+ assert.deepEqual(run().crossings,['sample']);assert.equal(run().late,1);assert.equal(run().strikes,0);
+ assert.deepEqual(run().failed,['Discord mentions']);ops.strikes.push(strike);assert.equal(run().strikes,1);
+ for(const value of [4.5,null,undefined]){c.previousRollingCpm=value;assert.deepEqual(run().crossings,[])}
+ c.previousRollingCpm=3;c.paused=true;assert.deepEqual(run().crossings,[]);
+});

@@ -125,6 +125,7 @@ test('CPM uses lifetime endpoints and separate rolling daily totals through toda
   const {periods,data}=await P.cpmPeriods(read,'campaign',today);
   assert.equal(periods.monthSpend,123);
   assert.equal(periods.today,106);assert.equal(periods.yesterday,105.9);
+  assert.equal(periods.previousWeek,10);
   assert.equal(periods.week,107000/700);assert.equal(periods.month,130000/3000);
   assert.equal(data[7].current.cpm,10);
   rows[59].cpmTotals.views=0;

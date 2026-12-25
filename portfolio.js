@@ -46,7 +46,7 @@ async function cpmPeriods(read,campaignId,day){
   const lifetime=r=>r?.views>0&&num(r.views)&&num(r.spendCents)?1000*r.spendCents/r.views:null;
   const today=lifetime(rows.at(-1).cpmTotals),yesterday=lifetime(rows.at(-2).cpmTotals);
   const monthSpend=total(rows.filter(r=>r.date.slice(0,7)===day.slice(0,7)),'spendCents');
-  return {periods:{day,monthSpend,today,yesterday,week:windowStats(rows.slice(-7)).cpm,month:windowStats(rows.slice(-30)).cpm},data:trends(rows.slice(0,-1))};
+  return {periods:{day,monthSpend,today,yesterday,week:windowStats(rows.slice(-7)).cpm,previousWeek:windowStats(rows.slice(-8,-1)).cpm,month:windowStats(rows.slice(-30)).cpm},data:trends(rows.slice(0,-1))};
 }
 function trends(series){
   const out={};

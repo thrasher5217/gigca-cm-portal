@@ -930,7 +930,11 @@ app.get('/api/state',(req,res)=>viewState.sendView(req,res,stateForView()));
 app.get('/api/views/:view',(req,res)=>{
   const view=req.params.view;
   if(![...CAMPS,'today','inbox','campaigns','coaches','slack','creators','calendar','ops','formats','brief','audits','reports','health','settings','portfolio','ops-queue'].includes(view))return res.sendStatus(404);
-  const data=viewState.project(stateForView(),view,hh36);
+  const state=stateForView(),data=viewState.project(state,view,hh36);
+  if(view==='today'){
+    const now=Date.now();
+    data.today.alerts=require('./smart-alerts').smartAlerts(state,{now,today:etDay(now),due:slaDue2,hash:hh36});
+  }
   if([...CAMPS,'formats','settings','audits'].includes(view))data.policyEvents=readJson(policyFile,[]);
   viewState.sendView(req,res,data);
 });
