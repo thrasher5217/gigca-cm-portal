@@ -898,7 +898,7 @@ function nowChecks(c,name){
   add({k:'first',label:'Nobody past the 5-day first-post deadline',state:ns.length?'bad':'ok',v:String(ns.length),detail:ns.length?plural(ns.length,'creator')+' past day 5 with no first post':'Nobody',items:ns.map(r=>`${nm(r)} · day ${r.x.daysOnCampaign}`)});
   const quiet=Object.entries(chans).filter(([id,v])=>v.coach===name&&!v.general&&crCh.has(id)&&snow(id)&&now-snow(id)>48*H&&(!v.lastStaffMsgAt||now-new Date(v.lastStaffMsgAt)>48*H));
   add({k:'quiet',label:'Every creator heard from the coach in the last 48h',state:!(c.discordScannedAt||S.sample)?'na':quiet.length?'warn':'ok',v:String(quiet.length),detail:quiet.length?plural(quiet.length,'creator')+' with no coach message in 48h+':'Everyone',items:quiet.map(([id,v])=>`#${v.name} · ${v.lastStaffMsgAt?ago(v.lastStaffMsgAt):'never'}`)});
-  if(!S.sample&&(c.id!=='yri'||!(now-Date.parse(c.discordScannedAt)<=3*H)))return out.filter(k=>k.k!=='quiet');
+  if(!S.sample&&(c.id!=='yri'||!(now-Date.parse(c.discordScannedAt)<=3*H)))Object.assign(out.find(k=>k.k==='quiet'),{state:'na',v:'Not measured',detail:'Recent channel history unavailable',items:[]});
   return out;
 }
 function fullAudit(c,name,tf=TF){const a=audit(c,name,tf),n=nowChecks(c,name);a.now=n;a.all=[...a.checks,...n];a.strikes=[...a.strikes,...n.filter(k=>k.strike).map(k=>k.strike)];a.bad+=n.filter(k=>k.state==='bad').length;a.warn+=n.filter(k=>k.state==='warn').length;return a}
@@ -1012,7 +1012,8 @@ function lastScans(){
 }
 
 /* ---------- render ---------- */
-function route(){const [v,...rest]=(location.hash||'#today').slice(1).split('/');return {v:VIEWS.some(x=>x[0]===v)?v:'today',sub:decodeURIComponent(rest.join('/')||'')}}
+function safeSub(s){try{return decodeURIComponent(s)}catch{return ''}}
+function route(){const [v,...rest]=(location.hash||'#today').slice(1).split('/');return {v:VIEWS.some(x=>x[0]===v)?v:'today',sub:safeSub(rest.join('/'))}}
 /* ---------- click a grade: the exact items behind it ---------- */
 let DET=null; // 'campaign|coach|timeframe|check'
 const detAttr=(c,name,tf,k)=>`data-det="${esc([c.id,name,tf,k].join('|'))}"`;
@@ -1110,6 +1111,16 @@ function setDrawer(open){
 }
 document.addEventListener('keydown',e=>{if(e.key==='Escape')setDrawer(false)});
 function render(){
+  const view=$('#view');
+  try{renderPage()}
+  catch{
+    const {v,sub}=route();
+    const page=[NAMES[v]||VIEWS.find(x=>x[0]===v)?.[1]||'Portal',sub].filter(Boolean).join(' / ');
+    view.innerHTML='<section class="card" role="alert"><h2>'+esc(page)+'</h2><p>This view could not load. Your other pages are still available.</p><button class="pri" id="retryView">Retry</button></section>';
+    $('#retryView').onclick=()=>load();
+  }
+}
+function renderPage(){
   const {v,sub}=route(), cc=camp('capcut'); try{ccPauseUi()}catch(e){}
   const badges={slack:S.slack.length+(S.dms||[]).length,coaches:(S.coachItems||[]).length};CAMPS.forEach(k=>badges[k]=waitingOn(camp(k)).length);badges.ops=opsBadge();badges.portfolio=portfolioPage.count();
   const destination=k=>CAMPS.includes(k)&&badges[k]?k+'/'+(MINE.includes(k)?'reply':tagsOf(camp(k)).length?'tagged':'inbox'):k;
@@ -1131,8 +1142,13 @@ function render(){
     (ls.part?`<span class="pillinfo" title="Only part of the data was refreshed">Recheck · ${esc(describeScope(ls.part.runScope||ls.part.scope))} <b>${ago(ls.part.finishedAt)}</b></span>`:'');
   const probs=statusLines().filter(l=>l.k!=='on');
   $('#banner').innerHTML=(probs.length?`<div class="mstatus ${probs.some(l=>l.k==='bad')?'':probs.some(l=>l.k==='off')?'warn':'info'}">${probs.map(stLine).join('')}</div>`:'')+(offline?'<div class="sample"><b>Can\'t reach the portal server right now</b> (it may be restarting). Showing the last data loaded; retrying every few seconds.</div>':S.sample?'<div class="sample"><b>Sample data.</b> Names and numbers are made up to show the layout.</div>':'');
-  try{opsVisit(v,sub)}catch(e){}
+
   $('#view').innerHTML=CAMPS.includes(v)?vCampaign(v,sub):({today:vToday,campaigns:()=>financialGrid()+campOverview(),calendar:vCalendar,formats:vFormats,coaches:vCoaches,reports:vReports,creators:vCreators,slack:vSlack,audits:vAudits,brief:vBrief,ops:()=>vOps(sub),'ops-queue':opsQueueView,portfolio:portfolioPage.render,settings:vSettings}[v]||vToday)();
+  const reviewed=opsObj('visits')[etDate(Date.now())]?.[v==='ops'?'ops:'+sub:v];
+  $('#view').insertAdjacentHTML('afterbegin','<div class="bar"><span class="sp"></span><button class="sm" id="markReviewed">Mark reviewed</button></div>');
+  const button=$('#markReviewed');
+  if(reviewed)button.textContent='Reviewed today · mark again';
+  button.onclick=()=>{opsVisit(v,sub);button.textContent='Reviewed today'};
   if($('#menu').classList.contains('on'))renderMenu();
   renderProgress();renderJob();if(!$('#chatpanel'))renderChat();renderRespBar();
 }
@@ -1366,7 +1382,7 @@ function welcomeList(){const L=(S.autoWelcome||{}).status||[];if(!L.length)retur
   const ic={ok:'<span class="tag grn">sent</span>',busy:'<span class="tag acc">waiting</span>',bad:'<span class="tag red">problem</span>',skip:'<span class="tag">skipped</span>'};
   return `<div class="tw"><table><thead><tr><th>Channel</th><th>Made</th><th>Coach</th><th>Auto welcome</th></tr></thead><tbody>${L.map(w=>`<tr><td><a class="lk" href="https://discord.com/channels/${GUILD.capcut}/${esc(w.channelId)}" target="_blank" rel="noopener">#${esc(w.name)}</a></td><td class="mute">${ago(w.born)}</td><td>${esc(w.coach||'—')}</td><td>${ic[w.k]||''} ${esc(w.why.replace(/ \d{4}-\d\d-\d\dT[\d:.]+Z$/,''))}${w.k==='ok'?' '+ago(w.why.match(/\d{4}-\d\d-\d\dT[\d:.]+Z$/)?.[0]):''}</td></tr>`).join('')}</tbody></table></div>`}
 function vNew(c){
-  const rows=newJoiners(c), shown=rows.filter(r=>byWho(c,r.x.coach)), need=shown.filter(r=>r.needs), ok=shown.filter(r=>!r.needs);
+  const rows=newJoiners(c), shown=rows.filter(r=>byWho(c,r.x.coach)), need=shown.filter(r=>r.needs), ok=shown.filter(r=>!r.needs&&r.ch),unlinked=shown.filter(r=>!r.needs&&!r.ch);
   const tpl=$('#wl_text')&&$('#wl_text').dataset.c===c.id?$('#wl_text').value:WLT[c.id]||WELCOME[c.id]||WELCOME.yri, gid=c.guildId||GUILD[c.id];
   let h=(c.id==='capcut'?`<h2 style="margin-top:0">Auto welcome · channels made in the last 3 days</h2>${welcomeList()}`:'')+`<div class="bar">${whoSeg(c,rows,k=>rows.filter(r=>(k==='all'||r.x.coach===k)&&r.needs).length)}</div>
   <div class="card"><h3>Welcome message <span class="hint" style="font-weight:400">{first} becomes their first name · channel links stay clickable in Discord</span></h3>
@@ -1374,6 +1390,7 @@ function vNew(c){
   h+=`<h2>Needs a welcome <span class="sub">${need.length} · joined in the last 7 days, no coach message yet</span></h2>`;
   h+=need.length?`<div class="list">${need.map(r=>`<div class="item ${copied.has('w'+r.x.id)?'done':''}">${av(r.x.name)}<div><div class="ihead"><b>${esc(r.x.name)}</b><span class="meta">${esc(r.x.channel||'')} · ${esc(r.x.coach)}</span><span class="sp"></span><span class="tag ${Date.now()-r.j>24*H?'red':'blu'}">joined ${ago(new Date(r.j))}</span></div>
     <div class="actions">${(()=>{const sd=sendOf(c,{channelId:r.x.channelId,lastAt:0}),busy=sd&&(sd.status==='pending'||sd.status==='running');return gid&&r.x.channelId?`<button class="pri sm" data-sendwelcome="${esc(r.x.id)}" data-camp="${c.id}" ${busy?'disabled':''}>${busy?'Sending…':sd&&sd.status==='failed'?'Try again':'Send welcome'}</button>${sd?sendTag(sd):''}<button class="sm" data-welcome="${esc(r.x.id)}" data-camp="${c.id}">${copied.has('w'+r.x.id)?'Copied ✓':'Copy & open'}</button>`:`<button class="pri sm" data-welcome="${esc(r.x.id)}" data-camp="${c.id}">${copied.has('w'+r.x.id)?'Copied ✓ · copy again':'Copy welcome & open channel'}</button>`})()}<span class="hint">${Date.now()-r.j>24*H?'Over 24h: SOP says contact within 24h':'Contact within 24h of joining'}</span></div></div></div>`).join('')}</div>`:'<div class="empty">Everyone new has been welcomed.</div>';
+  if(unlinked.length)h+=`<h2>No linked channel · ${unlinked.length}</h2><p class="hint">Contact status unknown</p>${unlinked.map(({x})=>'<div>'+esc(x.name)+'</div>').join('')}`;
   h+=`<h2>Already contacted <span class="sub">${ok.length}</span></h2>`;
   if(ok.length)h+=`<div class="tw"><table><thead><tr><th>Creator</th><th>Coach</th><th>Joined</th><th>First coach message</th><th>Status</th></tr></thead><tbody>${ok.map(r=>{const f=r.ch.firstStaffAt||r.ch.lastStaffMsgAt,s=r.x.pseudo?{k:'posting'}:cstat(c,r.x);return `<tr><td><b>${esc(r.x.name)}</b> <span class="faint">${esc(r.x.channel||'')}</span></td><td class="mute">${esc(r.x.coach)}</td><td class="mute">${ago(new Date(r.j))}</td><td>${r.ch.firstStaffAt?`<span class="${+new Date(f)-r.j>24*H?'red':'grn'}">${wait((+new Date(f)-r.j)/60000)} after joining</span>`:`<span class="mute">last ${ago(f)}</span>`}</td><td>${r.x.pseudo?'<span class="faint">no LaunchPoint data</span>':`<span class="tag ${STAT[s.k][1]}">${STAT[s.k][0]}</span>`}</td></tr>`}).join('')}</tbody></table></div>`;
   return h;
@@ -1482,7 +1499,7 @@ function vSummary(c,audits){
   h+=`<div class="bar" style="margin-top:22px"><h2 style="margin:0">Coach checks <span class="sub">UGC Coach SOP and strike rules</span></h2><span class="sp"></span>${tfSeg()}</div>
   <div class="tw"><table><thead><tr><th>Coach</th><th class="n">Creators</th>${CHECKCOLS.map(([k,l],i)=>`<th class="c" ${tipAttr(k)}${i===8?' style="border-left:1px solid var(--line)"':''}>${l}</th>`).join('')}<th>Strike risk</th><th></th></tr>
   <tr><th></th><th></th><th class="c faint" colspan="8" style="font-weight:400">${esc(tfLabel(TF))}</th><th class="c faint" colspan="3" style="font-weight:400;border-left:1px solid var(--line)">Right now</th><th></th><th></th></tr></thead><tbody>
-  ${audits.map(a=>`<tr><td><b>${esc(a.name)}</b></td><td class="n">${a.cr.length}</td>${CHECKCOLS.map(([k],i)=>{const x=a.all.find(q=>q.k===k);return `<td class="c" ${tipAttr(k,x,first(a.name))} ${detAttr(c,a.name,TF,k)}${i===8?' style="border-left:1px solid var(--line)"':''}>${ck(x.state)}<div class="faint" style="font-size:11px;margin-top:2px">${esc(x.v||'')}</div></td>`}).join('')}<td>${a.strikes.map(s=>`<span class="tag amb" title="${esc(s)}">${esc(s.split(' · ')[0])}</span>`).join(' ')||'<span class="faint">—</span>'}</td><td><a class="lk" href="#${c.id}/coach:${encodeURIComponent(a.name)}">Details →</a></td></tr>`).join('')}</tbody></table></div>
+  ${audits.map(a=>`<tr><td><b>${esc(a.name)}</b></td><td class="n">${a.cr.length}</td>${CHECKCOLS.map(([k],i)=>{const x=a.all.find(q=>q.k===k)||{k,state:'na',v:'Not measured',items:[]};return `<td class="c" ${tipAttr(k,x,first(a.name))} ${detAttr(c,a.name,TF,k)}${i===8?' style="border-left:1px solid var(--line)"':''}>${ck(x.state)}<div class="faint" style="font-size:11px;margin-top:2px">${esc(x.v||'')}</div></td>`}).join('')}<td>${a.strikes.map(s=>`<span class="tag amb" title="${esc(s)}">${esc(s.split(' · ')[0])}</span>`).join(' ')||'<span class="faint">—</span>'}</td><td><a class="lk" href="#${c.id}/coach:${encodeURIComponent(a.name)}">Details →</a></td></tr>`).join('')}</tbody></table></div>
   <div class="hint" style="margin-top:8px">Click a mark for the exact creators and times behind it; hover for how it's graded. Strikes are judged on the 7-day and Last week views. Check-ins count coach messages in their channels and announcements (start 5am–noon, mid noon–5pm, end 5pm–2am ET). Warming-up creators are left out of posting checks.</div>`;
   const flagged=audits.filter(a=>a.bad||a.warn);
   h+=`<h2>Message these coaches <span class="sub">${flagged.length} · ${esc(tfLow(TF))}</span></h2>`;
@@ -2632,7 +2649,7 @@ function hlChecks(){
   add({g:'Morning',l:'10 AM ET Ops POC meeting',...man('meet'),detail:D.meet?'You ticked it':hm<600?'At '+(dow==='Mon'?'10:10':'10:00')+' AM ET':'Tick it once you\'ve been'});
   // 2 every campaign looked at
   const oc=OCAMPS(),seen=oc.filter(k=>V[k]),miss=oc.filter(k=>!V[k]);
-  add({g:'Morning',l:'Looked at every campaign',auto:1,state:!miss.length||D.dash?'ok':seen.length?'part':'todo',detail:!miss.length?'Opened all '+oc.length+' campaign pages today':D.dash?'You ticked "internal dashboard checked"':'Not opened yet: '+miss.map(ON).join(', '),href:miss.length?'#'+miss[0]:''});
+  add({g:'Morning',l:'Looked at every campaign',auto:1,state:!miss.length||D.dash?'ok':seen.length?'part':'todo',detail:!miss.length?'Reviewed all '+oc.length+' campaign pages today':D.dash?'You ticked "internal dashboard checked"':'Not opened yet: '+miss.map(ON).join(', '),href:miss.length?'#'+miss[0]:''});
   // 3 fresh data
   const ls=lastScans(),full=ls.full&&onDay(ls.full.finishedAt,d);
   add({g:'Morning',l:'Fresh data: a full check ran today',auto:1,state:full?'ok':'todo',detail:full?'Full check '+ago(ls.full.finishedAt):ls.full?'Last full check '+ago(ls.full.finishedAt):'No full check yet'});
@@ -2645,7 +2662,7 @@ function hlChecks(){
   const cap=cc?pendingUn(cc).concat(tagsOf(cc)):[],late=cap.filter(u=>u.waitingMin>=900).length,sentToday=q.filter(a=>a.type==='discord_send'&&a.status==='done'&&a.source!=='auto welcome'&&onDay(a.finishedAt,d)).length;
   add({g:'Messages',l:'Your CapCut creators answered',auto:1,state:!cap.length?'ok':late?'bad':'part',detail:(cap.length?plural(cap.length,'message')+' waiting'+(late?`, ${late} over 15h`:''):'Nobody waiting on you')+(sentToday?` · ${plural(sentToday,'reply')} sent from the portal today`:''),href:'#capcut/reply'});
   // 7 coaches & CMs
-  add({g:'Messages',l:'Coaches and CMs answered (daily contact)',auto:1,state:!rs.coW?'ok':'part',detail:rs.coW?plural(rs.coW,'message')+' waiting in the coaches server':'Nothing waiting in the coaches server'+(V.coaches?' · you opened it today':''),href:'#coaches'});
+  add({g:'Messages',l:'Coaches and CMs answered (daily contact)',auto:1,state:!rs.coW?'ok':'part',detail:rs.coW?plural(rs.coW,'message')+' waiting in the coaches server':'Nothing waiting in the coaches server'+(V.coaches?' · you reviewed it today':''),href:'#coaches'});
   // 8 slack & dms
   add({g:'Messages',l:'Slack and Discord DMs answered',auto:1,state:!(rs.slW+rs.dmW)?'ok':'part',detail:rs.slW+rs.dmW?`${rs.slW} in Slack, ${rs.dmW} DMs waiting`:'Nothing waiting',href:'#slack'});
   // 9 other campaigns' tags
