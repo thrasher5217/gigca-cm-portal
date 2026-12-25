@@ -938,7 +938,7 @@ async function load(){
     const r=await fetch('api/views/'+encodeURIComponent(v),{cache:'no-store',headers:lastPage===v&&viewTag?{'If-None-Match':viewTag}:{}});
     if(version!==loadVersion||v!==route().v)return;
     if(r.status===401){location.reload();return}
-    if(r.status===304){offline=false;render();return}
+    if(r.status===304){offline=false;applyRead();render();return}
     if(!r.ok)throw Error();
     const result=await r.json();
     if(version!==loadVersion||v!==route().v)return;
@@ -1162,6 +1162,7 @@ function paginateLists(view){
   }
 }
 function render(){
+  if(live&&lastPage&&lastPage!==route().v)return;
   const view=$('#view');
   try{renderPage()}
   catch{

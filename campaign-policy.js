@@ -23,14 +23,23 @@ function people(c,roster={},aliases=[],cm=[]){
   for(const n of Array.isArray(cm)?cm:[cm])register(n);
   for(const n of Object.keys(c.discord?.coachStats||{}))register(n);
   for(const x of c.creators||[]){register(x.lpCoach,x.lpCoachId);register(x.coach)}
-  const canonical=new Map([...names].map(n=>[n,null]));
+  const canonical=new Map(),lpNames=new Map(),discordNames=new Map();
+  const index=(name,lpId,discordId)=>{
+    if(!key(name)||key(name)==='unassigned')return;
+    if(lpId)lpNames.set(lpId,name);
+    if(discordId)discordNames.set(discordId,name);
+  };
+  for(const row of roster?.members||[])index(row.name,row.id,row.discordId);
+  for(const x of c.creators||[])if(!lpNames.has(x.lpCoachId))index(x.lpCoach,x.lpCoachId);
   for(const x of aliases){
-    register(x.name,x.lpId,x.discordId);
+    register(x.name,x.lpId,x.discordId);index(x.name,x.lpId,x.discordId);
     for(const a of [x.name,...x.aliases]){register(a);canonical.set(key(a),x.name)}
   }
-  const resolve=name=>{
+  const resolve=(name,lpId,discordId)=>{
+    const known=lpNames.get(lpId)||discordNames.get(discordId);
+    if(known)name=known;
     const k=key(name);
-    if(!canonical.has(k))canonical.set(k,name);
+
     if(!canonical.get(k))canonical.set(k,name);
     return canonical.get(k);
   };
@@ -48,11 +57,11 @@ function prepare(c,card={},prefs={},roster,aliases,cm){
   c.paused=c.paused===true||card.state==='paused'||c.lifecycleState==='paused';
   c.pausedSince=c.pausedAt||card.pausedAt||null;
   c.creators=(c.creators||[]).filter(x=>!staff(x));
-  for(const x of c.creators){x.coach=resolve(x.coach);x.lpCoach=resolve(x.lpCoach)}
-  for(const m of [...(c.unanswered||[]),...(c.tagged||[]),...Object.values(c.discord?.channels||{})])m.coach=resolve(m.coach);
+  for(const x of c.creators){x.coach=resolve(x.coach,!x.lpCoach||key(x.coach)===key(x.lpCoach)||!x.coach?x.lpCoachId:null,x.coachDiscordId);x.lpCoach=resolve(x.lpCoach,x.lpCoachId)}
+  for(const m of [...(c.unanswered||[]),...(c.tagged||[]),...Object.values(c.discord?.channels||{})])m.coach=resolve(m.coach,m.lpCoachId,m.coachDiscordId);
   const stats={};
   for(const [name,row] of Object.entries(c.discord?.coachStats||{})){
-    const n=resolve(name);if(!n||['__proto__','constructor','prototype'].includes(n))continue;
+    const n=resolve(name,row.lpCoachId,row.coachDiscordId);if(!n||['__proto__','constructor','prototype'].includes(n))continue;
     if(!Object.hasOwn(stats,n)){stats[n]={...row};continue}
     for(const [field,value] of Object.entries(row)){
       if(Array.isArray(value)){

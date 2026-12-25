@@ -26,3 +26,12 @@ test('cutoff honors local zone and validates score coverage',()=>{
  assert.throws(()=>settings({x:{...c,minimum:12}},['x']));
  assert.throws(()=>settings({x:{...c,zone:'invalid'}},['x']));
 });
+test('linked IDs unify different staff display names without collapsing unrelated assignments',()=>{
+ const c={creators:[{coach:'Old',lpCoach:'Old',lpCoachId:'a'},{coach:'Other',lpCoach:'Old',lpCoachId:'a'}],
+   discord:{channels:{a:{coach:'Alias',coachDiscordId:'b'}}}};
+ prepare(c,{}, {},null,[{name:'Sample Coach',lpId:'a',discordId:'b',aliases:[]}]);
+ assert.equal(c.creators[0].coach,'Sample Coach');
+ assert.equal(c.creators[1].coach,'Other');
+ assert.equal(c.creators[1].lpCoach,'Sample Coach');
+ assert.equal(c.discord.channels.a.coach,'Sample Coach');
+});
