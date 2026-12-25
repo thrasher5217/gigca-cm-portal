@@ -570,7 +570,7 @@ button.pri:hover{filter:brightness(.91)}
     <div class="menuwrap"><button class="pri" id="scanbtn">↻ Rescan <span style="opacity:.7">▾</span></button><div class="menu" id="menu"></div></div>
   </div>
   <div id="progress"></div>
-  <div class="wrap"><div class="scanline" id="stamp"></div><div id="banner"></div><div class="ptitle"><h1 id="ptitle"></h1><span class="pdate" id="pdate"></span></div><div id="view"></div></div>
+  <div class="wrap"><div class="scanline" id="stamp"></div><div id="banner"></div><div class="ptitle"><h1 id="ptitle"></h1><span class="pdate" id="pdate"></span></div><div id="view" aria-busy="false"></div></div>
 </main>
 <div id="toast" role="status"></div>
 <div id="discordFallback" role="status" hidden>
@@ -586,7 +586,7 @@ button.pri:hover{filter:brightness(.91)}
 <script src="campaign-ranks.js" defer></script>
 <script src="system-health.js"></script>
 <script src="creator-progress.js"></script>
-<script src="workspace.js"></script><script src="triage.js"></script><script src="roster.js"></script><script src="today.js"></script>
+<script src="payout-date.js"></script><script src="workspace.js"></script><script src="triage.js"></script><script src="roster.js"></script><script src="today.js"></script>
 <script src="measurement.js"></script>
 <script src="coach-cards.js"></script>
 <script src="campaign-cards.js"></script>
@@ -702,7 +702,7 @@ const msgUrl=(c,u)=>{const g=(c&&(c.guildId||GUILD[c.id]));if(!g||!/^\d+$/.test(
 const chanUrl=(c,id)=>msgUrl(c,{channelId:id});
 const dmUrl=m=>/^\d+$/.test(String(m.id||''))?'https://discord.com/channels/@me/'+m.id+(/^\d+$/.test(String(m.messageId||''))?'/'+m.messageId:''):null;
 const openLink=(url,exact)=>url?`<a class="lk" href="${esc(url)}" target="_blank" rel="noopener">${exact?'Open message ↗':'Open channel ↗'}</a>`:'';
-const mentions=t=>esc(t).replace(/&lt;#(\d+)&gt;/g,(m,id)=>`<span class="tag blu">#${esc(CHNAME[id]||id)}</span>`);
+const mentions=t=>messageMarkup(t).replace(/&lt;#(\d+)&gt;/g,(m,id)=>`<span class="tag blu">#${esc(CHNAME[id]||id)}</span>`);
 const fill=(t,name,uid)=>t.replaceAll('{first}',first(name)).replaceAll('{tag}',/^\d{15,22}$/.test(String(uid||''))?`<@${uid}>`:first(name));
 const chInfo=(c,x)=>x&&x.channelId&&c.discord&&c.discord.channels?c.discord.channels[x.channelId]||null:null;
 const runnerAge=()=>S.runner&&S.runner.lastPollAt?(Date.now()-new Date(S.runner.lastPollAt))/60000:null;
@@ -1337,9 +1337,9 @@ function whoSeg(c,list,countFn){
 const byWho=(c,coach)=>{const w=WHO[c.id]||'all';return w==='all'||coach===w};
 
 // One waiting message with a reply box: Send (Mac Mini posts it as Ty), Copy & open, Mark read.
-function replyItem(c,u){const done=sentIds.has(u.id)||copied.has(u.id), url=msgUrl(c,u), sd=sendOf(c,u), busy=sd&&(sd.status==='pending'||sd.status==='running'), canSend=MINE.includes(c.id)&&!!(u.channelId&&(c.guildId||GUILD[c.id]));
+function replyItem(c,u,display=u.message){const done=sentIds.has(u.id)||copied.has(u.id), url=msgUrl(c,u), sd=sendOf(c,u), busy=sd&&(sd.status==='pending'||sd.status==='running'), canSend=MINE.includes(c.id)&&!!(u.channelId&&(c.guildId||GUILD[c.id]));
     return `<div class="item ${sentIds.has(u.id)?'done':''}">${av(u.creator)}<div><div class="ihead"><b>${esc(u.creator)}</b><span class="meta">${esc(u.channel)} · ${esc(u.coach||'Unassigned')}</span>${u.tagged?'<span class="tag red">@ you</span>':''}<span class="sp"></span>${u.nr?`<span class="tag amb">No response in 24h · ${wait(u.waitingMin)}</span>`:`<span class="tag ${waitCls(u.waitingMin)}">waiting ${wait(u.waitingMin)}</span>`}</div>
-    ${u.nr?`<div class="ctx" style="margin-top:7px">${u.message?`${isTy(u.by)?'You':esc(u.by||'Staff')} said: <span style="color:var(--text)">${esc(u.message)}</span>`:"You (or staff) spoke last and they haven't replied. Your last message shows after the next full check."}</div>`:`<div class="quote">${esc(u.message)}</div>${u.context?`<div class="ctx">${u.tagged?'Last from staff':'Last from coach'}: ${esc(u.context)}</div>`:''}`}
+    ${u.nr?`<div class="ctx" style="margin-top:7px">${u.message?`${isTy(u.by)?'You':esc(u.by||'Staff')} said: <span style="color:var(--text)">${esc(u.message)}</span>`:"You (or staff) spoke last and they haven't replied. Your last message shows after the next full check."}</div>`:`<div class="quote">${messageMarkup(display)}</div>${u.context?`<div class="ctx">${u.tagged?'Last from staff':'Last from coach'}: ${esc(u.context)}</div>`:''}`}
     <textarea id="d_${esc(u.id)}" style="margin-top:10px" placeholder="${u.nr?'Write a follow-up…':'Write a reply…'}" ${busy?'disabled':''}>${esc(busy?sd.text:u.draft||'')}</textarea>
     <div class="actions">${canSend?`<button class="pri sm" data-sendreply="${esc(u.id)}" data-camp="${c.id}" ${busy?'disabled':''}>${busy?'Sending…':sd&&sd.status==='failed'?'Try again':'Send'}</button><button class="sm" data-copyreply="${esc(u.id)}" data-url="${esc(url||'')}">${done?'Copied ✓':'Copy & open'}</button>`:`<button class="pri sm" data-copyreply="${esc(u.id)}" data-url="${esc(url||'')}">${done?'Copied ✓ · copy again':'Copy reply & open in Discord'}</button>`}${sd?sendTag(sd):''}${openLink(url,!!u.messageId)}<span class="sp"></span>${readBtn(unKey(u),u.creator+' '+u.channel,c,u)}${u.channelId?`<button class="sm ghost" data-recheck="${esc(u.channelId)}" data-camp="${c.id}">↻ Recheck</button>`:''}<span class="hint">${u.draft?'AI draft':'No draft'}</span></div></div></div>`
 }
@@ -1959,7 +1959,7 @@ let FMC='all',FMF='active',FMOPEN={},FMQ='';
 const fmStatus=relayState;
 const FMTAG={unknown:['Visibility unknown',''],live:['Live in app','grn'],hidden:['Hidden','amb'],issues:['Needs setup','red'],archived:['Archived','']};
 function vFormats(){
-  if(filters().has('q')){FMQ=filters().get('q');FMF='all'}
+  FMQ=filters().get('q')||'';FMF=filters().get('status')||(FMQ?'all':'active');FMC=filters().get('campaign')||'all';
   const F=S.formats, camps=oversee().filter(o=>o.active).map(o=>o.id);
   let h=`<div class="bar"><span class="hint">${F?'From the LaunchPoint MCP · updated '+ago(F.fetchedAt)+' · refreshes every hour':'Not loaded yet'}</span><span class="sp"></span><button class="sm" data-fmrefresh="1">↻ Refresh formats</button></div>`;
   if(!F)return h+`<div class="empty">${live?'Relay formats load from the LaunchPoint MCP within a minute of the server starting, or press Refresh.':'Preview: formats load on the live portal.'}</div>`;
@@ -1978,7 +1978,7 @@ function vFormats(){
   return h+`<div class="list">${shown.map(f=>{const st=FMTAG[fmStatus(f)],open=!!FMOPEN[f.id];
     return `<div class="item" style="grid-template-columns:1fr"><div><div class="ihead" data-fmopen="${esc(f.id)}" style="cursor:pointer"><span class="chev" style="display:inline-block;transform:rotate(${open?90:0}deg)">›</span><b style="font-size:15px">${esc(f.name)}</b><span class="tag ${st[1]}">${st[0]}</span>${FMC==='all'?`<span class="meta">${esc(f.cname)}</span>`:''}<span class="sp"></span>
         <span class="meta"><b style="color:var(--text)">${fmtN(f.delivered)}</b> delivered · <b style="color:var(--text)">${fmtN(f.verified)}</b> verified posts · ${plural(f.clips.length,'clip')}${f.mode?' · '+(f.mode==='auto'?'Auto edit':'Human edit'):''}</span></div>
-      ${(f.setupIssues||[]).length?`<div style="margin-top:6px">${f.setupIssues.map(i=>`<span class="tag red" style="margin-right:4px">${esc(ISSUE[i]||i)}</span>`).join('')}</div>`:''}
+      ${f.notionStatus&&fmStatus(f)==='archived'&&f.status==='active'?'<p class="amb">Status mismatch · Notion archived, Launchpoint active</p>':''}${(f.setupIssues||[]).length?`<div style="margin-top:6px">${f.setupIssues.map(i=>`<span class="tag red" style="margin-right:4px">${esc(ISSUE[i]||i)}</span>`).join('')}</div>`:''}
       <div class="hint" style="margin-top:4px">${f.editedAt?`Last edited ${ago(f.editedAt)}${f.editedBy?' by '+esc(f.editedBy):''}`:'No edits recorded'}${f.canvas?' · '+esc(f.canvas):''}${f.captions?' · captions':''}${f.examples.length?' · '+f.examples.map((u,i)=>`<a class="lk" href="${esc(u)}" target="_blank" rel="noopener">Example ${i+1} ↗</a>`).join(' '):''}</div>
       ${open?`<div style="margin-top:10px">${f.clips.length?f.clips.map(c=>`<div class="card" style="margin-top:8px;padding:14px 16px;box-shadow:none"><div class="ihead"><b>Clip ${c.n+1}</b><span class="tag">${esc(CAPTURE[c.capture]||c.capture)}</span><span class="tag">${esc(c.input)}</span>${c.bg?`<span class="tag">${esc(c.bg==='greenscreen'?'Green screen':'Voiceover')}</span>`:''}${c.minAssets>1?`<span class="tag">${c.minAssets}+ assets</span>`:''}${c.workflows?`<span class="tag blu">${plural(c.workflows,'workflow')}</span>`:''}${c.demoSteps?`<span class="tag blu">${plural(c.demoSteps,'demo step')}</span>`:''}</div>
           ${c.introScript?`<div class="hint" style="margin-top:8px">Intro script</div><div class="quote">${esc(c.introScript)}</div>`:''}${c.introDirections?`<div class="hint" style="margin-top:6px">Intro directions</div><div class="quote mute">${esc(c.introDirections)}</div>`:''}
@@ -2067,13 +2067,13 @@ function askHome(){
 // last scan, and anything marked read in the last 24h. Percent = answered / (answered + waiting); nothing waiting = 100%.
 function respStats(){
   const now=Date.now(), d0=now-DAY, cc=camp('capcut');
-  const capW=cc?pendingUn(cc).length+tagsOf(cc).length:0, tagW=CAMPS.filter(k=>k!=='capcut'&&!MINE.includes(k)).reduce((n,k)=>n+tagsOf(camp(k)).length,0);
-  const dmW=(S.dms||[]).length, coW=(S.coachItems||[]).length, slW=(S.slack||[]).length, W=capW+tagW+dmW+coW+slW;
+  const capW=inboxCounts.Creators||0,tagW=inboxCounts.Tags||0;
+  const dmW=inboxCounts.DMs||0,coW=inboxCounts.Coaches||0,slW=inboxCounts.Slack||0,W=Object.values(inboxCounts).reduce((a,b)=>a+b,0);
   let cap=0; if(cc){const cs=((cc.discord||{}).coachStats||{}), ty=Object.keys(cs).find(k=>isTy(k)); if(ty)cap=(cs[ty].resp||[]).filter(e=>(e[0]+e[1])*6e4>=d0).length}
   const lastScan=cc&&cc.discordScannedAt?+new Date(cc.discordScannedAt):0;
   const sends=(S.queue||[]).filter(a=>a.type==='discord_send'&&a.live&&a.status==='done'&&a.source!=='auto welcome'&&+new Date(a.finishedAt||0)>=Math.max(d0,a.campaign==='capcut'?lastScan:0)).length;
   const reads=Object.values(S.read||{}).filter(m=>+new Date(m.at)>=d0).length, R=cap+sends+reads;
-  const pct=W===0?100:Math.round(R/(R+W)*100);
+  const pct=R+W?Math.round(R/(R+W)*100):0;
   return {pct,W,R,capW,tagW,dmW,coW,slW,cap,sends,reads};
 }
 const respColor=p=>`hsl(${Math.round(Math.max(0,Math.min(100,p))*1.2)} 70% 42%)`;
@@ -2083,16 +2083,17 @@ function renderRespBar(){
   let el=$('#respbar'); if(!el){$('#resppop')?.remove();el=document.createElement('div');el.id='respbar';el.setAttribute('role','progressbar');el.setAttribute('aria-label','Messages answered');el.innerHTML='<div class="fill"></div><div class="lbl"></div>';document.body.appendChild(el);const pop=document.createElement('div');pop.id='resppop';document.body.appendChild(pop)}
   $('#view').append(el);
   const s=respStats();
-  el.setAttribute('aria-valuenow',s.pct);el.title='Click for the breakdown';
+  el.hidden=!s.R&&!s.W;el.setAttribute('aria-valuenow',s.pct);el.title='Click for the breakdown';
   el.querySelector('.fill').style.cssText=`width:${s.pct}%;background-color:${respColor(s.pct)}`;
   el.querySelector('.lbl').innerHTML=`${s.pct}% answered <span>· ${s.W?plural(s.W,'message')+' waiting on you':'nothing waiting on you'}</span>`;
   const pop=$('#resppop'); pop.classList.toggle('on',RESPOPEN);
   if(RESPOPEN)pop.innerHTML=`<div style="font-weight:700;margin-bottom:6px">${s.pct}% answered <span class="faint" style="font-weight:400">(answered ÷ answered + waiting)</span></div>
-    <div class="r"><a href="#capcut/reply">CapCut: replies + @ tags</a><b class="${s.capW?'red':''}">${s.capW} waiting</b></div>
+    <div class="r"><a href="#capcut/reply">Creator replies</a><b class="${s.capW?'red':''}">${s.capW} waiting</b></div>
     <div class="r"><a href="#slack">Discord DMs</a><b class="${s.dmW?'red':''}">${s.dmW} waiting</b></div>
     <div class="r"><a href="#coaches">Coaches server</a><b class="${s.coW?'red':''}">${s.coW} waiting</b></div>
     <div class="r"><span>@ tags in other campaigns</span><b class="${s.tagW?'red':''}">${s.tagW} waiting</b></div>
     <div class="r"><a href="#slack">Slack</a><b class="${s.slW?'red':''}">${s.slW} waiting</b></div>
+    <div class="r"><a href="#ops/clients">Clients</a><b>${inboxCounts.Clients||0} waiting</b></div>
     <div class="r"><span>Answered, last 24h</span><b class="grn">${s.R}</b></div>
     <div class="hint" style="margin-top:6px">Answered = ${s.cap} CapCut replies seen by the scans + ${s.sends} sent from the portal since + ${s.reads} marked read. It updates with every scan.</div>`;
 }
@@ -2401,7 +2402,7 @@ function totalContent(){
 function vOps(sub){
   const cur=sub==='today'?'highlights':OTABS.some(t=>t[0]===sub)?sub:'highlights', wc=waitingClient().filter(m=>!(clientById(m.client)||{}).cm).length;
   const cnt={clients:wc,approvals:devinOver().length+opsArr('gated').filter(g=>!g.yes&&!g.declined&&!g.doneAt).length,team:actionsDue().length};
-  let h=`<div class="tabs">${OTABS.filter(([k])=>k!=='today').map(([k,l])=>`<a href="#ops/${k}" class="${k===cur?'on':''}">${l}${cnt[k]?`<span class="cnt ${k==='clients'||k==='approvals'?'hot':''}">${cnt[k]}</span>`:''}</a>`).join('')}</div>`;
+  let h=`<div hidden class="tabs">${OTABS.filter(([k])=>k!=='today').map(([k,l])=>`<a href="#ops/${k}" class="${k===cur?'on':''}">${l}${cnt[k]?`<span class="cnt ${k==='clients'||k==='approvals'?'hot':''}">${cnt[k]}</span>`:''}</a>`).join('')}</div>`;
   h+=`<div class="bar" style="margin-top:-8px"><span class="hint">Eastern <b data-etclock="1">${etTime(Date.now())}</b> · Central ${ctTime(Date.now())} · All SOP times are Eastern</span><span class="sp"></span>${live?'':'<span class="hint">Preview: changes are not saved</span>'}</div>`;
   return h+({highlights:oHighlights,total:oTotal,today:oToday,clients:oClients,team:oTeam,money:oMoney,approvals:oApprovals,eod:oEod,playbook:oPlaybook}[cur])();
 }
@@ -2532,7 +2533,7 @@ function dirText(){const D=opsObj('dir');if(!D.p&&!D.s)return '';return [`Proble
 
 function oMoney(){
   const n=Date.now(),d=etDate(n),nr=nextRun(),F=opsArr('fraud');
-  let h=`<p class="lede">You own payouts. Creators are paid every 2 weeks from each campaign's start date. Releases go out daily at 11 AM and 3 PM ET; anything approved on payout day goes out at the next run. Canvas (organic UGC) campaigns default to manual; non-Canvas are always auto. Start dates are prefilled from when the campaign was created in LaunchPoint, so fix any that started later.</p>`;
+  let h=`<p class="lede">You own payouts. CapCut pays on the 14th and 28th for posts live at least 14 days. Verify each post’s live date before release. Other campaigns use their configured schedule. Releases go out daily at 11 AM and 3 PM ET; anything approved on payout day goes out at the next run. Canvas (organic UGC) campaigns default to manual; non-Canvas are always auto. Start dates are prefilled from when the campaign was created in LaunchPoint, so fix any that started later.</p>`;
   h+=`<div class="kpis">${kpi(etTime(nr),'Next release run (ET) · in '+wait((nr-n)/6e4))}${kpi(OCAMPS().filter(k=>{const p=opPay(k);return p.mode==='manual'&&nextPayout(p)===d}).length,'Manual payouts due today')}${kpi(F.filter(f=>!f.decision).length,'Fraud flags to decide',F.some(f=>!f.decision)?'amb':'')}</div>`;
   h+=`<h2>Payout calendar & budget</h2><div class="tw"><table><thead><tr><th>Campaign</th><th>Start date</th><th>Release mode</th><th>Next payout</th><th>Contract $ / spend $</th><th>Budget used</th><th>Client CPM / creator cost per 1K</th></tr></thead><tbody>${OCAMPS().map(k=>{const p=opPay(k),np=nextPayout(p),dd=np?Math.round((Date.parse(np+'T12:00:00Z')-Date.parse(d+'T12:00:00Z'))/DAY):null,pct=+p.budget>0&&p.spend!==''&&p.spend!=null?Math.round(+p.spend/+p.budget*100):null,mg=+p.clientCpm>0&&+p.creatorCpm>0?+p.creatorCpm<+p.clientCpm:null;
     return `<tr><td><b>${ON(k)}</b></td><td>${oin(`pay.${k}.start`,'','140px','date')}</td><td>${k==='capcut'?'14th &amp; 28th · posts live for at least 14 days':osel(`pay.${k}.mode`,MODES)}${p.mode==='xposts'?oin(`pay.${k}.x`,'X','60px','number'):''}</td><td>${np?`${fmtD(np)} <span class="tag ${dd===0?'blu':dd<=2?'amb':''}">${dd===0?'today':'in '+plural(dd,'day')}</span>${p.mode==='manual'?'':'<div class="hint">auto: no click needed</div>'}`:'—'}</td><td>${oin(`pay.${k}.budget`,'contract','90px','number')} ${oin(`pay.${k}.spend`,'spend','90px','number')}</td><td>${pct==null?'—':`<span class="tag ${pct>=90?'red':pct>=80?'amb':'grn'}">${pct}%</span>${pct>=90?'<div class="hint red">At the 90% auto-pause. Allow overages needs Rich\'s yes first, then unpause (the hourly check re-pauses otherwise)</div>':pct>=80?'<div class="hint amb">Close to the 90% auto-pause: raise it with Rich now</div>':''}`}</td><td>${oin(`pay.${k}.clientCpm`,'client','70px','number')} ${oin(`pay.${k}.creatorCpm`,'creator','70px','number')}${mg===false?'<div class="hint red">Creator cost is at or over what the client pays: no margin</div>':mg?'<div class="hint grn">Margin OK</div>':''}</td></tr>`}).join('')}</tbody></table></div><div class="hint" style="margin-top:6px">Client CPM is private: never share it with a client. Before a CM changes a pay structure, check the margin: creator cost per 1,000 views has to stay under what the client pays per 1,000 views.</div>`;
@@ -2885,8 +2886,8 @@ document.addEventListener('click',async e=>{
   if(d.askshow){ASKHIDE=false;askRefresh();return}
   if(d.askcopy){const m=CHAT[+d.askcopy];if(m&&await copy(m.content))toast('Answer copied');return}
   if(d.ccheck){clientCheck(d.ccheck);return}
-  if(d.fmc){FMC=d.fmc;render();return}
-  if(d.fmf){FMF=d.fmf;render();return}
+  if(d.fmc){updateFilter({campaign:d.fmc});return}
+  if(d.fmf){updateFilter({status:d.fmf});return}
   if(d.fmopen){FMOPEN[d.fmopen]=!FMOPEN[d.fmopen];render();return}
   if(d.fmrefresh){if(!live)return toast('Preview: formats load on the live portal');toast('Loading Relay formats from LaunchPoint…');try{const r=await fetch('api/formats/refresh',{method:'POST'}),j=await r.json();if(!r.ok||j.error)throw new Error(j.error||'failed');toast('Relay formats updated');await load()}catch(err){toast('Could not load: '+err.message)}return}
   if(d.txsave){const alerts={};document.querySelectorAll('.tx_a').forEach(i=>alerts[i.dataset.k]=i.checked);saveSettings({texts:{alerts}},'Text alerts saved');return}
@@ -3037,15 +3038,15 @@ document.addEventListener('change',e=>{
   else if(d.t){T[d.t]=Number(t.value)||0;try{localStorage.setItem('gk_thresholds',JSON.stringify(T))}catch(e){}render()}
 });
 document.addEventListener('submit',e=>{if(e.target.id==='askform'){e.preventDefault();const v=ASKQ.trim();if(v&&!CHATBUSY&&S.chat&&S.chat.enabled){ASKQ='';askChat(v.slice(0,2000),ASKC)}return}if(e.target.id==='chatform'){e.preventDefault();const q=$('#chatq'),v=q&&q.value.trim();if(v&&!CHATBUSY)askChat(v.slice(0,2000))}});
-document.addEventListener('input',e=>{const d=e.target.dataset||{};if(e.target.id==='askq'){ASKQ=e.target.value;e.target.style.height='auto';e.target.style.height=Math.min(220,e.target.scrollHeight)+'px';const b=$('#asksend');if(b)b.disabled=!(ASKQ.trim()&&S.chat&&S.chat.enabled&&!CHATBUSY)}if(d.mmtext!=null)MMD[d.mmtext]=e.target.value;if(d.offtext!=null)OFFD[d.offtext]=e.target.value;if(e.target.id==='tpl_clientCheck')TPLD.clientCheck=e.target.value;if(e.target.id==='tpl_weekly')TPLD.weekly=e.target.value;if(e.target.id==='fmq'){FMQ=e.target.value;clearTimeout(window.__fmq);window.__fmq=setTimeout(()=>{render();const i=$('#fmq');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}},250)}if(d.setname!=null&&SET)SET[+d.setname].name=e.target.value;if(e.target.id==='wl_text'){WLT[e.target.dataset.c]=e.target.value;$('#wl_prev').innerHTML=mentions(fill(e.target.value,'Jordan'))}});
+document.addEventListener('input',e=>{const d=e.target.dataset||{};if(e.target.id==='askq'){ASKQ=e.target.value;e.target.style.height='auto';e.target.style.height=Math.min(220,e.target.scrollHeight)+'px';const b=$('#asksend');if(b)b.disabled=!(ASKQ.trim()&&S.chat&&S.chat.enabled&&!CHATBUSY)}if(d.mmtext!=null)MMD[d.mmtext]=e.target.value;if(d.offtext!=null)OFFD[d.offtext]=e.target.value;if(e.target.id==='tpl_clientCheck')TPLD.clientCheck=e.target.value;if(e.target.id==='tpl_weekly')TPLD.weekly=e.target.value;if(e.target.id==='fmq'){FMQ=e.target.value;clearTimeout(window.__fmq);window.__fmq=setTimeout(()=>{if(route().v!=='formats')return;updateFilter({q:FMQ});const i=$('#fmq');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}},250)}if(d.setname!=null&&SET)SET[+d.setname].name=e.target.value;if(e.target.id==='wl_text'){WLT[e.target.dataset.c]=e.target.value;$('#wl_prev').innerHTML=mentions(fill(e.target.value,'Jordan'))}});
 document.addEventListener('keydown',e=>{if(e.target&&e.target.id==='askq'&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();const f=$('#askform');if(f)f.requestSubmit();return}if(e.key==='Escape'){$('#menu').classList.remove('on');JOB=null;renderJob();DET=null;renderDet()}});
 addEventListener('hashchange',()=>{if(route().v==='capcut'&&route().sub==='videos'){videoFolder='queue';videoScope='mine'}setDrawer(false);if(route().v==='today')CHATOPEN=false;
   if(live&&lastPage!==route().v){
-    $('#view').innerHTML='<div class="hint" role="status">Loading…</div>';
+    $('#view').innerHTML='<div class="loadingRows" role="status">Loading…</div>';
     load();
   }else render();renderChat();scrollTo(0,0)});
 load();
-setInterval(()=>{if(live&&!typing()&&!$('#menu').classList.contains('on'))load()},30000);
+setInterval(()=>{if(live&&!typing()&&!document.querySelector('dialog[open]')&&!$('#menu').classList.contains('on'))load()},30000);
 </script>
 </body>
 </html>

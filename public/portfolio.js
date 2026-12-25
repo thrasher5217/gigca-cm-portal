@@ -119,6 +119,7 @@ const portfolioPage=(()=>{
   }
   function body(){
     if(!data)return no(error?'Portfolio unavailable. Check sign-in and reload.':'Loading portfolio…');
+    if(location.hash==='#portfolio/company')return companyImpact.render(data.impact)+company();
     if(location.hash==='#portfolio/impact')return '<div class="bar"><a href="#portfolio">← Full portfolio</a><span class="sp"></span><span class="hint">'+(error?'Offline · last readings only':data.running?'Updating…':'Accounting through '+stamp(data.summary?.deliveryRefreshedAt)+' ET')+'</span></div>'+companyImpact.render(data.impact)+company();
     const failed=Object.keys(data.health).filter(k=>data.health[k].failed);
     const rows=data.rows.filter(r=>filter==='All'||(filter==='Questions'?pending(r):r.account?.deliveredGrossProfitCents<0));
@@ -128,15 +129,13 @@ const portfolioPage=(()=>{
     return `<div class="bar"><b>${esc(data.month)} · Month to date</b><span class="sp"></span><small>${data.running?'Updating · ':''}Accounting through ${stamp(sum?.deliveryRefreshedAt)} ET</small><a href="#portfolio/impact">Company impact →</a><button data-pfrefresh>Reload</button></div>
       ${error||failed.length||!data.enabled?`<p class="amb">${error?'Portal unavailable. Showing cached results. ':''}${!data.enabled?'Direct access unavailable. ':''}${failed.length?'Missing or stale · '+esc(failed.join(', ')):''}</p>`:''}
       <div class="card pfmetrics">${kpi('Audited gross profit',cash(data.auditProfit),data.covered+' fully covered clients · '+data.rows.length+' audits',tone(data.auditProfit))}
-      ${kpi('Launchpoint gross profit',cash(sum?.deliveredGrossProfitCents),pct(sum?.deliveredGrossProfitCents,sum?.deliveredChargedCents)+' gross margin',tone(sum?.deliveredGrossProfitCents))}
-      ${kpi('Launchpoint delivered',cash(sum?.deliveredChargedCents),'Creator pay '+cash(sum?.creatorPayCents))}
       ${kpi('Replies to check',data.discordAt||data.slackAt?data.rows.reduce((n,x)=>n+pending(x),0):'—','Discord & Slack')}</div>
       <div class="bar pfbuttons">${['All','Questions','Losses'].map(x=>`<button data-pff="${x}" class="${filter===x?'pri':''}">${x}</button>`).join('')}<span class="sp"></span>
       <span class="hint">Completed-day trends</span>${[1,7,30].map(x=>`<button data-pfd="${x}" class="${days===x?'pri':''}">${x}d</button>`).join('')}</div>
       ${campaignCards.selector()}<div class="tw"><table><thead><tr><th>Campaign</th><th>Monthly target</th><th>Campaign spend MTD</th><th>${campaignCards.label()} / target</th><th>Client charges MTD</th><th>Gross profit</th><th>Views</th><th>Client sentiment</th><th>Replies</th></tr></thead><tbody>${rows.map(row).join('')}</tbody></table></div>
       <p class="hint">Click a campaign to inspect it. Monthly target uses signed CRM terms divided by calendar months or 30-day equivalents. Open terms use one month. Client totals can repeat across campaigns and only count once when fully covered. Gross profit excludes company overhead. A dash means unavailable.</p>
       ${data.rows.some(x=>x.shared||!x.account)?no('Excluded from audit subtotal · '+esc(data.rows.filter(x=>!x.account||!x.inSubtotal).map(x=>x.name).join(', ')||'None')):''}
-      ${details(r)}${companyImpact.render(data.impact)}${company()}
+      ${details(r)}
       <details id="pfstatus" ${expanded?'open':''}><summary>Sources & private connection</summary>
       <p>Discord · ${stamp(data.discordAt)} · EOD · ${stamp(data.reportsAt)} · Slack inbox · ${stamp(data.slackAt)} ET</p>
       ${Object.entries(data.health).map(([k,v])=>`<small>${esc(k)} · ${stamp(v.at)} ${v.failed?' · delayed':''}</small>`).join('')}

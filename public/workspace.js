@@ -4,7 +4,7 @@ const sections={
  inbox:[['inbox','Inbox'],['capcut/videos','Video reviews'],['coaches','Coaches server'],['slack','Slack & DMs']],
  creators:[['creators','Progress'],['creators/all/all','Roster'],['capcut/apps','Applications'],['capcut/warm','Warm-ups'],['creators/all/missed','Missed posts'],['capcut/cuts','Cuts'],['capcut/mass','Mass message'],['capcut/offboard','Offboarding']],
  audits:[['audits','Weekly audits'],['ops/team','Strikes & actions'],['reports','EOD reports']],
- portfolio:[['portfolio','Portfolio'],['ops/total','Company'],['ops-queue','Ops queue'],['ops/money','Payouts'],['ops/clients','Clients'],['ops/approvals','Approvals']],
+ portfolio:[['portfolio','My campaigns'],['portfolio/company','Company'],['ops/total','Total operations'],['ops-queue','Ops queue'],['ops/money','Payouts'],['ops/clients','Clients'],['ops/approvals','Approvals']],
  health:[['health','System health'],['settings','Settings'],['ops/playbook','Playbook']]
 };
 function areaFor(v,sub){
@@ -51,9 +51,6 @@ document.addEventListener('keydown',e=>{
  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();if(!document.querySelector('dialog[open]'))palette()}
  if(e.target.matches('.seg span[role=button]')&&['Enter',' '].includes(e.key)){e.preventDefault();e.target.click()}
 });
-function capDate(day){
- const d=+day.slice(8);return d<=28?day.slice(0,8)+(d<=14?'14':'28'):new Date(Date.UTC(+day.slice(0,4),+day.slice(5,7),14)).toISOString().slice(0,10);
-}
 function scheduleView(events,tags={}){
  const map=new Map();
  for(const e of events){
@@ -112,6 +109,15 @@ function reportWeek(rows,data){
 }
 function enhanceWorkspace(v,sub){
  drawRoster();
+ if(v==='inbox'){
+  const ta=$('.tri textarea'),r=activeGroup()?.at(-1);
+  if(ta&&r&&!ta.disabled){
+   if(inboxDrafts.has(r.key))ta.value=inboxDrafts.get(r.key);
+   ta.oninput=()=>inboxDrafts.set(r.key,ta.value);
+  }
+  $('.triList [aria-current]')?.scrollIntoView({block:'nearest'});
+ }
+
  for(const row of document.querySelectorAll('.compare tbody tr'))[...row.cells].forEach((cell,i)=>cell.dataset.label=$('.compare thead tr').cells[i].textContent);
  for(const el of document.querySelectorAll('#view .seg span[data-fmf],#view .seg>span[class]')){el.setAttribute('role','button');el.tabIndex=0}
  for(const el of document.querySelectorAll('#view textarea:not([aria-label]),#view input:not([aria-label]),#view select:not([aria-label])')){

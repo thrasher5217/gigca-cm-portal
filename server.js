@@ -1069,6 +1069,7 @@ function etAt2(d, h, m) { const want = Date.UTC(+d.slice(0, 4), +d.slice(5, 7) -
 const dayAdd = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 const slaDue2 = at => { const h = +etParts2(at).hour; if (h >= 10 && h < 22) return at + 36e5; const d = etDay(at); return etAt2(h < 10 ? d : dayAdd(d, 1), 11, 0); };
 const DEFSTART2 = { capcut: '2026-11-10', artlist: '2026-11-09', creatify: '2026-10-20', melius: '2026-10-17', stash: '2026-11-10', atria: '2026-11-19', astrocade: '2026-12-10' };
+const {capDate}=require('./public/payout-date');
 function nextPayout2(p, today) {
   if (p.mode === 'dates') { const y = +today.slice(0, 4), m = +today.slice(5, 7), d = +today.slice(8, 10), e30 = Math.min(30, new Date(Date.UTC(y, m, 0)).getUTCDate()); if (d <= 15) return today.slice(0, 8) + '15'; if (d <= e30) return today.slice(0, 8) + String(e30).padStart(2, '0'); return new Date(Date.UTC(y, m, 15)).toISOString().slice(0, 10); }
   if (!p.start) return null; const days = Math.round((Date.parse(today + 'T12:00:00Z') - Date.parse(p.start + 'T12:00:00Z')) / 864e5); if (days <= 0) return dayAdd(p.start, 14); return dayAdd(p.start, Math.ceil(days / 14) * 14);
@@ -1087,7 +1088,7 @@ async function opsAlerts() {
   if (A.devin) for (const x of (Array.isArray(o.devin) ? o.devin : [])) if (!x.doneAt && !x.richAt && now - Date.parse(x.at) >= 30 * 6e4 && now - Date.parse(x.at) < 6 * 36e5)
     await sendText(`🧱 Still stuck after 30 min in #devin-questions: ${String(x.issue).slice(0, 140)}${x.camp ? ' (' + (names[x.camp] || x.camp) + ')' : ''}. Time to DM Rich Lin.\n${PORTAL_URL}/#ops/approvals`, 'devin', 'devin:' + x.id);
   if (A.payout && hm >= 540 && hm < 660) { const camps = (getSettings().campaigns || []).filter(c => c.active), P = o.pay || {};
-    const due = camps.filter(c => { const p = { start: DEFSTART2[c.id] || '', mode: 'manual', ...(P[c.id] || {}) }; return p.mode === 'manual' && nextPayout2(p, today) === today; });
+    const due = camps.filter(c => { const p = { start: DEFSTART2[c.id] || '', mode: 'manual', ...(P[c.id] || {}) }; return p.mode === 'manual' && (c.id==='capcut'?capDate(today):nextPayout2(p, today)) === today; });
     if (due.length) await sendText(`💸 Payout day: ${due.map(c => c.name).join(', ')}. Run the 4 checks (matured, fraud flags, platform pause), then release. Runs at 11 AM and 3 PM ET.\n${PORTAL_URL}/#ops/money`, 'payout', 'payout:' + today); }
   if (A.strike3) { const mo = today.slice(0, 7), by = {}; (Array.isArray(o.strikes) ? o.strikes : []).filter(s => !s.void && String(s.date || '').startsWith(mo)).forEach(s => { const k = String(s.who || '').toLowerCase(); (by[k] = by[k] || []).push(s); });
     for (const [k, l] of Object.entries(by)) if (l.length >= 3) await sendText(`🚩 ${l[0].who} has ${l.length} strikes this month. Third strike goes to Rich Lin for the termination decision.\n${PORTAL_URL}/#ops/team`, 'strike3', 'strike3:' + mo + ':' + k); }

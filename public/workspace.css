@@ -37,3 +37,5 @@ body{font-variant-numeric:tabular-nums}
  .compare td{display:flex;justify-content:space-between}.compare td:before{content:attr(data-label);color:var(--t2)}
  .tri .actions,.mmsend{position:sticky;bottom:0;z-index:2;background:var(--s2,#172521)}
 }
+.loadingRows{color:var(--t2);padding-bottom:190px;background:repeating-linear-gradient(transparent 0 24px,var(--s3) 24px 62px)}
+.areaBar:has(>.sopLink:only-child){justify-content:flex-end;margin:-8px 0 4px}
