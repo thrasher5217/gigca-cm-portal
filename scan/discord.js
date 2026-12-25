@@ -153,7 +153,7 @@
       let lastTyI = -1; hs.forEach((m, i) => { if (isTyName(m.a) || m.me || m.ap) lastTyI = i; }); // approving a video answers an @Ty too
       const tagI = hs.findIndex((m, i) => i > lastTyI && !isTyName(m.a) && /@Ty\b|@tym0559/i.test(m.x) && now - m.t < 7 * 864e5);
       if (tagI >= 0) { const tm = hs[tagI], rest = hs.slice(tagI);
-        tagged.push({ id: c.id + '-t' + tm.t, channelId: c.id, messageId: tm.id || null, startAt: new Date(tm.t).toISOString(), lastAt: new Date(rest[rest.length - 1].t).toISOString(), channel: '#' + c.name, coach, creator: tm.a,
+        tagged.push({ id: c.id + '-t' + tm.t, channelId: c.id, messageId: rest[rest.length-1].id || null, startAt: new Date(tm.t).toISOString(), lastAt: new Date(rest[rest.length - 1].t).toISOString(), channel: '#' + c.name, coach, creator: tm.a,
           waitingMin: Math.round((now - tm.t) / 6e4), message: rest.map(m => (rest.length > 1 ? m.a + ': ' : '') + m.x).join('\n').slice(0, 600), context: (hs.slice(0, tagI).filter(m => m.st).pop() || { x: '' }).x.slice(-300), tagged: true }); }
       if (general) { channels[c.id] = { name: c.name, cat: c.cat, coach, general: true }; continue; }
       let asked = 0, answered = 0;
@@ -182,13 +182,13 @@
             if (ok || rj) { const r = reviews[coach] = reviews[coach] || { a: [], r: [] }; (ok ? r.a : r.r).push([Math.round(m.t / 6e4), c.id]); ask = 0; } } } }
       channels[c.id] = { name: c.name, cat: c.cat, coach, msgs: hs.length, responseRate: asked ? Math.round(answered / asked * 100) : null,
         lastSubmitAt, staffStreak, tyFormatsAt: tyLast(/what formats are you (going to|gonna) send/i), tyNoPostAt: tyLast(/didn'?t post yesterday|you didn'?t post/i),
-        lastCreatorMsgAt: iso(lastC && lastC.end), lastStaffMsgAt: iso(lastS && lastS.end), lastStaffText: lastS ? lastS.x.slice(-300) : null, lastStaffBy: lastS ? lastS.a : null, firstStaffAt: iso(firstS && firstS.t), startLoaded: c.startLoaded ?? null,
+        lastCreatorMsgAt: iso(lastC && lastC.end), lastStaffMsgAt: iso(lastS && lastS.end), lastStaffId:lastS?.ms.at(-1)?.id||null, lastStaffText: lastS ? lastS.x.slice(-300) : null, lastStaffBy: lastS ? lastS.a : null, firstStaffAt: iso(firstS && firstS.t), startLoaded: c.startLoaded ?? null,
         firstMsgAt: iso(c.msgs.reduce((m, x) => { const t = +new Date(x.t); return t && (!m || t < m) ? t : m; }, 0) || null), oldestMsgAt: iso(hs[0] && hs[0].t), // firstMsgAt: usually the LaunchPoint welcome (bots included)
         warmAt: iso(warm && warm.t), warmText: warm ? warm.x.slice(0, 160) : null, rewarmAt: iso(rewarm && rewarm.t), rewarmText: rewarm ? rewarm.x.slice(0, 200) : null,
         // the creator's Discord name here: whoever (not staff, not a bot) wrote most in their channel
         creatorName: (() => { const n = {}; hs.forEach(m => { if (!m.st && !m.bot) n[m.a] = (n[m.a] || 0) + 1; }); return Object.keys(n).sort((x, y) => n[y] - n[x])[0] || null; })() };
       const ls = L && !L.st ? clockStart(L) : null;
-      if (L && !L.st) un.push({ id: c.id + '-' + L.t, channelId: c.id, messageId: L.id || null, startAt: iso(ls || L.t), lastAt: iso(L.end), channel: '#' + c.name, coach, creator: L.a, waitingMin: Math.round((now - (ls || L.t)) / 6e4), message: L.x.slice(0, 600),
+      if (L && !L.st) un.push({ id: c.id + '-' + L.t, channelId: c.id, messageId: L.ms[L.ms.length-1].id || null, startAt: iso(ls || L.t), lastAt: iso(L.end), channel: '#' + c.name, coach, creator: L.a, waitingMin: Math.round((now - (ls || L.t)) / 6e4), message: L.x.slice(0, 600),
         context: (runs[runs.length - 2] || { x: '' }).x.slice(-300), ack: ls == null });
     }
     const med = a => { a = a.slice().sort((x, y) => x - y); return a.length ? Math.round(a[Math.floor(a.length / 2)]) : null; }, coachStats = {};

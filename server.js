@@ -170,6 +170,9 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
   // Replies to send go first: they're quick. A waiting scan is picked up on the next poll, 30 seconds later.
   for(const job of q){
     if(job.status!=='pending')continue;
+    if(job.type==='discord_send'&&job.replyItem&&Date.now()-Date.parse(job.createdAt)>5*60000){
+      job.status='failed';job.detail='Reply expired. Refresh Discord before sending.';job.finishedAt=now;writeJson(QUEUE,q);continue;
+    }
     if((job.type==='discord_send'&&job.live&&!allowedPending(job))||(job.type==='approve_videos'&&capcutStopped(job.source))){
       job.status='cancelled';job.finishedAt=now;job.detail='Campaign paused or recipient no longer eligible';
       writeJson(QUEUE,q);
@@ -186,11 +189,11 @@ app.post('/api/runner/claim', runnerAuth, (req, res) => {
       }
     }
   }
-  const sends = q.filter(a => a.type === 'discord_send' && a.live && a.status === 'pending').slice(0, 10);
+  const sends = q.filter(a => a.type === 'discord_send' && a.live && a.status === 'pending' && (!a.replyItem||req.body?.replyGuard===true)).slice(0, 10);
   if (sends.length) {
     sends.forEach(a => { a.status = 'running'; a.startedAt = now; });
     writeJson(QUEUE, q); writeJson(RUNNER, rn);
-    return res.json({ scope: null, sends: sends.map(a => ({ id: a.id, guildId: a.guildId, channelId: a.channelId, channel: a.channel, text: a.text })) });
+    return res.json({ scope: null, sends: sends.map(a => ({ id: a.id, guildId: a.guildId, channelId: a.channelId, channel: a.channel, text: a.text,expectedLastId:a.replyItem||null })) });
   }
   // Offboarding (message, kick, archive in Discord), one creator at a time; LaunchPoint removal follows when it reports back.
   const ob = q.find(a => a.type === 'offboard' && a.status === 'pending');
@@ -352,8 +355,8 @@ app.post('/api/runner/actions/:id', runnerAuth, (req, res) => {
       writeJson(STATE,st);
     }
     if (st && a.campaign === 'coaches' && st.coaches && st.coaches.source!=='mcp') { st.coaches.items = (st.coaches.items || []).filter(it => it.channelId !== a.channelId); writeJson(STATE, st); }
-    if (c) { c.unanswered = (c.unanswered || []).filter(u => u.channelId !== a.channelId); c.tagged = (c.tagged || []).filter(u => u.channelId !== a.channelId);
-      const ch = c.discord && c.discord.channels && c.discord.channels[a.channelId]; if (ch) ch.lastStaffMsgAt = a.finishedAt;
+    if (c) { c.unanswered = (c.unanswered || []).filter(u => u.channelId !== a.channelId || (a.replyItem && u.messageId!==a.replyItem)); c.tagged = (c.tagged || []).filter(u => u.channelId !== a.channelId || (a.replyItem && u.messageId!==a.replyItem));
+      const ch = c.discord && c.discord.channels && c.discord.channels[a.channelId]; if (ch&&!a.replyItem) ch.lastStaffMsgAt = a.finishedAt;
       writeJson(STATE, st); }
   }
   res.json(a);
@@ -671,7 +674,12 @@ const workConfig={enabled:()=>!!PASS,load:()=>readJson(workFile,{}),save:value=>
     return {...workLink.summary(view,queue.items),priorities,coverage};
   }};
 const answerFile=path.join(DATA_DIR,'ops-work-answers.json');
-const opsAsk=require('./ask-opswork').create({enabled:()=>!!PASS,
+const discordReply=require('./discord-reply');
+function replyTarget(a){
+  const state=messages.view(getState());
+  return discordReply.target({...state,coaches:humanInbox(state.coaches)},a);
+}
+const opsAsk=require('./ask-opswork').create({enabled:()=>!!PASS,resolveReply:replyTarget,
   load:()=>readJson(answerFile,{}),save:cfg=>writeJson(answerFile,cfg)});
 opsAsk.worker(app);
 workLink.routes(app,workConfig);
@@ -1032,6 +1040,19 @@ app.post('/api/ops-queue',(req,res)=>{
   res.sendStatus(opsQueue.update(req.body));
 });
 const OPS_KEYS = ['triage','eventTypes','reviewNotes','holidayDates','checks', 'clients', 'cmsgs', 'strikes', 'actions', 'bottle', 'gated', 'devin', 'pay', 'fraud', 'eod', 'facts', 'meet', 'setup', 'dir', 'visits'];
+app.post('/api/follow-up',(req,res)=>{
+  const {owner,task,source,due,camp}=req.body||{};
+  if(![owner,task,source,due,camp].every(x=>typeof x==='string')||!owner.trim()||!task.trim()||
+    owner.length>80||task.length>500||source.length>1000||camp&&!CAMPS.includes(camp)||
+    !/^https:\/\/(?:discord\.com\/channels\/|calendar\.google\.com\/calendar\/|(?:[\w-]+\.)*slack\.com\/)/.test(source)||
+    !/^\d{4}-\d{2}-\d{2}$/.test(due)||!Number.isFinite(Date.parse(due))||new Date(due).toISOString().slice(0,10)!==due)return res.sendStatus(400);
+  const ops=readJson(OPS,{}),actions=ops.actions||=[];
+  if(actions.some(a=>a.source===source&&a.task===task&&a.owner===owner&&a.due===due))return res.sendStatus(204);
+  ops.updatedAt=new Date().toISOString();
+  actions.push({id:crypto.randomUUID(),task,owner,due,camp,source,done:false,approvedAt:ops.updatedAt});
+  if(JSON.stringify(actions).length>400000)return res.sendStatus(413);
+  writeJson(OPS,ops);res.sendStatus(201);
+});
 app.post('/api/ops', (req, res) => { const { key, value } = req.body || {};
   if (!OPS_KEYS.includes(key)) return res.status(400).json({ error: 'unknown key' });
   if (JSON.stringify(value ?? null).length > 400000) return res.status(413).json({ error: 'too big' });
@@ -1208,6 +1229,11 @@ app.post('/api/actions', async (req, res) => {
     const live = a.type === 'discord_send' && a.live === true;
     if (live && (!/^\d{15,22}$/.test(String(a.channelId || '')) || !/^\d{15,22}$/.test(String(a.guildId || ''))))
       return res.status(400).json({ error: 'sending needs the Discord server and channel ids; rescan the campaign first' });
+    if(live&&a.replyItem!=null){
+      const t=replyTarget(a);
+      if(list.length!==1||!t||discordReply.conflict(q,a))
+        return res.status(409).json({error:'This conversation changed, is already queued or cannot be verified. Refresh before replying.'});
+    }
     if (a.portfolioReply) {
       if(!PASS || !live || list.length!==1 || a.campaign!=='coaches' ||
           !require('./portfolio-sync').verifiedReply(a,readJson(STATE,null)?.coaches,auditCampaigns()))
@@ -1223,7 +1249,7 @@ app.post('/api/actions', async (req, res) => {
     }
     if (live && String(a.text).length > 2000) return res.status(400).json({ error: 'Discord messages are limited to 2000 characters' });
     out.push({ id: crypto.randomUUID(), type: a.type, campaign: a.campaign || null, creator: a.creator || null,
-      ...(a.campaign==='coaches' && /^\d{15,22}$/.test(a.replyItem) ? {replyItem:a.replyItem} : {}),
+      ...(live && /^\d{15,22}$/.test(a.replyItem) ? {replyItem:a.replyItem} : {}),
       channel: a.channel || null, channelId: a.channelId || null, guildId: live ? String(a.guildId) : null, live: live || undefined,
       text: a.text || null, scope: a.scope || null, ...(a.type === 'audit' ? { range: cleanRange(a.range) } : {}), ...(a.type === 'brief' && ['morning', 'evening'].includes(a.mode) ? { mode: a.mode } : {}), status: 'pending', createdAt: new Date().toISOString() });
   }

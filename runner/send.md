@@ -14,7 +14,7 @@ STEP 2: DISCORD
 Navigate the tab to https://discord.com/channels/@me and wait 3 seconds. If it shows a login page, stop with reason "Discord logged out".
 
 STEP 3: SEND
-Read scan/send.js from the repository checkout you were started in. In ONE javascript_tool call (action javascript_exec), run this line first:
+Every entry must include expectedLastId, either a quoted message ID for replies or explicit null for outbound messages. If any entry lacks this field, fail the batch. Do not infer or change it. Read scan/send.js from the repository checkout you were started in. In ONE javascript_tool call (action javascript_exec), run this line first:
   window.__sends = <the SENDS JSON below, copied exactly, character for character>;
 followed by the full text of send.js. It works in the background. Every 10 seconds, run `JSON.stringify({done: window.__send.done, progress: window.__send.progress, lines: window.__send.lines})` until done is true (about 10 seconds per message). javascript_tool calls time out at 45 seconds, so never wait longer than 30 seconds inside one call.
 Do not try to send a message any other way, and do not run send.js a second time, even if a message failed: Ty will see the failure on the portal and decide.

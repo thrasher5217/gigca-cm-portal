@@ -109,16 +109,13 @@ function reportWeek(rows,data){
 }
 function enhanceWorkspace(v,sub){
  drawRoster();
- if(v==='inbox'){
-  const ta=$('.tri textarea'),r=activeGroup()?.at(-1);
-  if(ta&&r&&!ta.disabled){
-   if(inboxDrafts.has(r.id))ta.value=inboxDrafts.get(r.id);
-   ta.oninput=()=>inboxDrafts.set(r.id,ta.value);
-  }
-  $('.triList [aria-current]')?.scrollIntoView({block:'nearest'});
+ for(const button of document.querySelectorAll('#view [data-anchor]')){
+  const input=button.closest('.item')?.querySelector('textarea'),anchor=button.dataset.anchor;
+  if(!input||input.disabled||!anchor)continue;
+  if(inboxDrafts.has(anchor))input.value=inboxDrafts.get(anchor);
+  input.oninput=()=>inboxDrafts.set(anchor,input.value);
  }
-
- for(const row of document.querySelectorAll('.compare tbody tr'))[...row.cells].forEach((cell,i)=>cell.dataset.label=$('.compare thead tr').cells[i].textContent);
+ if(v==='inbox')$('.triList [aria-current]')?.scrollIntoView({block:'nearest'});
  for(const el of document.querySelectorAll('#view .seg span[data-fmf],#view .seg>span[class]')){el.setAttribute('role','button');el.tabIndex=0}
  for(const el of document.querySelectorAll('#view textarea:not([aria-label]),#view input:not([aria-label]),#view select:not([aria-label])')){
  if(!el.labels?.length)el.setAttribute('aria-label',el.placeholder||el.title||el.closest('article,.card,.item')?.querySelector('h2,h3,b')?.textContent||el.id||el.type);

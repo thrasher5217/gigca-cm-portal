@@ -2,10 +2,10 @@ const {test}=require('node:test'),assert=require('node:assert/strict');
 const {randomBytes}=require('node:crypto');
 const {create}=require('../ask-opswork');
 
-function fixture(){
+function fixture(resolveReply){
   const routes={},app={get:(path,h)=>routes[path]=h,post:(path,h)=>routes[path]=h};
   let cfg={},time=0,enabled=true;
-  const q=create({enabled:()=>enabled,load:()=>cfg,save:v=>cfg=v,now:()=>time});
+  const q=create({resolveReply,enabled:()=>enabled,load:()=>cfg,save:v=>cfg=v,now:()=>time});
   q.worker(app);q.portal(app);
   const key=randomBytes(32).toString('base64url');
   function send(path,body={},auth=key,id){
@@ -56,4 +56,14 @@ test('revoke invalidates in-flight work and anonymous portals cannot pair',()=>{
   assert.equal(send('ask/:id',{},null,id).code,410);
   disable();
   assert.equal(send(worker+'-pair',{key}).code,403);
+});
+test('voice drafts require the capable worker and ignore client-supplied context',()=>{
+ const verified={audience:'coach',context:['sample']};
+ const {key,send}=fixture(()=>verified);
+ send(worker+'-pair',{key});send(worker,{action:'claim'});
+ assert.equal(send('ask',{discord:{}}).code,503);
+ send(worker,{action:'claim',voice:true});
+ assert.equal(send('ask',{discord:{context:['ignored']}}).code,202);
+ assert.equal(send(worker,{action:'claim'}).body.job,null);
+ assert.deepEqual(send(worker,{action:'claim',voice:true}).body.job.discord,verified);
 });

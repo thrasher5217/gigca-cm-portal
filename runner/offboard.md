@@ -12,7 +12,7 @@ Use the Claude in Chrome tools (load them with one ToolSearch call: list_connect
 
 STEP 2: MESSAGE (only if OFFBOARD.text is not null)
 Read scan/send.js from the repository checkout. In ONE javascript_tool call run:
-  window.__sends = [{"id":"offboard","guildId":"<guildId>","channelId":"<channelId>","text":<OFFBOARD.text as a JSON string, exactly>}];
+  window.__sends = [{"id":"offboard","expectedLastId":null,"guildId":"<guildId>","channelId":"<channelId>","text":<OFFBOARD.text as a JSON string, exactly>}];
 followed by the full text of send.js. Poll `JSON.stringify(window.__send)` every 10 seconds until done is true. "SENT offboard" means the message step is done; otherwise it failed with that reason. If the message failed, do NOT kick: report kick as failed with reason "skipped because the message did not send".
 
 STEP 3: KICK

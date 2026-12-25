@@ -4,9 +4,9 @@ const {matches}=require('./ops-work');
 
 // Questions and answers live only in memory. The snapshot credential cannot
 // read them. Each authenticated worker claim has a single-use answer ticket.
-function create({enabled,load,save,now=Date.now}) {
+function create({enabled,load,save,now=Date.now,resolveReply=()=>null}) {
   const pending=new Map();
-  let seen=null;
+  let seen=null,voiceSeen=null;
   const configured=()=>enabled()&&!!load()?.digest;
   const online=()=>configured()&&seen!==null&&(now()-seen<45000||
     [...pending.values()].some(j=>j.ticket&&!j.result&&j.until>now()));
@@ -22,7 +22,8 @@ function create({enabled,load,save,now=Date.now}) {
       seen=now();expire();
       const b=req.body||{};
       if(b.action==='claim'){
-        const job=[...pending.values()].find(j=>!j.ticket);
+        if(b.voice===true)voiceSeen=now();
+        const job=[...pending.values()].find(j=>!j.ticket&&(!j.input?.discord||b.voice===true));
         if(!job)return res.json({job:null});
         job.ticket=crypto.randomUUID();
         return res.json({job:{id:job.id,ticket:job.ticket,...job.input}});
@@ -31,7 +32,8 @@ function create({enabled,load,save,now=Date.now}) {
       if(b.action!=='answer'||!j?.ticket||b.ticket!==j.ticket||j.result)return res.sendStatus(409);
       const answer=typeof b.answer==='string'?b.answer.trim():'';
       if(!b.failed&&(!answer||answer.length>24000))return res.sendStatus(400);
-      j.result=b.failed?{error:'Opswork could not answer. Please try again.'}:{answer};
+      if(j.author&&!b.failed&&answer.length>2000)return res.sendStatus(400);
+      j.result=b.failed?{error:'Opswork could not answer. Please try again.'}:{answer,...(j.author?{author:j.author}:{})};
       j.input=null;
       return res.sendStatus(204);
     });
@@ -54,6 +56,14 @@ function create({enabled,load,save,now=Date.now}) {
       if(!online())return res.status(503).json({error:'Opswork is offline. Check the connection on your Mac.'});
       expire();
       if([...pending.values()].some(j=>!j.result))return res.status(429).json({error:'Opswork is answering another question. Try again shortly.'});
+      if(req.body?.discord){
+        if(voiceSeen===null||now()-voiceSeen>45000)return res.status(503).json({error:'Opswork voice worker unavailable. Write a reply manually or reconnect the worker.'});
+        const t=resolveReply(req.body.discord);
+        if(!t?.context.length)return res.status(409).json({error:'Conversation changed or unavailable. Refresh the inbox.'});
+        const id=crypto.randomUUID();
+        pending.set(id,{id,author:t.author,input:{discord:{audience:t.audience,context:t.context}},until:now()+180000});
+        return res.status(202).json({id});
+      }
       const b=req.body||{},question=typeof b.question==='string'?b.question.trim():'';
       if(!question||question.length>2000)return res.status(400).json({error:'Enter a question of up to 2,000 characters.'});
       const history=(Array.isArray(b.history)?b.history:[]).slice(-8)

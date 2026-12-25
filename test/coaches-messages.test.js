@@ -78,11 +78,12 @@ test('sidebar mode never reads chat messages or navigates into a Coaches channel
 });
 test('clearing the queue cannot resend a completed reply or remove other alerts',async()=>{
   const source=require('node:fs').readFileSync(require.resolve('../server.js'),'utf8');
-  const routes={}, data={queue:[],state:{coaches:{source:'mcp',items:[{messageId:id(31)},{messageId:id(32)}]}}};
+  const routes={}, data={queue:[],state:{coaches:{source:'mcp',items:[{messageId:id(31),channelId:id(25)},{messageId:id(32),channelId:id(26)}]}}};
   for(const route of ['/api/actions','/api/runner/actions/:id','/api/actions/clear']){
     const start=source.indexOf("app.post('"+route+"'");
     require('node:vm').runInNewContext(source.slice(start,source.indexOf('\n});',start)+4),{
       app:{post:(path,...args)=>routes[path]=args.at(-1)},runnerAuth(){},crypto:require('node:crypto'),
+      discordReply:require('../discord-reply'),replyTarget:a=>require('../discord-reply').target(data.state,a),
       QUEUE:'queue',STATE:'state',RUNNER:'runner',getQueue:()=>data.queue,readJson:k=>data[k],
       writeJson:(k,v)=>data[k]=v,SENDABLE:['coaches'],MINE:[]});
   }
@@ -98,7 +99,7 @@ test('clearing the queue cannot resend a completed reply or remove other alerts'
   assert.equal(await post('/api/actions/clear',{kind:'messages'}),200);
   assert.equal(data.queue.length,0);
   assert.equal(await post('/api/actions',job),409);
-  assert.equal(await post('/api/actions',{...job,replyItem:id(32)}),200);
+  assert.equal(await post('/api/actions',{...job,channelId:id(26),replyItem:id(32)}),200);
   assert.equal(data.state.coaches.items.length,2);
 });
 test('missing campaign reported even when both directories omit its channels',async()=>{

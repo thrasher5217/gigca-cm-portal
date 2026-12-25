@@ -173,7 +173,7 @@ function campaignMessages({ call, programs, active, batch=()=>false, answered=()
           channels[m.channel] = {...ch,coach:ch.coach||x.coach,lastCreatorMsgAt:new Date(m.t).toISOString()};
         } else if (isStaff(m, creator, x)) {
           pending.delete(m.channel);
-          channels[m.channel] = {...ch,coach:ch.coach||x.coach,lastStaffMsgAt:new Date(m.t).toISOString(),lastStaffText:m.text};
+          channels[m.channel] = {...ch,coach:ch.coach||x.coach,lastStaffMsgAt:new Date(m.t).toISOString(),lastStaffId:m.id,lastStaffText:m.text};
         }
       }
       // Browser-era tags and waiting rows can outlive their reply. Reconcile

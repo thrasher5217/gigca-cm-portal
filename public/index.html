@@ -586,7 +586,7 @@ button.pri:hover{filter:brightness(.91)}
 <script src="campaign-ranks.js" defer></script>
 <script src="system-health.js"></script>
 <script src="creator-progress.js"></script>
-<script src="payout-date.js"></script><script src="workspace.js"></script><script src="triage.js"></script><script src="roster.js"></script><script src="today.js"></script>
+<script src="payout-date.js"></script><script src="reply-assistant.js"></script><script src="workspace.js"></script><script src="triage.js"></script><script src="roster.js"></script><script src="today.js"></script>
 <script src="measurement.js"></script>
 <script src="coach-cards.js"></script>
 <script src="campaign-cards.js"></script>
@@ -619,7 +619,7 @@ const TEMPLATES={
   scale:{label:'Offer 5/day',text:'Hey {first}, your CPM is sitting under the campaign target, nice work. Want to bump from 3 posts a day to 5?'},
   custom:{label:'Custom…',text:''}
 };
-const GUILD={capcut:'1569756845319520387',artlist:'1570552478817067038',creatify:'1562201369811877949',melius:'1559661121588306052'};
+const GUILD={coaches:'1552479657566142566',capcut:'1569756845319520387',artlist:'1570552478817067038',creatify:'1562201369811877949',melius:'1559661121588306052'};
 const H=36e5, DAY=864e5;
 const WIN=[['a','start',12],['b','mid',17],['c','end',26]]; // ET check-in windows and the hour each one closes (26 = 2 AM the next day)
 
@@ -768,7 +768,7 @@ function noResp(c){
   if(!c||!MINE.includes(c.id))return [];
   const now=Date.now(),ch=(c.discord||{}).channels||{},waiting=new Set(c.unanswered.concat(c.tagged||[]).map(u=>u.channelId));
   return Object.entries(ch).filter(([id,v])=>!v.general&&v.lastStaffMsgAt&&!waiting.has(id)).map(([id,v])=>{const st=+new Date(v.lastStaffMsgAt),cr=v.lastCreatorMsgAt?+new Date(v.lastCreatorMsgAt):0,x=c.creators.find(y=>y.channelId===id);
-      return {id:'nr-'+id,channelId:id,channel:'#'+v.name,coach:v.coach,creator:x?x.name:pretty(v.name),waitingMin:Math.round((now-st)/6e4),lastAt:v.lastStaffMsgAt,message:v.lastStaffText||'',by:v.lastStaffBy||'',cr,st,nr:true}})
+      return {id:'nr-'+id,messageId:v.lastStaffId,channelId:id,channel:'#'+v.name,coach:v.coach,creator:x?x.name:pretty(v.name),waitingMin:Math.round((now-st)/6e4),lastAt:v.lastStaffMsgAt,message:v.lastStaffText||'',by:v.lastStaffBy||'',cr,st,nr:true}})
     .filter(u=>u.st>u.cr&&u.waitingMin>=1440&&u.waitingMin<=14*1440&&!(u.message&&ACKT.test(u.message.trim().split('\n').pop()))&&!isRead(unKey(u))&&!sentIds.has(u.id));
 }
 const myVideos=()=> (S.capcutVideos?.items||[]).filter(v=>v.mine);
@@ -975,8 +975,8 @@ async function load(){
 }
 async function act(list){
   const outgoing=list.filter(a=>a.type==='discord_send');
-  const draftId=route().v==='inbox'&&outgoing.length===1?activeGroup()?.at(-1)?.id:null;
-  if(outgoing.length&&!confirm('Send '+plural(outgoing.length,'message')+'?\n\n'+outgoing.map(a=>[a.campaign,a.creator,a.channel].filter(Boolean).join(' · ')+'\n'+a.text).join('\n\n')))return false;
+  const draftId=outgoing.length===1?outgoing[0].replyItem:null;
+  if(outgoing.length&&!confirm((outgoing[0].replyItem?'Chrome will check the latest message before sending. If it changed, sending stops.\n\n':'')+'Send '+plural(outgoing.length,'message')+'?\n\n'+outgoing.map(a=>[a.campaign,a.creator,a.channel].filter(Boolean).join(' · ')+'\n'+a.text).join('\n\n')))return false;
   if(live){
     try{const r=await fetch('api/actions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(list)});
       const j=await r.json();if(!r.ok)throw new Error(j.error);if(draftId)inboxDrafts.delete(draftId);await load();return true}
@@ -1339,11 +1339,11 @@ function whoSeg(c,list,countFn){
 const byWho=(c,coach)=>{const w=WHO[c.id]||'all';return w==='all'||coach===w};
 
 // One waiting message with a reply box: Send (Mac Mini posts it as Ty), Copy & open, Mark read.
-function replyItem(c,u,display=u.message){const done=sentIds.has(u.id)||copied.has(u.id), url=msgUrl(c,u), sd=sendOf(c,u), busy=sd&&(sd.status==='pending'||sd.status==='running'), canSend=MINE.includes(c.id)&&!!(u.channelId&&(c.guildId||GUILD[c.id]));
+function replyItem(c,u,display=u.message){const done=sentIds.has(u.id)||copied.has(u.id), url=msgUrl(c,u), sd=sendOf(c,u), busy=sd&&(sd.status==='pending'||sd.status==='running'), canSend=MINE.includes(c.id)&&!!u.messageId&&!!(u.channelId&&(c.guildId||GUILD[c.id]));
     return `<div class="item ${sentIds.has(u.id)?'done':''}">${av(u.creator)}<div><div class="ihead"><b>${esc(u.creator)}</b><span class="meta">${esc(u.channel)} · ${esc(u.coach||'Unassigned')}</span>${u.tagged?'<span class="tag red">@ you</span>':''}<span class="sp"></span>${u.nr?`<span class="tag amb">No response in 24h · ${wait(u.waitingMin)}</span>`:`<span class="tag ${waitCls(u.waitingMin)}">waiting ${wait(u.waitingMin)}</span>`}</div>
     ${u.nr?`<div class="ctx" style="margin-top:7px">${u.message?`${isTy(u.by)?'You':esc(u.by||'Staff')} said: <span style="color:var(--text)">${esc(u.message)}</span>`:"You (or staff) spoke last and they haven't replied. Your last message shows after the next full check."}</div>`:`<div class="quote">${messageMarkup(display)}</div>${u.context?`<div class="ctx">${u.tagged?'Last from staff':'Last from coach'}: ${esc(u.context)}</div>`:''}`}
     <textarea id="d_${esc(u.id)}" style="margin-top:10px" placeholder="${u.nr?'Write a follow-up…':'Write a reply…'}" ${busy?'disabled':''}>${esc(busy?sd.text:u.draft||'')}</textarea>
-    <div class="actions">${canSend?`<button class="pri sm" data-sendreply="${esc(u.id)}" data-camp="${c.id}" ${busy?'disabled':''}>${busy?'Sending…':sd&&sd.status==='failed'?'Try again':'Send'}</button><button class="sm" data-copyreply="${esc(u.id)}" data-url="${esc(url||'')}">${done?'Copied ✓':'Copy & open'}</button>`:`<button class="pri sm" data-copyreply="${esc(u.id)}" data-url="${esc(url||'')}">${done?'Copied ✓ · copy again':'Copy reply & open in Discord'}</button>`}${sd?sendTag(sd):''}${openLink(url,!!u.messageId)}<span class="sp"></span>${readBtn(unKey(u),u.creator+' '+u.channel,c,u)}${u.channelId?`<button class="sm ghost" data-recheck="${esc(u.channelId)}" data-camp="${c.id}">↻ Recheck</button>`:''}<span class="hint">${u.draft?'AI draft':'No draft'}</span></div></div></div>`
+    <div class="actions">${canSend&&!busy&&!u.nr?draftButton(c,u):''}${canSend?`<button class="pri sm" data-sendreply="${esc(u.id)}" data-anchor="${esc(u.messageId)}" data-camp="${c.id}" ${busy?'disabled':''}>${busy?'Sending…':sd&&sd.status==='failed'?'Try again':'Send'}</button><button class="sm" data-copyreply="${esc(u.id)}" data-url="${esc(url||'')}">${done?'Copied ✓':'Copy & open'}</button>`:`<button class="pri sm" data-copyreply="${esc(u.id)}" data-url="${esc(url||'')}">${done?'Copied ✓ · copy again':'Copy reply & open in Discord'}</button>`}${sd?sendTag(sd):''}${openLink(url,!!u.messageId)}<span class="sp"></span>${readBtn(unKey(u),u.creator+' '+u.channel,c,u)}${u.channelId?`<button class="sm ghost" data-recheck="${esc(u.channelId)}" data-camp="${c.id}">↻ Recheck</button>`:''}<span class="hint">${u.draft?'AI draft':'No draft'}</span></div></div></div>`
 }
 let videoScope='mine', videoFolder='queue';
 function vPendingVideos(c){
@@ -1673,7 +1673,7 @@ function vReports(){
     const date=new Date(r.at).toLocaleString('en-US',{timeZone:'America/New_York',dateStyle:'medium',timeStyle:'short'});
     const links=r.parts.map((id,i)=>`<a class="lk" target="_blank" rel="noopener" href="https://discord.com/channels/1552479657566142566/${esc(r.channelId)}/${esc(id)}">Discord${r.parts.length>1?' '+(i+1):''} ↗</a>`).join(' ');
     const notes=groups.map(([key,title,color])=>r.notes[key].length?`<div class="eodnote"><b class="${color}">${title}</b><ul>${r.notes[key].map(t=>`<li>${esc(t)}</li>`).join('')}</ul></div>`:'').join('');
-    html+=`<article class="card eodcard"><div class="ihead"><b>${date} ET</b><span class="sp"></span>${links}</div>
+    html+=`<article class="card eodcard"><div class="ihead"><b>${date} ET</b><span class="sp"></span>${links}<button class="sm" data-follow-report="${esc(r.id)}">Follow up</button></div>
       <details data-report="${esc(r.id)}" ${EOD.expanded.has(r.id)?'open':''}><summary>Full report</summary><div class="eodbody">${esc(r.text)}</div></details>
       ${notes||'<span class="hint">No clear asks, red flags or highlights detected.</span>'}</article>`;
   }
@@ -1735,7 +1735,7 @@ function coachMessageRow(it,extra){
     <div class="quote">${mentions(it.text)}</div>${it.context?`<div class="ctx">You last said: ${esc(it.context)}</div>`:''}
     ${devinInfo(it.messageId)}
     ${extra?`<div class="actions">${devinButton(it)}<a class="lk" href="${esc(url)}" target="_blank" rel="noopener">Open message ↗</a><span class="sp"></span>${extra}</div>`:`<textarea id="d_${esc(it.id)}" style="margin-top:10px" placeholder="Write a reply…" ${busy?'disabled':''}>${esc(busy?sd?.text||'':it.draft||'')}</textarea>
-    <div class="actions"><button class="pri sm" data-sendcoach="${esc(it.id)}" ${busy?'disabled':''}>${sent?'Sent':busy?'Sending…':sd&&sd.status==='failed'?'Try again':'Send'}</button>${devinButton(it)}<button class="sm" data-copyreply="${esc(it.id)}" data-url="${esc(url)}">${copied.has(it.id)?'Copied ✓':'Copy & open'}</button>${sd?sendTag(sd):''}<a class="lk" href="${esc(url)}" target="_blank" rel="noopener">Open message ↗</a><span class="sp"></span>${readBtn(coKey(it),it.from+' '+it.channel)}<span class="hint">${it.draft?'AI draft':''}</span></div>`}</div></div>`
+    <div class="actions">${!busy?draftButton(pc,it):''}<button class="pri sm" data-sendcoach="${esc(it.id)}" data-anchor="${esc(it.messageId)}" ${busy?'disabled':''}>${sent?'Sent':busy?'Sending…':sd&&sd.status==='failed'?'Try again':'Send'}</button>${devinButton(it)}<button class="sm" data-copyreply="${esc(it.id)}" data-url="${esc(url)}">${copied.has(it.id)?'Copied ✓':'Copy & open'}</button>${sd?sendTag(sd):''}<a class="lk" href="${esc(url)}" target="_blank" rel="noopener">Open message ↗</a><span class="sp"></span>${readBtn(coKey(it),it.from+' '+it.channel)}<span class="hint">${it.draft?'AI draft':''}</span></div>`}</div></div>`
 }
 function vCoaches(){
   COF=filters().get('group')||'all';
@@ -1936,7 +1936,7 @@ function vCalendar(){
     <div class="bar"><button class="pri" data-weeklysend="1">Send weekly reminders</button><button class="sm" data-savetpl="weekly">Save template</button>${last?`<span class="hint">Last sent ${ago(last.createdAt)}</span> ${sendTag(last)}`:''}</div></div>`;
   // the week
   const days={};wk.forEach(e=>{const d=new Date(Math.max(+new Date(e.start),chiMid(now))).toLocaleDateString('en-CA',{timeZone:'America/Chicago'});(days[d]=days[d]||[]).push(e)});
-  h+=`<h2>This week <span class="sub">${C&&C.fetchedAt?'updated '+ago(C.fetchedAt):''}</span></h2>`+(Object.keys(days).length?`<div class="cards">${Object.keys(days).sort().map(d=>`<div class="card"><h3>${esc(new Date(d+'T12:00:00Z').toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric',timeZone:'UTC'}))}${d===chiDate(now)?' <span class="tag grn">today</span>':''}</h3>${days[d].map(e=>`<div class="calrow" style="grid-template-columns:130px 1fr auto${+new Date(e.end)<now?';opacity:.5':''}"><span class="t">${esc(ctime(e))}</span><span>${esc(e.title)}${e.with?`<span class="faint" style="font-size:12.5px"> · ${esc(e.with)}</span>`:''}</span><span>${e.link?`<a class="lk" href="${esc(e.link)}" target="_blank" rel="noopener">Join ↗</a>`:''}</span></div>`).join('')}</div>`).join('')}</div>`:'<div class="empty">No events in the next 7 days.</div>');
+  h+=`<h2>This week <span class="sub">${C&&C.fetchedAt?'updated '+ago(C.fetchedAt):''}</span></h2>`+(Object.keys(days).length?`<div class="cards">${Object.keys(days).sort().map(d=>`<div class="card"><h3>${esc(new Date(d+'T12:00:00Z').toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric',timeZone:'UTC'}))}${d===chiDate(now)?' <span class="tag grn">today</span>':''}</h3>${days[d].map(e=>`<div class="calrow" style="grid-template-columns:130px 1fr auto${+new Date(e.end)<now?';opacity:.5':''}"><span class="t">${esc(ctime(e))}</span><span>${esc(e.title)} <button class="sm" data-follow-event="${esc(e.ref)}">Follow up</button>${e.with?`<span class="faint" style="font-size:12.5px"> · ${esc(e.with)}</span>`:''}</span><span>${e.link?`<a class="lk" href="${esc(e.link)}" target="_blank" rel="noopener">Join ↗</a>`:''}</span></div>`).join('')}</div>`).join('')}</div>`:'<div class="empty">No events in the next 7 days.</div>');
   return h;
 }
 async function saveSettings(body,msg){if(!live){toast('Preview: not saved');return}try{const r=await fetch('api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),j=await r.json();if(!r.ok)throw new Error(j.error);toast(msg||'Saved');await load()}catch(e){toast('Could not save: '+e.message)}}
@@ -2523,7 +2523,7 @@ function oTeam(){
   <div class="card" style="margin-top:12px"><h3>Agenda to paste</h3><textarea id="op_agenda" rows="8">${esc(agendaText())}</textarea><div class="bar">${copyBtn('op_agenda')}</div></div>`;
   // actions
   const A=opsArr('actions'),d=etDate(n);
-  h+=`<h2>Who does what, by when <span class="sub">every task gets a deadline and a check-in; at the check-in look at the work and come with the facts</span></h2><div class="tw"><table><thead><tr><th></th><th>Task</th><th>Owner</th><th>Campaign</th><th>Deadline / check-in</th><th></th></tr></thead><tbody>${A.map((a,i)=>`<tr class="${a.done?'opvoid':''}"><td>${ock(`actions.${i}.done`,'')}</td><td>${esc(a.task)}</td><td>${esc(a.owner||'')}</td><td>${a.camp?ON(a.camp):''}</td><td>${oin(`actions.${i}.due`,'','140px','date')} ${!a.done&&a.due&&a.due<d?'<span class="tag red">overdue</span>':!a.done&&a.due===d?'<span class="tag amb">today</span>':''}</td><td><button class="sm ghost" data-opdel="actions:${a.id}">Remove</button></td></tr>`).join('')}
+  h+=`<h2>Who does what, by when <span class="sub">every task gets a deadline and a check-in; at the check-in look at the work and come with the facts</span></h2><div class="tw"><table><thead><tr><th></th><th>Task</th><th>Owner</th><th>Campaign</th><th>Deadline / check-in</th><th></th></tr></thead><tbody>${A.map((a,i)=>`<tr class="${a.done?'opvoid':''}"><td>${ock(`actions.${i}.done`,'')}</td><td>${esc(a.task)} ${/^https:\/\/(?:discord\.com\/channels\/|calendar\.google\.com\/calendar\/|(?:[\w-]+\.)*slack\.com\/)/.test(a.source)?'<a class="lk" target="_blank" rel="noopener" href="'+esc(a.source)+'">Source ↗</a>':''}</td><td>${esc(a.owner||'')}</td><td>${a.camp?ON(a.camp):''}</td><td>${oin(`actions.${i}.due`,'','140px','date')} ${!a.done&&a.due&&a.due<d?'<span class="tag red">overdue</span>':!a.done&&a.due===d?'<span class="tag amb">today</span>':''}</td><td><button class="sm ghost" data-opdel="actions:${a.id}">Remove</button></td></tr>`).join('')}
     <tr><td></td><td><input id="na_task" placeholder="What"></td><td><input id="na_owner" placeholder="Who" style="width:130px"></td><td><select id="na_camp"><option value="">—</option>${OCAMPS().map(k=>`<option value="${k}">${ON(k)}</option>`).join('')}</select></td><td><input id="na_due" type="date" style="width:140px"></td><td><button class="pri sm" data-opaddaction="1">Add</button></td></tr></tbody></table></div>`;
   // direction composer
   h+=`<h2>Give direction <span class="sub">Problem → why it matters → solution → steps → tight deadline</span></h2><div class="card">${oin('dir.p','Problem: what is wrong')}${oin('dir.w','Why it matters: how it hurts the campaign and their pay')}${oin('dir.s','Solution: what fixes the root cause')}${ota('dir.st','Steps, one per line (and any resources you will give them)',3)}${oin('dir.d','Deadline: done by your next check-in')}<textarea id="op_dir" rows="7" style="margin-top:8px">${esc(dirText())}</textarea><div class="bar">${copyBtn('op_dir')}<span class="hint">Example: "We have too many base collectors. That raises our CPM. When CPM goes up, you get paid less."</span></div></div>`;
@@ -2946,8 +2946,8 @@ document.addEventListener('click',async e=>{
   else if(d.rescan)rescan(d.rescan);
   else if(d.recheck)rescan('channel:'+(d.camp||'capcut')+':'+d.recheck);
   else if(d.sendreply){const c=camp(d.camp),u=c&&c.unanswered.concat(c.tagged||[],noResp(c)).find(x=>x.id===d.sendreply),ta=$('#d_'+CSS.escape(d.sendreply)),text=ta?ta.value:'';
-    if(!u)return;if(!text.trim())return toast('Write a reply first');if(text.length>2000)return toast('Too long: Discord allows 2000 characters');
-    if(await act([{type:'discord_send',live:true,campaign:c.id,creator:u.creator,channel:u.channel,channelId:u.channelId,guildId:c.guildId||GUILD[c.id],text}])){toast(live?'Queued · the Mac Mini sends it as you':'Send queued (preview)');render()}}
+    if(!u?.messageId||u.messageId!==d.anchor)return toast('Open Discord and review the conversation first.');if(!text.trim())return toast('Write a reply first');if(text.length>2000)return toast('Too long: Discord allows 2000 characters');
+    if(await act([{type:'discord_send',live:true,campaign:c.id,replyItem:u.messageId,creator:u.creator,channel:u.channel,channelId:u.channelId,guildId:c.guildId||GUILD[c.id],text}])){toast(live?'Queued · the Mac Mini sends it as you':'Send queued (preview)');render()}}
   else if(d.clearq){const sc=d.clearq==='scans';
     if(!confirm(sc?'Cancel every scan that is still waiting? A scan already running keeps going.':`Clear the ${d.camp?NAMES[d.camp]+' ':''}queue? Waiting messages are cancelled (not sent) and finished ones are removed from the list. A message being sent right now can't be stopped.`))return;
     if(!live){localQueue=localQueue.filter(a=>sc?a.type!=='rescan':a.type==='rescan');toast('Cleared (preview)');return render()}
@@ -2999,7 +2999,7 @@ document.addEventListener('click',async e=>{
   }
   else if(d.rank){OPENR.has(d.rank)?OPENR.delete(d.rank):OPENR.add(d.rank);render()}
   else if(d.sendcoach){const it=(S.coachItems||[]).find(x=>x.id===d.sendcoach),ta=$('#d_'+CSS.escape(d.sendcoach)),text=ta?ta.value:'';
-    if(!it)return;if(!text.trim())return toast('Write a reply first');if(text.length>2000)return toast('Too long: Discord allows 2000 characters');
+    if(!it?.messageId||it.messageId!==d.anchor)return toast('Open Discord and review the conversation first.');if(!text.trim())return toast('Write a reply first');if(text.length>2000)return toast('Too long: Discord allows 2000 characters');
     if(await act([{type:'discord_send',live:true,campaign:'coaches',replyItem:it.messageId,creator:it.from,channel:it.channel,channelId:it.channelId,guildId:(S.coaches||{}).guildId||'1552479657566142566',text}])){toast(live?'Queued · the Mac Mini sends it as you':'Send queued (preview)');render()}}
   else if(d.sendwelcome){const c=camp(d.camp),r=newJoiners(c).find(y=>y.x.id===d.sendwelcome);if(!r)return;const text=fill($('#wl_text').value,r.x.name,r.x.discordUserId);
     if(!text.trim())return toast('Write the welcome first');
