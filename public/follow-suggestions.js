@@ -20,6 +20,7 @@ const followSuggestions=(()=>{
  function source(value){
   return typeof value==='string'&&value.length<=1000&&/^https:\/\/(?:discord\.com\/channels\/|calendar\.google\.com\/calendar\/|(?:[\w-]+\.)*slack\.com\/|notes\.granola\.ai\/d\/[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$)/i.test(value)&&!/[\s\\]/.test(value);
  }
- return {tasks,due,source};
+ const sharedSource=value=>source(value)&&!/^https:\/\/notes\.granola\.ai\//i.test(value);
+ return {tasks,due,source,sharedSource};
 })();
 if(typeof module!=='undefined')module.exports=followSuggestions;

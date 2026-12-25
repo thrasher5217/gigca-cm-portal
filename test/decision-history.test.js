@@ -60,3 +60,23 @@ test('cancelled jobs preserve cancellation detail without inventing a timestamp'
  job.finishedAt='2026-12-25T12:01:00Z';
  assert.equal(rows().length,2);assert.match(rows()[0].note,/Stopped before execution/);
 });
+test('task changes retain the approved deadline and hide private meeting links from decision pages',()=>{
+ const task={id:'1',owner:'Example',task:'Review',camp:'capcut',due:'2026-12-27',approvedAt:at,
+  source:'https://notes.granola.ai/d/12345678-1234-1234-1234-123456789012'};
+ const ops={actions:[task],decisionHistory:[approvedTask(task)]};
+ const save=rows=>{record(ops,'actions',rows,at);ops.actions=rows};
+ const done={...task,due:'2026-12-29',done:true,proof:'https://www.notion.so/result'};
+ save([done]);save([done]);
+ assert.equal(ops.decisionHistory.length,2);
+ assert.equal(ops.decisionHistory[1].proof,done.proof);
+ assert.match(ops.decisionHistory[1].title,/Deadline .*Marked done.*Proof attached/);
+ assert.deepEqual(visibleOps(ops,'capcut').originalDeadlines,[{id:'1',camp:'capcut',due:task.due}]);
+ save([{...done,done:false,proof:'javascript:alert(1)'}]);
+ save([]);
+ const results=page(ops,[],[],{kind:'followup'});
+ assert.equal(results.total,4);
+ assert.match(results.items[0].title,/Removed/);
+ assert.match(results.items[1].title,/Reopened.*Proof removed/);
+ assert.doesNotMatch(JSON.stringify(results),/granola|javascript/);
+ assert.equal(ops.decisionHistory[0].source,task.source);
+});

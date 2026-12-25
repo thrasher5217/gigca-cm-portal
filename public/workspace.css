@@ -81,3 +81,6 @@ body{font-variant-numeric:tabular-nums}
 .clientFocus .bar,.clientReply .actions,.clientReply .ihead{flex-wrap:wrap}
 .clientReply>div:last-child{min-width:0;overflow-wrap:anywhere}
 @media(max-width:550px){.clientFocus .clientReply>.av{display:none}.clientFocus .clientReply{display:block}}
+.ruleRows{border-top:1px solid var(--line);padding:10px 0;overflow-wrap:anywhere}
+.ruleRows article{padding:8px 0;font-size:14px}
+.policyEditor section,.policyEditor label{min-width:0;overflow-wrap:anywhere}

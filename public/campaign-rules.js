@@ -23,6 +23,24 @@ const campaignRules=(()=>{
  function stop(r,format){
   return !!r?.breakout&&format.videos>=r.runs&&Number.isFinite(format.peak)&&format.peak<r.breakout;
  }
+ function preview(c,r,baseline){
+  const rows=[],formats=[],unknown=[];
+  const history=c.formatViews?.all?.formats;
+  if(!c.paused&&r){
+   for(const x of c.creators||[]){
+    if(x.isStaff)continue;
+    const before=limits(baseline,x),after=limits(r,x);
+    const changed=!!after&&(!before||before.max!==after.max||before.review!==after.review);
+    rows.push({name:x.name,coach:x.coach,cpm:x.cpm,before,changed,...after});
+   }
+   for(const f of history||[]){
+    if(!r.breakout||!f.name||f.name==='(no format)'||!Number.isInteger(f.videos)||f.videos<r.runs)continue;
+    if(!Number.isFinite(f.peak)||f.peak<0)unknown.push({...f,peak:null});
+    else if(stop(r,f))formats.push(f);
+   }
+  }
+  return {rows,formats,unknown,measured:Array.isArray(history)&&history.length>0};
+ }
  function quota(events,id,week){
   return [...events].reverse().find(x=>x.campaign===id&&x.kind==='quota'&&x.date===week);
  }
@@ -39,6 +57,6 @@ const campaignRules=(()=>{
    closed?(final?'Miss · review with CM':'Final count needed'):count>=goal?'On pace':'Behind pace';
   return {row,state,count,goal,closed,recorded};
  }
- return {defaults,validate,active,limits,evaluate,stop,quota,quotaResult};
+ return {defaults,validate,active,limits,evaluate,stop,preview,quota,quotaResult};
 })();
 if(typeof module!=='undefined')module.exports=campaignRules;

@@ -36,9 +36,11 @@ async function loadDecisions(){
   if(out.dataset.request!==key)return;
   const offset=historyFilters.offset;
   const rows=items.map(e=>{
-   const source=(followSuggestions.source(e.source)||/^https:\/\/(?:[\w-]+\.)?notion\.(?:so|site|com)\//i.test(e.source))?'<a class="lk" target="_blank" rel="noopener" href="'+esc(e.source)+'">Source ↗</a>':'';
+   const proof=weeklyAudit.proof(e.proof);
+   const result=proof?'<a class="lk" target="_blank" rel="noopener noreferrer" href="'+esc(proof)+'">Review proof ↗</a>':'';
+   const source=(followSuggestions.sharedSource(e.source)||/^https:\/\/(?:[\w-]+\.)?notion\.(?:so|site|com)\//i.test(e.source))?'<a class="lk" target="_blank" rel="noopener" href="'+esc(e.source)+'">Source ↗</a>':'';
    return '<article style="overflow-wrap:anywhere;border-top:1px solid var(--line);padding:12px 0"><small>'+esc([coachesTime(e.at),e.actor,NAMES[e.campaign]||e.campaign,decisionTypes[e.kind]].filter(Boolean).join(' · '))+'</small><div><b>'+esc(e.title)+'</b></div>'+
-    (e.rules?'<p>'+esc(ruleLabel(e.rules))+'</p>':'')+'<div class="hint">'+esc(e.note||'No review note')+'</div>'+source+'</article>';
+    (e.rules?'<p>'+esc(ruleLabel(e.rules))+'</p>':'')+'<div class="hint">'+esc(e.note||'No review note')+'</div>'+source+result+'</article>';
   }).join('');
   out.innerHTML=(rows||'<p>No decisions found.</p>')+'<div class="bar"><button data-log-step="-25" '+(offset?'':'disabled')+'>Newer</button><span>'+esc(String(total))+' decisions</span><button data-log-step="25" '+(offset+25>=total?'disabled':'')+'>Older</button></div>';
  }catch{if(out.dataset.request===key)out.textContent='Decision history unavailable. Try Refresh.'}
@@ -56,30 +58,66 @@ document.addEventListener('click',e=>{
 function ruleLabel(r){
  return '7d CPM under $'+r.fast+' → 5/day · under $'+r.standard+' → 3/day · otherwise 1/day · minimum 1/day · above $'+r.review+' → removal review · '+r.runs+' format runs · '+(r.breakout?fmtN(r.breakout)+' breakout views':'breakout threshold unset');
 }
-function ruleResults(c,r,all=false){
+const ruleLists=new Map();
+document.addEventListener('click',e=>{
+ const b=e.target.closest('[data-more-rules],[data-prev-rules]');
+ if(!b)return;
+ const page=ruleLists.get(b.dataset.moreRules||b.dataset.prevRules);
+ if(!page)return;
+ page.offset=Math.max(0,page.offset+(b.dataset.moreRules?20:-20));
+ const root=b.closest('.ruleRows');
+ root.querySelector('[data-rule-page]').innerHTML=page.items.slice(page.offset,page.offset+20).map(page.renderRow).join('');
+ root.querySelector('[data-more-rules]').hidden=page.offset+20>=page.items.length;
+ root.querySelector('[data-prev-rules]').hidden=!page.offset;
+ root.querySelector('summary').focus();
+});
+function ruleResults(c,r,baseline){
  if(c.paused)return '<p>Campaign paused. No posting or removal checks.</p>';
- const rows=campaignRules.evaluate(c,r),review=rows.filter(x=>x.review);
- const formats=(c.formatViews?.all?.formats||[]).filter(f=>f.name!=='(no format)'&&campaignRules.stop(r,f));
- if(!rows.length)return '<p>'+esc(ruleLabel(r))+'</p><p>No eligible roster available for preview.</p>';
- return '<p>'+esc(ruleLabel(r))+'</p><p>'+[5,3,1].map(n=>rows.filter(x=>x.max===n).length+' at '+n+'/day').join(' · ')+' · '+rows.filter(x=>!x.max).length+' unmeasured</p>'+
- '<p class="amb">'+plural(review.length,'removal review')+'</p>'+
- (r.breakout?'<p>Stop after '+r.runs+' runs below '+fmtN(r.breakout)+' views on every platform · '+(formats.length?formats.map(f=>esc(f.name)).join(', '):'No measured matches')+'</p>':'<p class="hint">Set a single-platform breakout threshold to evaluate repeat formats.</p>')+
- '<div style="max-height:240px;overflow:auto">'+(all?rows:review).map(x=>'<div class="bar"><b>'+esc(x.name)+'</b> '+(x.max?money(x.cpm)+' · '+x.max+'/day':'CPM unavailable')+(x.review?' · Review removal':'')+'</div>').join('')+'</div>';
+ const comparing=baseline!==undefined;
+ const {rows,formats,unknown,measured}=campaignRules.preview(c,r,baseline);
+ const changed=rows.filter(x=>x.changed),review=rows.filter(x=>x.review);
+ const label=x=>x?x.max+'/day'+(x.review?' · Removal review':''):'No limits';
+ const list=(title,items,renderRow)=>{
+  if(!items.length)return '';
+  const key=c.id+'-'+comparing+'-'+title;
+  ruleLists.set(key,{items,renderRow,offset:0});
+  return '<details class="ruleRows"><summary>'+esc(title)+' · '+items.length+'</summary>'+
+   '<div data-rule-page>'+items.slice(0,20).map(renderRow).join('')+'</div>'+
+   (items.length>20?'<button type="button" hidden data-prev-rules="'+esc(key)+'">Previous 20</button><button type="button" data-more-rules="'+esc(key)+'">Next 20</button>':'')+'</details>';
+ };
+ const creator=x=>'<article><b>'+esc(x.name)+'</b> · '+esc(x.coach||'Coach unknown')+
+  '<br>'+(x.max?money(x.cpm)+' CPM · '+(comparing?label(x.before)+' → ':'')+label(x):'CPM unavailable')+'</article>';
+ const format=f=>'<article><b>'+esc(f.name)+'</b> · '+f.videos+' runs<br>Best single-platform post · '+
+  (f.peak==null?'Views unavailable':f.peak.toLocaleString('en-US')+' views')+'</article>';
+ return '<p>'+esc(ruleLabel(r))+'</p>'+
+  (rows.length?'<p>'+[5,3,1].map(n=>rows.filter(x=>x.max===n).length+' at '+n+'/day').join(' · ')+' · '+rows.filter(x=>!x.max).length+' unmeasured</p>':'<p>No eligible roster available.</p>')+
+  (comparing?'<p data-rule-diff>'+plural(changed.length,'creator')+' with a changed limit or review status on the selected date.</p>'+list('Changed creators',changed,creator):'')+
+  list('Removal review',review,creator)+list('All eligible creators',rows,creator)+
+  (!r.breakout?'<p class="hint">Set a single-platform breakout threshold to evaluate repeat formats.</p>':
+   !measured?'<p class="hint">Format history unavailable.</p>':
+   '<p>All-time format history · '+formats.length+' below threshold · '+unknown.length+' with incomplete view data after '+r.runs+'+ runs</p>'+
+   list('Stop using',formats,format)+list('Check missing views',unknown,format));
 }
 function rulesPanel(c){
- const r=campaignRules.active(S.policyEvents||[],c.id,etDate(Date.now()));
- return '<details class="card"><summary>Campaign rules · preview only</summary><p class="hint">Launchpoint · '+(c.scannedAt?ago(c.scannedAt):'Unknown age')+' · No automatic changes or removals</p>'+
- (c.paused?'Checks paused':r?ruleResults(c,r):'No rules configured')+' <button data-rules="'+esc(c.id)+'">Preview new rules</button></details>';
+ const today=etDate(Date.now()),events=S.policyEvents||[];
+ const r=campaignRules.active(events,c.id,today);
+ const dates=[...new Set(events.filter(e=>e.kind==='rules'&&e.campaign===c.id).map(e=>e.date))].sort();
+ const active=dates.filter(d=>d<=today).at(-1),next=dates.find(d=>d>today);
+ const status=active?'Effective '+active+' ET':r?'Campaign defaults':'No rules configured';
+ return '<details class="card" data-rule-panel="'+esc(c.id)+'"><summary>Campaign rules · preview only</summary><p class="hint">'+esc(status)+' · Launchpoint '+(c.scannedAt?ago(c.scannedAt):'Unknown age')+' · No automatic changes or removals</p>'+
+ (r?ruleResults(c,r):'')+' <button data-rules="'+esc(c.id)+'">Preview new rules</button>'+
+ (next?'<p>Next change · '+esc(next)+' ET <button data-rules="'+esc(c.id)+'" data-effective="'+esc(next)+'">Review scheduled rules</button></p>':'')+'</details>';
 }
 function editPolicy(b){
  const c=camp(b.dataset.quota||b.dataset.rules),week=b.dataset.week,version=S.policyEvents?.length||0;
  const past=campaignRules.quota(S.policyEvents||[],c.id,week);
  const finalCount=week&&week<etWeek(Date.now());
- const r=campaignRules.active(S.policyEvents||[],c.id,etDate(Date.now()))||campaignRules.defaults;
+ const effective=b.dataset.effective||etDate(Date.now());
+ const r=campaignRules.active(S.policyEvents||[],c.id,effective)||campaignRules.defaults;
  const field=(name,label,type,value,options='required')=>'<label>'+label+' <input name="'+name+'" type="'+type+'" value="'+esc(String(value??''))+'" '+options+'></label>';
  const d=pop('<h2>'+esc(c.name)+' · '+(week?'Notion count for '+week:'Rules preview')+'</h2><form class="policyEditor">'+
  (week?(finalCount?'<p>Verify all publications through '+addDay(week,6)+' ET. Saving records the final count. A miss requires a separate review.</p>':'')+field('owner','CM','text',past?.owner||S.settings?.cms?.[c.id])+field('count','Published','number',past?.count,'required min="0" max="10000"')+field('source','Notion evidence','url',past?.source)+'<button type="button" data-find-pages>Find Notion pages</button>':
- field('date','Effective date (ET)','date',etDate(Date.now()))+
+ field('date','Effective date (ET)','date',effective)+
  [['fast','5/day below $'],['standard','3/day below $'],['review','Removal review above $'],['runs','Format runs'],['breakout','Breakout views per platform']].map(([k,l])=>field(k,l,'number',r[k],(k==='breakout'?'':'required ')+(['runs','breakout'].includes(k)?'min="1"':'min=".01" step=".01"'))).join(''))+
  field('note','Evidence or reason','text','','required maxlength="500"')+'<section></section><button class="pri">Review and save</button><p role="status"></p></form>');
  const f=d.querySelector('.policyEditor'),preview=f.querySelector('section'),status=f.querySelector('[role=status]');
@@ -107,10 +145,15 @@ function editPolicy(b){
   const base={campaign:c.id,note:v.note,version};
   if(week)return {...base,kind:'quota',date:week,owner:v.owner,count:Number(v.count),source:v.source};
   const valid=campaignRules.validate(rules);
-  preview.innerHTML=valid?ruleResults(c,rules,true):'Check CPM thresholds and run counts.';
-  return valid?{...base,kind:'rules',date:v.date,rules}:null;
+  if(!valid||!v.date||!Number.isFinite(Date.parse(v.date))){
+   preview.textContent='Check the effective date, CPM thresholds and run counts.';return null;
+  }
+  const compareDate=b.dataset.effective===v.date?addDay(v.date,-1):v.date;
+  const baseline=campaignRules.active(S.policyEvents||[],c.id,compareDate);
+  preview.innerHTML='<p class="hint">Compared with rules on '+esc(compareDate)+' ET using the current roster · Launchpoint '+(c.scannedAt?ago(c.scannedAt):'sync time unknown')+'</p>'+ruleResults(c,rules,baseline);
+  return {...base,kind:'rules',date:v.date,rules};
  }
- f.oninput=read;read();
+ f.oninput=e=>{if(e.target.name!=='note')read()};read();
  f.onsubmit=async e=>{
   e.preventDefault();const row=read();
   if(!row||!confirm('Save '+c.name+' · '+row.date+'?\n'+(week?row.count+' formats · '+row.owner+'\n'+row.source:ruleLabel(row.rules))+'\n'+row.note))return;
@@ -156,7 +199,7 @@ function taskProof(a,i){
   (url?' <a class="lk" target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">Review ↗</a>':'<small>Use a Discord, Slack, Notion, Drive, Launchpoint or post link.</small>')+'</details>';
 }
 function taskEvidence(t){
- const links=[['Source',followSuggestions.source(t.source)&&!t.source.includes('notes.granola.ai')&&t.source],['Proof',t.proof]];
+ const links=[['Source',followSuggestions.sharedSource(t.source)&&t.source],['Proof',t.proof]];
  return links.filter(([,url])=>url).map(([label,url])=>' <a class="lk" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+label+' ↗</a>').join('');
 }
 const weeklyDrafts=new Map(),expandedAudits=new Set();
@@ -185,7 +228,8 @@ function auditPrep(c){
  });
  const evidence=(c.bottlenecks?.evidence||[]).filter(x=>!x.stale).slice(0,5);
  const taskLines=tasks.map(t=>'- '+plain(t.owner)+' · '+plain(t.task)+' · '+t.deadline+' · '+t.status+
-  (t.doneAt?' '+t.doneAt:'')+(t.late?' · After original deadline':'')+(t.proof?' · Proof <'+t.proof+'>':''));
+  (t.doneAt?' '+t.doneAt:'')+(t.late?' · After original deadline':'')+
+  (followSuggestions.sharedSource(t.source)&&!/[<>]/.test(t.source)?' · Source <'+t.source+'>':'')+(t.proof?' · Proof <'+t.proof+'>':''));
  const prompts=open.slice(0,3).map(t=>'- '+plain(t.owner)+', what is blocking “'+plain(t.task)+'”? Confirm the next delivery date.');
  if(missing.length)prompts.push('- Request proof for '+plural(missing.length,'completed task')+'.');
  if(Number.isFinite(lw?.cpm)&&c.targetCpm>0&&lw.cpm>c.targetCpm)prompts.push('- CPM exceeded target by '+money(lw.cpm-c.targetCpm)+'. Which format or creator should we test next?');
@@ -196,6 +240,15 @@ function auditPrep(c){
  if(quota.state==='Final count needed'||quota.state==='Unverified')prompts.push('- Verify the full week’s publication count in Notion with '+plain(owner)+'.');
  if(quota.state.startsWith('Miss'))prompts.push('- Review the '+(10-quota.count)+' missing formats with '+plain(owner)+' and document the CM decision.');
  const drivers=cpmDiagnosis.audit(c.cpmBreakdown,week,lw);
+ const activeRules=campaignRules.active(S.policyEvents||[],c.id,etDate(Date.now()));
+ const checks=campaignRules.preview(c,activeRules);
+ const formatNotes=c.paused?['Campaign paused.']:!activeRules?.breakout?['Breakout threshold unset.']:
+  !checks.measured?['Format history unavailable.']:[
+   'All-time · '+activeRules.runs+'+ runs · '+activeRules.breakout.toLocaleString('en-US')+' views required on one platform',
+   checks.formats.length+' below threshold · '+checks.unknown.length+' with incomplete evidence',
+   ...checks.formats.slice(0,10).map(f=>'- '+plain(f.name)+' · '+f.videos+' runs · best post '+f.peak.toLocaleString('en-US')+' views'),
+   ...(checks.formats.length>10?['See campaign rules for the remaining formats.']:[])];
+ if(checks.formats.length)prompts.push('- Which replacement formats will we test for the '+checks.formats.length+' below threshold?');
  const diagnosisLines=drivers.issue?[drivers.issue]:drivers.items.flatMap(x=>[
   '- '+x.kind+' · '+plain(x.actual),'  - Hypothesis · '+plain(x.hypothesis),'  - Test · '+plain(x.test),
   ...x.links.map(([label,url])=>'  - '+label+' <'+url+'>')]);
@@ -205,6 +258,7 @@ function auditPrep(c){
   '| Metric | Last week | Change vs prior week | To date |','| --- | --- | --- | --- |',...metrics.map(r=>'| '+r.join(' | ')+' |'),
   '## CPM drivers · Launchpoint · '+when(c.scannedAt),...(drivers.items?['Format and platform explain the same CPM change. Do not add them together.']:[]),...diagnosisLines,
   '## Format quota · Monday through Sunday ET',plain(quotaLine),...(source?['Notion <'+source+'>']:[]),
+  '## Current format review · Launchpoint · '+when(c.scannedAt),...formatNotes,
   '## SOP · last week plus current checks','Discord audit · '+when(c.discordScannedAt),
   ...(scores.length?scores.map(s=>'- '+s):['No coach records available.']),
   '## Last commitments · deadlines in ET',note||'No written commitments recorded.',
@@ -318,7 +372,7 @@ function teamReviewPanel(){
  const rows=groups[mode];
  const campaign=id=>id?esc(ON(id)):'Operations';
  const taskCard=({task:t,index:i})=>{
-  const link=followSuggestions.source(t.source)&&!t.source.toLowerCase().includes('notes.granola.ai')?
+  const link=followSuggestions.sharedSource(t.source)?
    '<a class="lk" href="'+esc(t.source)+'" target="_blank" rel="noopener noreferrer">Source ↗</a>':'';
   return '<article class="card"><div class="bar"><b>'+esc(t.owner||'Unassigned')+'</b><span class="hint">'+campaign(t.camp)+'</span>'+link+'</div>'+
    '<p>'+esc(t.task||'Missing task')+'</p>'+

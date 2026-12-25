@@ -54,3 +54,22 @@ test('format misses need a verified count after Sunday in Eastern time',()=>{
  assert.equal(result([closed,{...closed,count:10}]).state,'Goal met');
  assert.equal(result([{...event,at:'2026-12-25T14:00:00Z'}],'2026-12-25').goal,8);
 });
+test('rule comparison uses the selected effective date, excludes staff and separates unknown evidence',()=>{
+ const next={...rules.defaults,fast:3,review:17,breakout:1000};
+ const event={kind:'rules',date:'2026-12-28',campaign:'capcut',rules:next};
+ const c={creators:[{name:'First',cpm:3},{name:'Second',cpm:16},{name:'Same',cpm:8},
+  {name:'Staff',isStaff:true,cpm:16},{name:'Unknown',cpm:null}],
+  formatViews:{all:{formats:[{name:'Repeat',videos:5,peak:999},{name:'Breakout',videos:6,peak:1000},
+   {name:'Gap',videos:6,peak:null},{name:'Early',videos:4,peak:2},{name:'(no format)',videos:9,peak:1}]}}};
+ const run=date=>rules.preview(c,next,rules.active([event],'capcut',date));
+ const q=run('2026-12-27');
+ assert.deepEqual(q.rows.filter(x=>x.changed).map(x=>x.name),['First','Second']);
+ assert.equal(q.rows.length,4);
+ assert.deepEqual(q.formats.map(x=>x.name),['Repeat']);
+ assert.deepEqual(q.unknown.map(x=>x.name),['Gap']);
+ assert.equal(run(event.date).rows.some(x=>x.changed),false);
+ c.creators=[];
+ assert.equal(run(event.date).formats.length,1);
+ c.paused=true;
+ assert.equal(run(event.date).formats.length,0);
+});

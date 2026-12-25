@@ -139,7 +139,7 @@ function enhanceWorkspace(v,sub){
  if(k===2)$('#view').insertAdjacentHTML('beforeend',policyLog());
  if(k===3)$('#view').insertAdjacentHTML('beforeend',systemHealth());
  }
- if(v==='ops'&&sub==='clients'){
+ if(v==='ops'&&sub==='clients'&&filters().get('review')!=='urgent'){
  const options=[...new Set(S.slack.map(m=>m.channel).filter(Boolean))];
  $('#view .areaBar').insertAdjacentHTML('afterend','<div class="bar"><select id="knownSlack" aria-label="Known Slack channels">'+options.map(x=>'<option>'+esc(x)+'</option>').join('')+'</select><button id="configureClient" '+(!options.length?'disabled':'')+'>Set up Slack client</button></div>');
  }
