@@ -18,7 +18,10 @@ const devin = require('./devin');
 const supportRouting = require('./support-routing');
 const { campaignMessages, INTERVAL } = require('./campaign-messages');
 const gcal = require('./calendar'); // Google Calendar via its private iCal link (GOOGLE_CALENDAR_ICS_URL)
-const sha = s => crypto.createHash('sha256').update(s).digest('hex');
+app.disable('x-powered-by');
+if(process.env.RAILWAY_ENVIRONMENT||process.env.RAILWAY_PROJECT_ID)app.set('trust proxy',1);
+const sessions=require('./portal-session').portalSessions(PASS);
+app.use(sessions.guard);
 const same = (a, b) => Buffer.byteLength(a) === Buffer.byteLength(b) && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const getState = () => readJson(STATE, null) || readJson(SAMPLE, { campaigns: [], slack: [], audits: [] });
 const getQueue = () => readJson(QUEUE, []);
@@ -26,8 +29,7 @@ const getQueue = () => readJson(QUEUE, []);
 // --- auth: password cookie for you, bearer token for the Mini runner ---
 function userAuth(req, res, next) {
   if (!PASS) return next();
-  const c = (req.headers.cookie || '').split(';').map(s => s.trim()).find(s => s.startsWith('gk='));
-  if (c && same(c.slice(3), sha(PASS))) return next();
+  if (sessions.active(req)) return next();
   if (req.path.startsWith('/api/')) return res.status(401).json({ error: 'login required' });
   res.send('<!doctype html><meta name=viewport content="width=device-width"><body style="background:#0e1012;color:#eee;font:16px system-ui;display:grid;place-items:center;height:100vh"><form method=post action=/login><input type=password name=p placeholder=Password autofocus style="padding:10px;font:inherit"> <button style="padding:10px;font:inherit">Enter</button></form>');
 }
@@ -66,11 +68,10 @@ if (mini) {
   app.post('/api/runner/mcp/result', runnerAuth, (req,res) =>
     res.sendStatus(mini.finish(req.body||{}) ? 200 : 409));
 }
-app.post('/login', (req, res) => {
-  if (PASS && same(sha(req.body.p || ''), sha(PASS)))
-    res.setHeader('Set-Cookie', `gk=${sha(PASS)}; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000; Path=/`);
-  res.redirect('/');
-});
+app.post('/login',sessions.login);
+app.use((req,res,next)=>req.path.startsWith('/api/runner/')?next():userAuth(req,res,next));
+app.post('/logout',sessions.logout);
+app.get('/api/playbook',(req,res)=>res.json(require('./portal-playbook')));
 
 // --- runner API (Mac Mini) ---
 const RUNNER = path.join(DATA_DIR, 'runner.json'); // Mac Mini heartbeat + last scheduled slot
@@ -654,7 +655,7 @@ const opsAsk=require('./ask-opswork').create({enabled:()=>!!PASS,
   load:()=>readJson(answerFile,{}),save:cfg=>writeJson(answerFile,cfg)});
 opsAsk.worker(app);
 workLink.routes(app,workConfig);
-app.use(userAuth);
+
 const operationsTotal=require('./operations-total').operationsTotal(transport.call);
 app.get('/api/operations-total',async(req,res)=>{
   res.set('Cache-Control','private, no-store');
