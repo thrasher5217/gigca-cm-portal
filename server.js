@@ -947,13 +947,27 @@ function portalState(){
   if(state.coaches) delete state.coaches.authorIds;
   return state;
 }
-function stateForView(){return { ...portalState(), syncClock, capcutVideos:videos.view(), coachesStatus, coachesError:!!coachesStatus.problem, mcpConfigured:lpMcp.enabled(), mcpOAuth:oauth?.status(), mcpMini:mini && !transport.direct() && oauth?.status()!=='reauthorize' ? {online:mini.online()} : null, mcpWrites:lpMcp.writes(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), autoWelcome: { enabled: (readJson(SETTINGS, {}) || {}).autoWelcome !== false, status: welcomeStatus(), sent: Object.entries(readJson(WELCOMES, {})).slice(-20).map(([id, v]) => ({ channelId: id, ...v })) }, mineCheck: mineCfg(), devinReminder: { cfg: remindCfg(), log: (readJson(SLACKLOG, { items: [] }).items || []).slice(0, 10), job: getQueue().filter(a => a.type === 'slack_msg').slice(-1)[0] || null }, videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg(), job: getQueue().filter(a => a.type === 'approve_videos').slice(-1)[0] || null }, applications: readJson(APPS, null), ops: readJson(OPS, {}), texts: textsInfo(), capcutPause: ccPause(), lpDash: readJson(LPDASH, null), support: supportInfo(), nudges: { cfg: nudgeCfg(), slots: Object.entries((readJson(NUDGES, {}) || {}).slots || {}).sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, 6).map(([k, v]) => ({ key: k, ...v })) }, settings: getSettings(), pings: getPings(), chat: opsAsk.status() }}
+function stateForView(){return { ...portalState(), syncClock, capcutVideos:videos.view(), coachesStatus, coachesError:!!coachesStatus.problem, mcpConfigured:lpMcp.enabled(), mcpOAuth:oauth?.status(), mcpMini:mini && !transport.direct() && oauth?.status()!=='reauthorize' ? {online:mini.online()} : null, mcpWrites:lpMcp.writes(), queue: getQueue().slice(-200), live: true, runner: readJson(RUNNER, {}), read: readJson(READ, {}), schedule: SCHEDULE, campaignAudits: readJson(AUDITS, {}), brief: readJson(BRIEF, null), calendar: readJson(CAL, null), formats: readJson(FORMATS, null), approvals: readJson(APPROVALS, null), autoWelcome: { enabled: (readJson(SETTINGS, {}) || {}).autoWelcome !== false, status: welcomeStatus(), sent: Object.entries(readJson(WELCOMES, {})).slice(-20).map(([id, v]) => ({ channelId: id, ...v })) }, mineCheck: mineCfg(), devinReminder: { cfg: remindCfg(), log: (readJson(SLACKLOG, { items: [] }).items || []).slice(0, 10), job: getQueue().filter(a => a.type === 'slack_msg').slice(-1)[0] || null }, videoApprovals: { ...readJson(VAPPR, { runs: [], items: [] }), cfg: vapprCfg(), job: getQueue().filter(a => a.type === 'approve_videos').slice(-1)[0] || null }, applications: readJson(APPS, null), ops: decisions.visibleOps(readJson(OPS, {})), texts: textsInfo(), capcutPause: ccPause(), lpDash: readJson(LPDASH, null), support: supportInfo(), nudges: { cfg: nudgeCfg(), slots: Object.entries((readJson(NUDGES, {}) || {}).slots || {}).sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, 6).map(([k, v]) => ({ key: k, ...v })) }, settings: getSettings(), pings: getPings(), chat: opsAsk.status() }}
+const decisions=require('./decision-history');
+function decisionData(file,empty){
+  if(!fs.existsSync(file))return empty;
+  const data=readJson(file,null);
+  if(!data||typeof data!=='object'||Array.isArray(data)!==Array.isArray(empty))return null;
+  if(file===OPS&&data.decisionHistory!==undefined&&!Array.isArray(data.decisionHistory))return null;
+  return data;
+}
+app.get('/api/decisions',(req,res)=>{
+  const ops=decisionData(OPS,{}),policyEvents=decisionData(policyFile,[]),jobs=decisionData(QUEUE,[]);
+  if(!ops||!policyEvents||!jobs)return res.sendStatus(503);
+  res.json(decisions.page(ops,policyEvents,jobs,req.query));
+});
 const policyFile=path.join(DATA_DIR,'policy-events.json');
 const {policyEvent}=require('./policy-events');
 app.post('/api/policy-events',(req,res)=>{
   const event=policyEvent(req.body,CAMPS);
   if(!event)return res.status(400).json({error:'Check the dates, values, source and review note.'});
-  const events=readJson(policyFile,[]);
+  const events=decisionData(policyFile,[]);
+  if(!events)return res.status(503).json({error:'Rule history unavailable.'});
   if(req.body.version!==events.length)return res.status(409).json({error:'Records changed. Refresh before saving.'});
   writeJson(policyFile,[...events,event]);
   res.status(201).json({event});
@@ -1095,17 +1109,24 @@ app.post('/api/follow-up',(req,res)=>{
     owner.length>80||task.length>500||source.length>1000||camp&&!CAMPS.includes(camp)||
     !/^https:\/\/(?:discord\.com\/channels\/|calendar\.google\.com\/calendar\/|(?:[\w-]+\.)*slack\.com\/)/.test(source)||
     !/^\d{4}-\d{2}-\d{2}$/.test(due)||!Number.isFinite(Date.parse(due))||new Date(due).toISOString().slice(0,10)!==due)return res.sendStatus(400);
-  const ops=readJson(OPS,{}),actions=ops.actions||=[];
+  const ops=decisionData(OPS,{});
+  if(!ops)return res.status(503).json({error:'Operations records unavailable.'});
+  const actions=ops.actions||=[];
   if(actions.some(a=>a.source===source&&a.task===task&&a.owner===owner&&a.due===due))return res.sendStatus(204);
   ops.updatedAt=new Date().toISOString();
   actions.push({id:crypto.randomUUID(),task,owner,due,camp,source,done:false,approvedAt:ops.updatedAt});
   if(JSON.stringify(actions).length>400000)return res.sendStatus(413);
+  (ops.decisionHistory||=[]).push(decisions.approvedTask(actions.at(-1)));
   writeJson(OPS,ops);res.sendStatus(201);
 });
 app.post('/api/ops', (req, res) => { const { key, value } = req.body || {};
   if (!OPS_KEYS.includes(key)) return res.status(400).json({ error: 'unknown key' });
   if (JSON.stringify(value ?? null).length > 400000) return res.status(413).json({ error: 'too big' });
-  const o = readJson(OPS, {}); o[key] = value; o.updatedAt = new Date().toISOString(); writeJson(OPS, o); res.json({ ok: true }); });
+  const o=decisionData(OPS,{});
+  if(!o)return res.status(503).json({error:'Operations records unavailable.'});
+  o.updatedAt = new Date().toISOString();
+  decisions.record(o,key,value,o.updatedAt);
+  o[key] = value; writeJson(OPS, o); res.json({ ok: true }); });
 // ---------- Text alerts through Twilio (sent from Railway, no Mac Mini needed) ----------
 // Railway variables: TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM (a Twilio number) or TWILIO_MESSAGING_SERVICE_SID,
 // and TEXT_TO (Ty's phone, +1…). Keys and the number live only in Railway variables, never in the portal's data files.
@@ -1345,6 +1366,7 @@ app.delete('/api/actions/:id', (req, res) => {
   const q = getQueue(), a = q.find(x => x.id === req.params.id);
   if (!a || !(a.status === 'pending' || (a.status === 'running' && a.type === 'audit'))) return res.status(409).json({ error: 'not pending' });
   if (a.status === 'running') { a.detail = 'stopped from the portal'; a.finishedAt = new Date().toISOString(); } // frees the Mac Mini for the next job
+  if(a.type==='offboard'){a.finishedAt=new Date().toISOString();a.detail='Cancelled before execution from the portal'}
   a.status = 'cancelled'; writeJson(QUEUE, q); res.json(a);
 });
 app.use(express.static(path.join(__dirname, 'public')));

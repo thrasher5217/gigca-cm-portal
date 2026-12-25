@@ -104,7 +104,7 @@ function reportWeek(rows,data){
  const holidays=String(opsObj('holidayDates').days||'').split(/[,\s]+/);
  return '<details><summary>Holidays to skip</summary>'+oin('holidayDates.days','YYYY-MM-DD, YYYY-MM-DD')+'</details><div class="tw"><table><thead><tr><th>Coach</th>'+a.days.map(d=>'<th>'+esc(d.slice(5))+'</th>').join('')+'</tr></thead><tbody>'+a.rows.filter(m=>!S.campaigns.some(c=>c.paused&&m.campaign===c.name)&&(!EOD.campaign||m.campaign===EOD.campaign)).map(m=>'<tr><th>'+esc(m.name)+' · '+esc(m.campaign)+'</th>'+m.counts.map((n,i)=>{
  const d=a.days[i],key=hh([m.name,m.campaign,d].join('|')),status=holidays.includes(d)?'Holiday':opsObj('reviewNotes')[key]||(n?'Received':m.partial||!a.covered.includes(d)?'Unknown':'Missing');
- return '<td><button class="'+(status==='Missing'?'red':status==='Late'?'amb':status==='Received'?'grn':'')+'" data-att-status="'+key+'">'+esc(status)+'</button></td>';
+ return '<td><button class="'+(status==='Missing'?'red':status==='Late'?'amb':status==='Received'?'grn':'')+'" data-att-status="'+key+'" data-review="'+esc(JSON.stringify([m.name,m.campaign,d]))+'" >'+esc(status)+'</button></td>';
  }).join('')+'</tr>').join('')+'</tbody></table></div>';
 }
 function enhanceWorkspace(v,sub){
@@ -145,6 +145,7 @@ function enhanceWorkspace(v,sub){
  }
  if(v==='ops'&&sub==='team')for(const el of document.querySelectorAll('[data-opstrikefrom]')){
  const key=hh(etDate(Date.now())+el.dataset.opstrikefrom);
+ el.parentElement.dataset.review=JSON.stringify(el.dataset.opstrikefrom.split('|'));
  el.insertAdjacentHTML('afterend','<button data-decision="'+key+'">Excused</button><button data-decision="'+key+'">Not a strike</button><small>'+esc(opsObj('reviewNotes')[key]||'')+'</small>');
  }
 }
@@ -153,9 +154,17 @@ document.addEventListener('click',e=>{
  if(b.dataset.attStatus){
  const value=prompt('Late, Excused or Auto to restore source status','Excused');
  if(!['Late','Excused','Auto'].includes(value))return;
- opsObj('reviewNotes')[b.dataset.attStatus]=value==='Auto'?'':value;opsSave('reviewNotes');render();
+ const [who,name,day]=JSON.parse(b.dataset.review);
+ const campaign=S.campaigns.find(c=>c.name===name)?.id||name;
+ const note=prompt('Reason for changing attendance on '+day);
+ if(!note?.trim())return;
+ saveReview(b.dataset.attStatus,who,campaign,'Attendance '+day+' · previously '+b.textContent,value,note,value==='Auto'?'':value);
  }
- if(b.dataset.decision){const note=prompt('Review note');if(!note)return;opsObj('reviewNotes')[b.dataset.decision]=b.textContent+' · '+note;opsSave('reviewNotes');render()}
+ if(b.dataset.decision){
+  const note=prompt('Review note');if(!note?.trim())return;
+  const [who,campaign,...basis]=JSON.parse(b.parentElement.dataset.review);
+  saveReview(b.dataset.decision,who,campaign,basis.join('|'),b.textContent,note,b.textContent+' · '+note);
+ }
  if(b.id==='configureClient'){
  const match=$('#knownSlack').value,name=prompt('Client name for '+match);
  if(!name||!match)return;
@@ -175,4 +184,11 @@ document.addEventListener('input',e=>{
 function campaignLead(c){
  const issue=c.bottlenecks?.evidence?.find(x=>!x.stale),n=coachRequests(c.id).length;
  return '<div class="card"><strong>What changed</strong><p>'+(c.trend==null?'Weekly CPM comparison unavailable':Math.abs(c.trend)+'% '+(c.trend<0?'lower':c.trend>0?'higher':'change in')+' CPM vs previous completed week')+' · '+plural(n,'coach request')+'</p><strong>Why</strong><p>'+esc(issue?.text||'No verified explanation yet.')+'</p><strong>Next step</strong> · <a class="lk" href="#'+esc(c.id)+(n?'/inbox">Review coach requests':c.paused?'/caudit">Review pause history':'/summary">Review coach evidence')+' →</a></div>';
+}
+
+function saveReview(key,who,campaign,basis,outcome,note,label){
+ const notes=opsObj('reviewNotes');
+ notes[key]=label;
+ notes['decision_'+key]={ref:oid(),who,campaign,basis,outcome,note};
+ opsSave('reviewNotes');render();
 }

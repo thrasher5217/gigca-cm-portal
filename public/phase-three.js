@@ -13,10 +13,45 @@ function formatBoard(){
    '<button class="sm" data-quota="'+esc(c.id)+'" data-week="'+week+'">Record count</button>'+(state.startsWith('Miss')?' <a class="lk" href="#ops/team">Review →</a>':'')+'</article>';
  }).join('')+'</div>';
 }
+let showDecisions=false;
+const historyFilters={campaign:'',kind:'',offset:0};
+const decisionTypes={approval:'Approval records',review:'Excusals & reviews',strike:'Strikes',offboard:'Offboarding',rules:'Rules',quota:'Format counts',followup:'Follow-ups'};
 function policyLog(){
- return '<details class="card"><summary>Decision log · campaign rules and format counts</summary>'+
- (S.policyEvents||[]).slice(-75).reverse().map(e=>'<p><b>'+esc(NAMES[e.campaign]||e.campaign)+'</b> · '+esc(e.actor)+' · '+esc(coachesTime(e.at))+'<br>'+esc(e.kind==='quota'?e.owner+' verified '+e.count+' publications for '+e.date:'Rules effective '+e.date+' · '+ruleLabel(e.rules))+'<br>'+esc(e.note)+'</p>').join('')+'</details>';
+ const options=(key,pairs)=>pairs.map(([v,label])=>'<option value="'+esc(v)+'" '+(historyFilters[key]===v?'selected':'')+'>'+esc(label)+'</option>').join('');
+ return '<details id="decisionLog" class="card" '+(showDecisions?'open':'')+'><summary>Decision log</summary>'+
+ '<div class="bar"><select aria-label="Filter decisions by campaign" data-log-filter="campaign"><option value="">All campaigns</option>'+options('campaign',S.campaigns.map(c=>[c.id,c.name]))+'</select>'+
+ '<select aria-label="Filter decisions by type" data-log-filter="kind"><option value="">All decisions</option>'+options('kind',Object.entries(decisionTypes))+'</select>'+
+ '<button data-log-step="0">Refresh</button></div><p class="hint">Owner entries are self-reported. Offboarding requests and outcomes come from retained job records.</p><div data-log-results aria-live="polite"></div></details>';
 }
+async function loadDecisions(){
+ const root=$('#decisionLog'),out=root?.querySelector('[data-log-results]');
+ if(!out||!root.open)return;
+ const key=new URLSearchParams(historyFilters).toString();
+ out.dataset.request=key;out.textContent='Loading decisions…';
+ try{
+  const r=await fetch('api/decisions?'+key,{cache:'no-store'});
+  if(!r.ok)throw Error();
+  const {items,total}=await r.json();
+  if(out.dataset.request!==key)return;
+  const offset=historyFilters.offset;
+  const rows=items.map(e=>{
+   const source=/^https:\/\/(?:discord\.com\/channels\/|calendar\.google\.com\/calendar\/|(?:[\w-]+\.)*(?:notion\.(?:so|site|com)|slack\.com)\/)/i.test(e.source)?'<a class="lk" target="_blank" rel="noopener" href="'+esc(e.source)+'">Source ↗</a>':'';
+   return '<article style="overflow-wrap:anywhere;border-top:1px solid var(--line);padding:12px 0"><small>'+esc([coachesTime(e.at),e.actor,NAMES[e.campaign]||e.campaign,decisionTypes[e.kind]].filter(Boolean).join(' · '))+'</small><div><b>'+esc(e.title)+'</b></div>'+
+    (e.rules?'<p>'+esc(ruleLabel(e.rules))+'</p>':'')+'<div class="hint">'+esc(e.note||'No review note')+'</div>'+source+'</article>';
+  }).join('');
+  out.innerHTML=(rows||'<p>No decisions found.</p>')+'<div class="bar"><button data-log-step="-25" '+(offset?'':'disabled')+'>Newer</button><span>'+esc(String(total))+' decisions</span><button data-log-step="25" '+(offset+25>=total?'disabled':'')+'>Older</button></div>';
+ }catch{if(out.dataset.request===key)out.textContent='Decision history unavailable. Try Refresh.'}
+}
+document.addEventListener('toggle',e=>{if(e.target.id==='decisionLog'&&e.target.isConnected){showDecisions=e.target.open;if(showDecisions)loadDecisions()}},true);
+document.addEventListener('change',e=>{
+ const key=e.target.dataset.logFilter;
+ if(!['campaign','kind'].includes(key))return;
+ historyFilters[key]=e.target.value;historyFilters.offset=0;loadDecisions();
+});
+document.addEventListener('click',e=>{
+ if(e.target.dataset.logStep===undefined)return;
+ historyFilters.offset=Math.max(0,historyFilters.offset+Number(e.target.dataset.logStep));loadDecisions();
+});
 function ruleLabel(r){
  return '7d CPM under $'+r.fast+' → 5/day · under $'+r.standard+' → 3/day · otherwise 1/day · minimum 1/day · above $'+r.review+' → removal review · '+r.runs+' format runs · '+(r.breakout?fmtN(r.breakout)+' breakout views':'breakout threshold unset');
 }

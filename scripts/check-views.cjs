@@ -76,6 +76,24 @@ const assert=require('node:assert/strict');
    await page.click('[data-confirm-reply]');
    await page.waitForSelector('[data-reply-warning]:has-text("Delivery unverified")');
    assert.equal(confirmations,1);
+   await page.route('**/api/decisions?*',r=>{
+    const query=new URL(r.request().url()).searchParams;
+    const n=query.get('kind')==='strike'?1:query.get('offset')==='25'?3:25;
+    return r.fulfill({json:{total:n===1?1:28,items:Array.from({length:n},()=>({
+      at:'2026-12-21T12:00:00Z',kind:'strike',campaign:'capcut',actor:'Sample',title:'Sample review',note:'<img src=x>'
+    }))}});
+   });
+   await page.evaluate(()=>{live=false;window.history.replaceState(null,'','#audits');render()});
+   await page.click('#decisionLog summary');
+   const logs=page.locator('[data-log-results] article');
+   await logs.first().waitFor();
+   assert.equal(await logs.count(),25);
+   assert.equal(await logs.locator('img').count(),0);
+   await page.click('[data-log-step="25"]');await logs.first().waitFor();
+   assert.equal(await logs.count(),3);
+   await page.selectOption('[data-log-filter="kind"]','strike');await logs.first().waitFor();
+   assert.equal(await logs.count(),1);
+   assert.ok(await page.locator('#decisionLog').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
    assert.deepEqual(errors,[]);
    await page.close();
   }
