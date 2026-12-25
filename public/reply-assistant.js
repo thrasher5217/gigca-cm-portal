@@ -4,23 +4,90 @@ function draftButton(c,m){
  if(![guildId,m.channelId,m.messageId].every(x=>/^\d{15,22}$/.test(x)))return '';
  const dest={guildId,channelId:m.channelId,campaign:c.id,replyItem:m.messageId};
  const key=JSON.stringify(dest);
- return '<button type="button" class="sm" data-voice="'+esc(key)+'" '+(pendingDrafts.has(key)?'disabled':'')+'>'+(pendingDrafts.has(key)?'Drafting…':'Draft in my voice')+'</button>';
+ return '<span role="alert" class="red" data-reply-warning="'+esc(m.messageId)+'">'+esc(replyWarning(m.messageId))+'</span><button type="button" class="sm" data-voice="'+esc(key)+'" '+(pendingDrafts.has(key)?'disabled':'')+'>'+(pendingDrafts.has(key)?'Drafting…':'Draft in my voice')+'</button>';
 }
-async function getVoiceDraft(discord){
- let r=await fetch('api/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({discord})});
- const job=await r.json();
- if(r.status!==202)throw Error(job.error||'Opswork is unavailable');
- const until=Date.now()+180000;
- while(Date.now()<until){
-  await new Promise(resolve=>setTimeout(resolve,1800));
-  r=await fetch('api/ask/'+encodeURIComponent(job.id),{cache:'no-store'});
-  if(r.status===202)continue;
-  const result=await r.json();
-  if(!r.ok||!result.answer)throw Error(result.error||'Draft expired. Refresh and try again.');
-  if(/@everyone|@here|<@/i.test(result.answer))throw Error('Draft included an unverified mention. Please write this reply manually.');
-  return (/^\d{15,22}$/.test(result.author)?'<@'+result.author+'> ':'')+result.answer;
+async function replyRequest(path,body){
+ const response=await fetch('api/discord-reply/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+ const data=await response.json();
+ if(!response.ok)throw Object.assign(Error(data.error||'Unable to verify Discord. Check the conversation.'),{status:response.status});
+ return data;
+}
+let voiceGuide='';
+function chooseGuide(){
+ return new Promise((resolve,reject)=>{
+  const d=pop('<h2>Choose your voice guide</h2><p>Choose your private Markdown file once per tab. The portal uses it only for drafts. It stays out of the public repository.</p><input type="file" accept=".md,.txt,text/plain,text/markdown" aria-label="Voice guide">');
+  d.addEventListener('close',()=>reject(Error('Draft cancelled.')),{once:true});
+  d.querySelector('input').onchange=async e=>{
+   const file=e.target.files[0];
+   if(!file||file.size>24000)return toast('Choose a Markdown file under 24 KB.');
+   try{
+    const guide=await file.text();
+    if(!guide.trim())return toast('Empty voice guide.');
+    voiceGuide=guide;resolve(guide);d.close();
+   }catch{toast('Could not read this file.')}
+  };
+ });
+}
+let cloudApproved=false;
+async function getVoiceDraft(target){
+ const guide=voiceGuide||await chooseGuide();
+ const availability=typeof globalThis.LanguageModel?.availability==='function'&&await LanguageModel.availability().catch(()=>null);
+ const local=availability==='available'||availability==='downloading'||(availability==='downloadable'&&confirm('Download the browser’s on-device model for private drafts? This may take several minutes.'));
+ if(!local&&!cloudApproved){
+  if(!confirm('Local AI is unavailable. Use the Railway Claude integration for this tab? Anthropic will process your guide and recent messages if configured. They may include names or private details.'))throw Error('Draft cancelled.');
+  cloudApproved=true;
  }
- throw Error('Draft timed out');
+ const result=await replyRequest('draft',{target,guide:local?undefined:guide,local});
+ let draft=result.answer;
+ if(local){
+  const prompt=discordVoicePrompt(guide,result);
+  const session=await LanguageModel.create({initialPrompts:[{role:'system',content:prompt.system}]});
+  try{draft=await session.prompt(prompt.input)}finally{session.destroy()}
+ }
+ if(!draft?.trim()||draft.length>2000||/@everyone|@here|<@/i.test(draft))throw Error('Draft unavailable or contains mentions. Edit the reply manually.');
+ return draft;
+}
+const reviewing=new Set();
+const replyWarnings=new Map();
+function replyWarning(id){
+ let message=replyWarnings.get(id);
+ try{if(sessionStorage.getItem('discord-uncertain:'+id))message='Delivery unverified. Check Discord before taking any further action.'}catch{}
+ return message||'';
+}
+async function reviewDiscord(target,text,modalAlert){
+ if(!live||S.sample)return toast('Discord sends are disabled in preview.');
+ if(reviewing.has(target.replyItem))return;
+ reviewing.add(target.replyItem);
+ try{
+  let r=await replyRequest('review',{target,text});
+  while(!r.delivered){
+   const d=pop('<h2>Review Discord reply</h2><p>'+esc(r.preview||'Linked Discord account')+' · APP · '+esc(r.channel)+'</p><a class="lk" target="_blank" rel="noopener" href="'+esc(r.url)+'">Reply to '+esc(r.sender)+' ↗</a><blockquote style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(r.latest)+'</blockquote><h3>Your reply</h3><p style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(r.text)+'</p><p class="hint">Discord tags the author. The portal will recheck the conversation before sending.</p><button class="pri" data-confirm-reply>'+(r.preview?'Confirm MCP preview':'Send via Discord')+'</button> <button data-cancel-reply>Cancel</button>');
+   const ok=await new Promise(resolve=>{
+    d.addEventListener('close',()=>resolve(false),{once:true});
+    d.querySelector('[data-cancel-reply]').onclick=()=>d.close();
+    d.querySelector('[data-confirm-reply]').onclick=()=>{resolve(true);d.close()};
+   });
+   if(!ok)return;
+   try{r=await replyRequest('confirm',{id:r.id})}
+   catch(e){
+    if(!e.status||e.status>=500||/awaiting verification/i.test(e.message)){
+     try{sessionStorage.setItem('discord-uncertain:'+target.replyItem,'1')}catch{}
+     throw Error('Delivery unverified. Check Discord before taking any further action.');
+    }
+    throw e;
+   }
+  }
+  replyWarnings.delete(target.replyItem);
+  try{sessionStorage.removeItem('discord-uncertain:'+target.replyItem)}catch{}
+  inboxDrafts.delete(target.replyItem);toast('Discord reply sent.');await load();return true;
+ }catch(err){
+  replyWarnings.set(target.replyItem,err.message);
+  if(modalAlert)modalAlert.textContent=replyWarning(target.replyItem);
+  for(const el of document.querySelectorAll('[data-reply-warning]')){
+   if(el.dataset.replyWarning===target.replyItem)el.textContent=replyWarning(target.replyItem);
+  }
+  toast(err.message);
+ }finally{reviewing.delete(target.replyItem)}
 }
 async function proposeReply(button){
  const key=button.dataset.voice,box=button.closest('.item')?.querySelector('textarea');

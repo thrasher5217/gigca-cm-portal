@@ -702,7 +702,40 @@ app.get('/api/campaign-ranks', (req,res) => {
 });
 
 workLink.manage(app,workConfig);
+app.post('/api/ask',(req,res,next)=>req.body?.discord?res.status(410).json({error:'Use Discord reply review.'}):next());
 opsAsk.portal(app);
+const receipts=require('./reply-ledger').ledger(DATA_DIR);
+const mcpReplies=require('./mcp-replies');
+const replyApi=mcpReplies.service({
+  enabled:()=>!!PASS&&transport.direct()&&!getState().sample,
+  resolve:a=>{
+    if(!allowedPending(a)||discordReply.conflict(getQueue(),a))return null;
+    if(a.portfolio){
+      const inbox=getState().coaches,m=inbox?.items?.find(x=>x.messageId===a.replyItem);
+      if(!m?.watch||!inbox.authorIds?.[a.replyItem]||!auditCampaigns().some(c=>c.name===m.category))return null;
+    }
+    if(a.campaign!=='coaches'){
+      const c=getState().campaigns.find(c=>c.id===a.campaign);
+      if(c?.creators?.filter(x=>x.channelId===a.channelId).length!==1)return null;
+    }
+    return replyTarget(a);
+  },
+  read:transport.readReplyChannel,send:transport.sendReviewedReply,reserve:receipts.reserve,releasePreview:receipts.releasePreview,
+  finish(a,h,args,messageId){
+    const at=new Date().toISOString();
+    const row={id:args.operationId,type:'discord_send',source:'Discord MCP',live:true,status:'done',
+      campaign:a.campaign,channelId:a.channelId,guildId:a.guildId,replyItem:a.replyItem,channel:h.channel,
+      creator:h.last.sender,text:args.text,createdAt:at,finishedAt:at,messageId};
+    writeJson(QUEUE,[...getQueue(),row]);
+    personal.answered(a.guildId,a.channelId,a.replyItem);
+    const state=readJson(STATE,null);
+    if(state?.coaches&&a.campaign==='coaches'){
+      (state.coaches.replied||={})[a.replyItem]=at;
+      writeJson(STATE,state);
+    }
+  }
+});
+mcpReplies.routes(app,replyApi);
 app.post('/api/lpstats/run', (req, res) => { const q = getQueue();
   if (q.some(a => a.type === 'lp_stats' && ['pending', 'running'].includes(a.status))) return res.status(409).json({ error: 'already waiting for the Mac Mini' });
   const id = crypto.randomUUID(); q.push({ id, type: 'lp_stats', source: String((req.body || {}).source || 'Ops POC').slice(0, 40), status: 'pending', createdAt: new Date().toISOString() }); writeJson(QUEUE, q); res.json({ queued: true, id }); });
@@ -1247,7 +1280,7 @@ app.post('/api/actions', async (req, res) => {
       return res.status(400).json({ error: 'sending needs the Discord server and channel ids; rescan the campaign first' });
     if(live&&a.replyItem!=null){
       const t=replyTarget(a);
-      if(list.length!==1||!t||discordReply.conflict(q,a))
+      if(list.length!==1||!t||receipts.reserved(a.replyItem)||discordReply.conflict(q,a))
         return res.status(409).json({error:'This conversation changed, is already queued or cannot be verified. Refresh before replying.'});
     }
     if (a.portfolioReply) {

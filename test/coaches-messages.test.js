@@ -83,7 +83,7 @@ test('clearing the queue cannot resend a completed reply or remove other alerts'
     const start=source.indexOf("app.post('"+route+"'");
     require('node:vm').runInNewContext(source.slice(start,source.indexOf('\n});',start)+4),{
       app:{post:(path,...args)=>routes[path]=args.at(-1)},runnerAuth(){},crypto:require('node:crypto'),
-      discordReply:require('../discord-reply'),replyTarget:a=>require('../discord-reply').target(data.state,a),
+      receipts:{reserved:()=>false},discordReply:require('../discord-reply'),replyTarget:a=>require('../discord-reply').target(data.state,a),
       QUEUE:'queue',STATE:'state',RUNNER:'runner',getQueue:()=>data.queue,readJson:k=>data[k],
       writeJson:(k,v)=>data[k]=v,SENDABLE:['coaches'],MINE:[]});
   }

@@ -104,8 +104,30 @@ only, on request or at the next scheduled check once the map is 12 hours old.
 The reader rejects a map older than 24 hours. YRI still requires the Mini
 to identify Team Ty within UGC University. Discord DMs stay manual.
 Slack runs hourly at :43 Chicago time, sharing the scheduled full check when
-one is due. It still depends on Claude on the Mini. Explicit sends and video
-approval jobs are separate from message scans and still use Discord in Chrome.
+one is due. It still depends on Claude on the Mini. Welcome messages, outbound follow-ups and video approval jobs still use
+Discord in Chrome.
+
+## Reviewed Discord replies
+
+Replies to incoming messages in Coaches and supported creator channels use
+Railway's direct Launchpoint connection. The account must have permission
+to read the selected channel and use the Discord send tool. The read-only
+pairing checks above cannot establish send permission. The linked account
+posts with an APP tag. The portal never falls back to a Mini send on error.
+
+Choose **Draft in my voice** and pick a private Markdown guide once per page
+session. Keep the file outside the repository. A supported local browser model
+can draft on-device. If local AI is unavailable, cloud drafting requires both
+`ANTHROPIC_API_KEY` and `DISCORD_DRAFT_MODEL` in Railway and a consent prompt
+before the guide and recent context go to the cloud. Pattern filters only
+remove some identifying details. Manual replies work without a model.
+
+Review the latest message, recipient, channel and exact text before confirming.
+A changed thread cancels the send. If Launchpoint returns a preview, confirm
+it separately. Preview tickets expire after two minutes. Keep the private
+`discord-receipts` directory on the persistent volume. When delivery is
+uncertain, check the thread directly. Clearing the queue does not permit an
+automatic retry.
 
 ## Write verification
 

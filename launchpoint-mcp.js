@@ -212,3 +212,14 @@ function workspace(programs, invoke = call) {
   return { read, write };
 }
 module.exports = { mini, setupOAuth, pair, direct, enabled, writes, pages, call, workspace };
+
+// These two fixed calls are separate from generic MCP and the Mini queue.
+module.exports.readReplyChannel=channelId=>{
+  if(!direct()||!/^\d{17,20}$/.test(channelId))throw Error('Direct Discord connection required');
+  return request('internal_dashboard_read_messages',{provider:'discord',chatId:channelId,limit:8});
+};
+module.exports.sendReviewedReply=({chatId,text,operationId,replyToMessageId,confirm_token})=>{
+  if(!direct()||![chatId,replyToMessageId].every(x=>/^\d{17,20}$/.test(x)))throw Error('Invalid Discord target');
+  return request('internal_dashboard_send_message',{provider:'discord',chatId,text,operationId,replyToMessageId,
+    ...(confirm_token?{confirm_token}:{})});
+};

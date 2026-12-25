@@ -56,6 +56,26 @@ const assert=require('node:assert/strict');
    await page.locator('.campaignBar a').filter({hasText:'Team'}).click();
    await page.waitForSelector('[data-campaign-view] option:checked[value="#capcut/summary"]',{state:'attached'});
    assert.equal(await page.locator('#retryView').count(),0);
+   // No outbound requests. Simulate a lost confirmation response in the browser.
+   await page.evaluate(()=>{
+    const m={id:'fixture',messageId:'3'.repeat(18),channelId:'2'.repeat(18),from:'Example',text:'Question?',channel:'sample',kind:'mention',lastAt:new Date().toISOString()};
+    live=true;S.coaches={guildId:'1'.repeat(18)};S.coachItems=[m];
+    document.querySelector('#view').insertAdjacentHTML('afterbegin',coachMessageRow(m));
+   });
+   let confirmations=0;
+   await page.route('**/api/discord-reply/*',r=>{
+    if(r.request().url().endsWith('/review'))return r.fulfill({json:{id:'fixture',channel:'Example',sender:'Sample',latest:'Question?',text:'Test',url:'https://discord.com/channels/1/2/3'}});
+    confirmations++;
+    return r.fulfill({status:502,json:{error:'Unverified'}});
+   });
+   await page.fill('#d_fixture','Test');
+   await page.click('[data-sendcoach="fixture"]');
+   await page.click('[data-cancel-reply]');
+   assert.equal(confirmations,0);
+   await page.click('[data-sendcoach="fixture"]');
+   await page.click('[data-confirm-reply]');
+   await page.waitForSelector('[data-reply-warning]:has-text("Delivery unverified")');
+   assert.equal(confirmations,1);
    assert.deepEqual(errors,[]);
    await page.close();
   }

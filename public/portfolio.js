@@ -180,14 +180,21 @@ const portfolioPage=(()=>{
       <textarea name="reply" required maxlength="1950" rows="4" placeholder="Review before sending"></textarea>`,'Review & send',async f=>{
         const body=f.get('reply').trim();
         if(!body||/@everyone|@here|<@/i.test(body))throw Error();
-        const text='<@'+m.author+'> '+body;
-        if(!confirm('Send to '+m.from+' in '+m.channel+' via Discord?\n\n'+text))return false;
-        const sent=await act([{type:'discord_send',campaign:'coaches',live:true,creator:m.from,
-          channel:m.channel,channelId:m.channelId,guildId:'1552479657566142566',replyItem:m.messageId,text,portfolioReply:true}]);
-        if(sent)toast('Queued for the Mac Mini');
-        return sent;
+        return reviewDiscord({campaign:'coaches',channelId:m.channelId,guildId:GUILD.coaches,replyItem:m.messageId,portfolio:true},body,d.querySelector('[role=alert]'));
       });
     d.querySelector('select').onchange=e=>{d.querySelector('textarea').value=e.target.value};
+    d.querySelector('[role=alert]').textContent=replyWarning(m.messageId);
+    const draft=document.createElement('button');
+    draft.type='button';draft.textContent='Draft in my voice';
+    d.querySelector('textarea').after(draft);
+    draft.onclick=async()=>{
+      draft.disabled=true;
+      try{
+        const text=await getVoiceDraft({campaign:'coaches',channelId:m.channelId,guildId:GUILD.coaches,replyItem:m.messageId,portfolio:true});
+        const box=d.querySelector('textarea');
+        if(!box.value.trim()||confirm('Replace this draft?'))box.value=text;
+      }catch(e){d.querySelector('[role=alert]').textContent=e.message}finally{draft.disabled=false}
+    };
   }
   document.addEventListener('toggle',e=>{if(e.target.id==='pfstatus')expanded=e.target.open},true);
   document.addEventListener('click',async e=>{
