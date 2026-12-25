@@ -53,6 +53,27 @@ const assert=require('node:assert/strict');
    });
    console.log(width,result.count,'views');
    assert.deepEqual(result.failed,[]);
+   const people=Array.from({length:16},(_,id)=>({id,name:'Example '+id,coach:'Sample coach'}));
+   const posts=people.flatMap(({id})=>[1,2].map(uploadedAt=>({creatorId:id,uploadedAt,views:100,
+    spend:10+uploadedAt*id,title:'Demo',platform:'Video',url:'https://youtu.be/example?tracking=1'})));
+   const sample=require('../cpm-breakdown').breakdown(people,posts,x=>x,p=>p.spend,1,2,2);
+   await page.evaluate(d=>{
+    const w=lastWeek();
+    d.start=addDay(w.from,-7);d.boundary=w.from;d.end=w.to;
+    camp('capcut').cpmBreakdown=d;render();
+   },sample);
+   const panel=page.locator('[data-diagnose]');
+   await panel.locator('summary').first().click();
+   assert.equal(await panel.locator('[data-impact]').count(),12);
+   await panel.locator('[data-impact-page="12"]').click();
+   assert.equal(await panel.locator('[data-impact]').count(),4);
+   await panel.locator('[data-show-impact]').click();
+   assert.equal(await panel.locator('[data-impact="0"][open] a').first().getAttribute('href'),'https://youtu.be/example');
+   assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+   for(const dim of ['Coach','Format','Platform','Creator']){
+    await panel.locator('[data-dim="'+dim+'"]').click();
+    assert.equal(await panel.locator('[data-impact]').count(),dim==='Creator'?12:1);
+   }
    await page.locator('.campaignBar a').filter({hasText:'Team'}).click();
    await page.waitForSelector('[data-campaign-view] option:checked[value="#capcut/summary"]',{state:'attached'});
    assert.equal(await page.locator('#retryView').count(),0);

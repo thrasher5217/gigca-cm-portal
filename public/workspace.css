@@ -55,3 +55,19 @@ body{font-variant-numeric:tabular-nums}
 .auditWorkspace textarea{width:100%;box-sizing:border-box;line-height:1.5}
 .auditWorkspace .bar{margin-top:10px;flex-wrap:wrap}
 .auditWorkspace summary{cursor:pointer;font-weight:650}
+.diagnosis{margin-block:14px;overflow-wrap:anywhere;min-width:0}
+.diagnosis summary{cursor:pointer;font-weight:600}
+.diagnosis .bar{gap:7px;flex-wrap:wrap;margin-block:14px}
+.diagnosis button[aria-pressed=true]{background:var(--acc);color:var(--bg)}
+.diagnosisPair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:12px 0;font-variant-numeric:tabular-nums}
+.diagnosisPair h3{margin:4px 0}
+.diagnosisNote{padding:14px;background:var(--s2);border-radius:12px}
+.diagnosisNote p{margin:6px 0;color:var(--t2)}
+.diagnosisRow{border-top:1px solid var(--line)}
+.diagnosisRow summary{display:grid;grid-template-columns:minmax(0,1fr) minmax(60px,27%) 85px;align-items:center;gap:10px;padding:12px 0}
+.diagnosisRow summary span:first-child:before{content:'▸ ';color:var(--t3)}
+.diagnosisRow[open] summary span:first-child:before{content:'▾ '}
+.diagnosisRow strong{text-align:right;font-variant-numeric:tabular-nums}
+.impactTrack{height:6px;background:var(--line);border-radius:4px}
+.impactTrack i{display:block;height:100%;border-radius:4px;background:currentColor}
+@media(max-width:550px){.diagnosisPair{grid-template-columns:1fr}.diagnosisRow summary{grid-template-columns:minmax(0,1fr) 18% 74px;font-size:13px;gap:6px}}

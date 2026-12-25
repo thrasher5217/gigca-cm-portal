@@ -239,14 +239,57 @@ document.addEventListener('click',async e=>{
  a.href=URL.createObjectURL(new Blob([text],{type:'text/markdown;charset=utf-8'}));
  a.download='internal-audit-'+id+'.md';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
 });
+const diagnosisState=new Map();
 function diagnosis(c){
- const data=c.cpmBreakdown;
- if(!data)return '<p class="hint">CPM breakdown unavailable until the next post sync.</p>';
- return '<details class="card"><summary>CPM changes · last two completed weeks</summary><p class="hint">Launchpoint posts for the active roster · current coach attribution · '+esc(data.start)+' through '+esc(data.end)+' CT · '+ago(c.scannedAt)+'</p>'+
- Object.entries(data.rows).map(([group,list])=>{
- const largest=list.find(x=>x.delta>0);
- return '<details><summary>'+esc(group)+' · '+list.length+'</summary>'+
- (largest?'<p>Seeing a '+money(largest.delta)+' CPM increase for '+esc(largest.name)+'. Hypothesis only · spend grew faster than views, or views fell. Test by comparing spend and reach in both weeks.</p>':'')+
- '<div class="tw"><table><thead><tr><th>Group</th><th>Prior CPM</th><th>Last week</th><th>Change</th></tr></thead><tbody>'+list.map(x=>'<tr><td>'+esc(x.name)+'</td>'+[x.before,x.after,x.delta].map(n=>'<td>'+(n==null?'Unavailable':money(n))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div></details>';
- }).join('')+'<a class="lk" href="#'+esc(c.id)+'/caudit">Audit evidence →</a> · <a class="lk" href="#'+esc(c.id)+'/fmtviews">Format views →</a></details>';
+ const d=c.cpmBreakdown,issue=cpmDiagnosis.status(d,lastWeek());
+ const state=diagnosisState.get(c.id)||{kind:'Creator',offset:0};
+ const open=document.getElementById('diagnosis-'+c.id)?.open;
+ const heading=issue?'CPM diagnosis · comparison unavailable':'CPM diagnosis · '+cpmDiagnosis.signed(d.change)+' vs prior week';
+ return '<details class="card diagnosis" id="diagnosis-'+esc(c.id)+'" data-diagnose="'+esc(c.id)+'" '+(open?'open':'')+'><summary>'+esc(heading)+'</summary>'+
+  '<p class="hint">Launchpoint posts · active contracts at sync · current coach assignments · '+(c.scannedAt?esc(coachesTime(c.scannedAt)):'Sync time unknown')+'</p>'+
+  (issue?'<p>'+esc(issue)+'</p>':'<div data-comparison>'+diagnosisBody(c,state)+'</div>')+
+  '<div class="bar"><a class="lk" href="#'+esc(c.id)+'/caudit">Campaign audit →</a><a class="lk" href="#'+esc(c.id)+'/fmtviews">Format views →</a></div></details>';
 }
+function diagnosisBody(c,state){
+ const d=c.cpmBreakdown,{amount,signed,dimensions}=cpmDiagnosis;
+ const {kind}=state,list=d.rows[kind],limit=12;
+ const offset=Math.min(state.offset,Math.max(0,Math.floor((list.length-1)/limit)*limit));
+ const lead=cpmDiagnosis.leader(d,kind),finding=cpmDiagnosis.insight(lead);
+ const max=Math.max(.000001,Math.abs(list[0]?.impact||0));
+ const priorLabel=d.start+' – '+addDay(d.boundary,-1),currentLabel=d.boundary+' – '+d.end;
+ const values=(x,total,label)=>{
+  const link=cpmDiagnosis.postLink(x.url);
+  const views=x.views.toLocaleString('en-US'),share=(100*x.views/total.views).toFixed(1);
+  return '<div><b>'+esc(label)+'</b><br>'+(x.posts?amount(x.spend/100)+' earned · '+views+' views ('+share+'%)<br>CPM '+amount(x.rate)+' · '+plural(x.posts,'platform post'):'No posts')+
+   (link?'<br><a class="lk" href="'+esc(link)+'" target="_blank" rel="noopener noreferrer">Example post ↗</a>':'')+'</div>';
+ };
+ return '<div class="diagnosisPair">'+[priorLabel,currentLabel].map((label,i)=>{
+  const w=i?d.current:d.prior;
+  return '<div><small>'+esc(label)+' CT</small><h3>'+amount(w.rate)+' CPM</h3><span class="hint">'+amount(w.spend/100)+' earned · '+w.views.toLocaleString('en-US')+' views</span></div>';
+ }).join('')+'</div><div class="bar" role="group" aria-label="Break down CPM by">'+dimensions.map(k=>'<button class="sm" data-dim="'+k+'" aria-pressed="'+(k===kind)+'">'+k+'</button>').join('')+'</div>'+
+ (finding?'<div class="diagnosisNote"><b>'+esc(finding.actual)+'</b><p>Hypothesis · '+esc(finding.hypothesis)+'</p><p>Test · '+esc(finding.test)+'</p><button class="sm" data-show-impact="'+list.indexOf(lead)+'">See evidence</button></div>':'<p>No measured change in this breakdown.</p>')+
+ '<p class="hint">Ranked by impact on campaign CPM. Each tab explains the same total change. Expand a row to see its evidence.</p>'+
+ list.slice(offset,offset+limit).map((row,i)=>{
+  const cls=row.impact>=.005?'red':row.impact<=-.005?'grn':'hint';
+  const split=row.rateEffect==null?'A separate rate and volume comparison requires views in both weeks.':'Own CPM change contributed '+signed(row.rateEffect)+' · View volume contributed '+signed(row.mixEffect);
+  return '<details class="diagnosisRow" data-impact="'+(offset+i)+'"><summary><span>'+esc(row.name)+'</span><span class="impactTrack" aria-hidden="true"><i class="'+cls+'" style="width:'+Math.min(100,100*Math.abs(row.impact)/max)+'%"></i></span><strong class="'+cls+'">'+signed(row.impact)+'</strong></summary>'+
+   '<div class="diagnosisPair">'+values(row.prior,d.prior,'Prior week')+values(row.current,d.current,'Last week')+'</div><p class="hint">'+esc(split)+'</p></details>';
+ }).join('')+
+ (list.length>limit?'<div class="bar"><button data-impact-page="'+(offset-limit)+'" '+(offset?'':'disabled')+'>Previous</button><span>'+(offset+1)+'–'+Math.min(offset+limit,list.length)+' of '+list.length+'</span><button data-impact-page="'+(offset+limit)+'" '+(offset+limit>=list.length?'disabled':'')+'>Next</button></div>':'')+
+ '<details><summary>How this is calculated</summary><p>CPM is creator earnings divided by views, multiplied by 1,000. For each group, subtract the cost of its additional views at the prior campaign CPM from its change in earnings. Divide by last week’s total campaign views in thousands. This includes groups that entered or left. Values round independently.</p></details>';
+}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('[data-dim],[data-impact-page],[data-show-impact]');
+ const root=b?.closest('[data-diagnose]');
+ if(!root)return;
+ const c=camp(root.dataset.diagnose),state=diagnosisState.get(c.id)||{kind:'Creator',offset:0};
+ const index=Number(b.dataset.showImpact);
+ if(b.dataset.dim){state.kind=b.dataset.dim;state.offset=0}
+ else state.offset=Number.isInteger(index)?Math.floor(index/12)*12:Math.max(0,Number(b.dataset.impactPage));
+ diagnosisState.set(c.id,state);
+ root.querySelector('[data-comparison]').innerHTML=diagnosisBody(c,state);
+ if(Number.isInteger(index)){
+  const row=root.querySelector('[data-impact="'+index+'"]');
+  if(row){row.open=true;row.querySelector('summary').focus()}
+ }else root.querySelector(b.dataset.dim?'[aria-pressed=true]':'.diagnosisRow summary')?.focus({preventScroll:!!b.dataset.dim});
+});
