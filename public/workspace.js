@@ -112,8 +112,8 @@ function enhanceWorkspace(v,sub){
  if(v==='inbox'){
   const ta=$('.tri textarea'),r=activeGroup()?.at(-1);
   if(ta&&r&&!ta.disabled){
-   if(inboxDrafts.has(r.key))ta.value=inboxDrafts.get(r.key);
-   ta.oninput=()=>inboxDrafts.set(r.key,ta.value);
+   if(inboxDrafts.has(r.id))ta.value=inboxDrafts.get(r.id);
+   ta.oninput=()=>inboxDrafts.set(r.id,ta.value);
   }
   $('.triList [aria-current]')?.scrollIntoView({block:'nearest'});
  }
@@ -128,7 +128,13 @@ function enhanceWorkspace(v,sub){
  const k=labels.indexOf(sub)<0?0:labels.indexOf(sub);
  let index=0;
  for(const child of [...$('#view').children].slice(1)){
- if(child.querySelector('#ruleForm')){child.hidden=![1,2].includes(k);child.open=true;continue}
+ if(child.querySelector('#ruleForm')){child.hidden=![1,2].includes(k);child.open=true;
+ const form=child.querySelector('#ruleForm');
+ for(const part of form.children){
+  if(part.matches('.pri,template'))continue;
+  part.hidden=part.matches('p:first-child,.tw')?k!==2:k!==1;
+ }
+ continue}
  if(child.tagName==='H2')index=/Text alerts/.test(child.textContent)?4:/Ask Opswork|Tech support/.test(child.textContent)?5:3;
  child.hidden=index!==k;
  }

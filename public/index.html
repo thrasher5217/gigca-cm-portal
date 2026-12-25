@@ -975,10 +975,11 @@ async function load(){
 }
 async function act(list){
   const outgoing=list.filter(a=>a.type==='discord_send');
+  const draftId=route().v==='inbox'&&outgoing.length===1?activeGroup()?.at(-1)?.id:null;
   if(outgoing.length&&!confirm('Send '+plural(outgoing.length,'message')+'?\n\n'+outgoing.map(a=>[a.campaign,a.creator,a.channel].filter(Boolean).join(' · ')+'\n'+a.text).join('\n\n')))return false;
   if(live){
     try{const r=await fetch('api/actions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(list)});
-      const j=await r.json();if(!r.ok)throw new Error(j.error);await load();return true}
+      const j=await r.json();if(!r.ok)throw new Error(j.error);if(draftId)inboxDrafts.delete(draftId);await load();return true}
     catch(e){toast('Failed: '+e.message);return false}
   }
   list.forEach(a=>localQueue.push({...a,id:'p'+Math.random(),status:'preview',createdAt:new Date().toISOString()}));
@@ -1148,18 +1149,19 @@ function paginateLists(view){
   let i=0;
   for(const container of view.querySelectorAll('tbody,.list')){
     const key=location.hash+'|'+i++,rows=[...container.children];
-    if(rows.length<=75)continue;
+    const pageSize=route().v==='coaches'?12:75;
+    if(rows.length<=pageSize)continue;
     const pager=document.createElement('div');
     pager.className='bar';
     (container.closest('.tw')||container).after(pager);
     const draw=start=>{
       pagesByRoute.set(key,start);
-      container.replaceChildren(...rows.slice(start,start+75));
-      pager.innerHTML=`<button class="sm" ${start?'':'disabled'}>Previous</button><span>${start+1}–${Math.min(start+75,rows.length)} of ${rows.length}</span><button class="sm" ${start+75>=rows.length?'disabled':''}>Next</button>`;
-      pager.firstChild.onclick=()=>{draw(start-75);container.scrollIntoView()};
-      pager.lastChild.onclick=()=>{draw(start+75);container.scrollIntoView()};
+      container.replaceChildren(...rows.slice(start,start+pageSize));
+      pager.innerHTML=`<button class="sm" ${start?'':'disabled'}>Previous</button><span>${start+1}–${Math.min(start+pageSize,rows.length)} of ${rows.length}</span><button class="sm" ${start+pageSize>=rows.length?'disabled':''}>Next</button>`;
+      pager.firstChild.onclick=()=>{draw(start-pageSize);container.scrollIntoView()};
+      pager.lastChild.onclick=()=>{draw(start+pageSize);container.scrollIntoView()};
     };
-    draw(Math.min(pagesByRoute.get(key)||0,Math.floor((rows.length-1)/75)*75));
+    draw(Math.min(pagesByRoute.get(key)||0,Math.floor((rows.length-1)/pageSize)*pageSize));
   }
 }
 function render(){
@@ -1736,6 +1738,7 @@ function coachMessageRow(it,extra){
     <div class="actions"><button class="pri sm" data-sendcoach="${esc(it.id)}" ${busy?'disabled':''}>${sent?'Sent':busy?'Sending…':sd&&sd.status==='failed'?'Try again':'Send'}</button>${devinButton(it)}<button class="sm" data-copyreply="${esc(it.id)}" data-url="${esc(url)}">${copied.has(it.id)?'Copied ✓':'Copy & open'}</button>${sd?sendTag(sd):''}<a class="lk" href="${esc(url)}" target="_blank" rel="noopener">Open message ↗</a><span class="sp"></span>${readBtn(coKey(it),it.from+' '+it.channel)}<span class="hint">${it.draft?'AI draft':''}</span></div>`}</div></div>`
 }
 function vCoaches(){
+  COF=filters().get('group')||'all';
   const C=S.coaches, all=S.coachItems||[], G=(C&&C.guildId)||'1552479657566142566';
   const synced=C?.source==='mcp', late=synced&&Date.now()-Date.parse(C.scannedAt)>600000;
   const status=S.coachesStatus||{}, readAt=status.readAt||C?.readAt;
@@ -1812,7 +1815,7 @@ function lpDashCard(){const D=S.lpDash,j=(S.queue||[]).filter(a=>a.type==='lp_st
 let SET=null; // settings being edited
 function vSettings(){
   if(!SET)SET=JSON.parse(JSON.stringify(oversee()));
-  return `${policyForm()}<form method="post" action="/logout"><button>Sign out</button></form><p class="lede">Campaigns you oversee right now and your role on each. Inactive campaigns stay on the overview, greyed out, and are left out of the daily brief.</p>
+  return `${policyForm()}<form method="post" action="/logout"><button>Sign out</button></form><p class="lede">Campaigns you oversee right now and your role on each. Inactive campaigns are excluded from routine checks.</p>
   <div class="tw"><table><thead><tr><th>Campaign</th><th>Your role</th><th>Active</th></tr></thead><tbody>${SET.map((o,i)=>`<tr><td><input data-setname="${i}" value="${esc(o.name)}" style="width:220px"></td>
     <td><select data-setrole="${i}">${['CM','Coach','GigaCM'].map(r=>`<option ${o.role===r?'selected':''}>${r}</option>`).join('')}</select></td>
     <td><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-setactive="${i}" ${o.active?'checked':''}> ${o.active?'Active':'Not active'}</label></td></tr>`).join('')}</tbody></table></div>
@@ -2536,7 +2539,7 @@ function oMoney(){
   let h=`<p class="lede">You own payouts. CapCut pays on the 14th and 28th for posts live at least 14 days. Verify each post’s live date before release. Other campaigns use their configured schedule. Releases go out daily at 11 AM and 3 PM ET; anything approved on payout day goes out at the next run. Canvas (organic UGC) campaigns default to manual; non-Canvas are always auto. Start dates are prefilled from when the campaign was created in LaunchPoint, so fix any that started later.</p>`;
   h+=`<div class="kpis">${kpi(etTime(nr),'Next release run (ET) · in '+wait((nr-n)/6e4))}${kpi(OCAMPS().filter(k=>{const p=opPay(k);return p.mode==='manual'&&nextPayout(p)===d}).length,'Manual payouts due today')}${kpi(F.filter(f=>!f.decision).length,'Fraud flags to decide',F.some(f=>!f.decision)?'amb':'')}</div>`;
   h+=`<h2>Payout calendar & budget</h2><div class="tw"><table><thead><tr><th>Campaign</th><th>Start date</th><th>Release mode</th><th>Next payout</th><th>Contract $ / spend $</th><th>Budget used</th><th>Client CPM / creator cost per 1K</th></tr></thead><tbody>${OCAMPS().map(k=>{const p=opPay(k),np=nextPayout(p),dd=np?Math.round((Date.parse(np+'T12:00:00Z')-Date.parse(d+'T12:00:00Z'))/DAY):null,pct=+p.budget>0&&p.spend!==''&&p.spend!=null?Math.round(+p.spend/+p.budget*100):null,mg=+p.clientCpm>0&&+p.creatorCpm>0?+p.creatorCpm<+p.clientCpm:null;
-    return `<tr><td><b>${ON(k)}</b></td><td>${oin(`pay.${k}.start`,'','140px','date')}</td><td>${k==='capcut'?'14th &amp; 28th · posts live for at least 14 days':osel(`pay.${k}.mode`,MODES)}${p.mode==='xposts'?oin(`pay.${k}.x`,'X','60px','number'):''}</td><td>${np?`${fmtD(np)} <span class="tag ${dd===0?'blu':dd<=2?'amb':''}">${dd===0?'today':'in '+plural(dd,'day')}</span>${p.mode==='manual'?'':'<div class="hint">auto: no click needed</div>'}`:'—'}</td><td>${oin(`pay.${k}.budget`,'contract','90px','number')} ${oin(`pay.${k}.spend`,'spend','90px','number')}</td><td>${pct==null?'—':`<span class="tag ${pct>=90?'red':pct>=80?'amb':'grn'}">${pct}%</span>${pct>=90?'<div class="hint red">At the 90% auto-pause. Allow overages needs Rich\'s yes first, then unpause (the hourly check re-pauses otherwise)</div>':pct>=80?'<div class="hint amb">Close to the 90% auto-pause: raise it with Rich now</div>':''}`}</td><td>${oin(`pay.${k}.clientCpm`,'client','70px','number')} ${oin(`pay.${k}.creatorCpm`,'creator','70px','number')}${mg===false?'<div class="hint red">Creator cost is at or over what the client pays: no margin</div>':mg?'<div class="hint grn">Margin OK</div>':''}</td></tr>`}).join('')}</tbody></table></div><div class="hint" style="margin-top:6px">Client CPM is private: never share it with a client. Before a CM changes a pay structure, check the margin: creator cost per 1,000 views has to stay under what the client pays per 1,000 views.</div>`;
+    return `<tr><td><b>${ON(k)}</b></td><td>${oin(`pay.${k}.start`,'','140px','date')}</td><td>${k==='capcut'?'14th &amp; 28th · posts live for at least 14 days<br>'+osel('pay.capcut.mode',[['manual','Manual release reminders'],['auto','Automatic · reminders off'],...(!['manual','auto'].includes(p.mode)?[[p.mode,'Existing mode · reminders off']]:[])]):osel(`pay.${k}.mode`,MODES)}${p.mode==='xposts'?oin(`pay.${k}.x`,'X','60px','number'):''}</td><td>${np?`${fmtD(np)} <span class="tag ${dd===0?'blu':dd<=2?'amb':''}">${dd===0?'today':'in '+plural(dd,'day')}</span>${p.mode==='manual'?'':'<div class="hint">auto: no click needed</div>'}`:'—'}</td><td>${oin(`pay.${k}.budget`,'contract','90px','number')} ${oin(`pay.${k}.spend`,'spend','90px','number')}</td><td>${pct==null?'—':`<span class="tag ${pct>=90?'red':pct>=80?'amb':'grn'}">${pct}%</span>${pct>=90?'<div class="hint red">At the 90% auto-pause. Allow overages needs Rich\'s yes first, then unpause (the hourly check re-pauses otherwise)</div>':pct>=80?'<div class="hint amb">Close to the 90% auto-pause: raise it with Rich now</div>':''}`}</td><td>${oin(`pay.${k}.clientCpm`,'client','70px','number')} ${oin(`pay.${k}.creatorCpm`,'creator','70px','number')}${mg===false?'<div class="hint red">Creator cost is at or over what the client pays: no margin</div>':mg?'<div class="hint grn">Margin OK</div>':''}</td></tr>`}).join('')}</tbody></table></div><div class="hint" style="margin-top:6px">Client CPM is private: never share it with a client. Before a CM changes a pay structure, check the margin: creator cost per 1,000 views has to stay under what the client pays per 1,000 views.</div>`;
   const soon=k=>{const np=nextPayout(opPay(k));return np&&np<=addDay(d,3)},man=OCAMPS().filter(k=>opPay(k).mode==='manual'),due=man.filter(soon),later=man.filter(k=>!soon(k));
   h+=`<h2>Manual release checks <span class="sub">every time, in order · payouts in the next 3 days${later.length?' (later: '+later.map(k=>ON(k)+(nextPayout(opPay(k))?' '+fmtD(nextPayout(opPay(k))):'')).join(', ')+')':''}</span></h2><div class="cards">${due.map(k=>{const np=nextPayout(opPay(k));return `<div class="card"><h3>${ON(k)} <span class="tag ${np===d?'blu':''}">${np?fmtD(np):'set a start date'}</span></h3>${[['m','Tracked and matured? (view window is often 14 days and restarts from the latest repost)'],['f','Fraud flags reviewed: pay it or leave it pending (a flag is a warning, not a hold; a rejection stays unpaid)'],['p','No platform-wide payout pause (ask in #devin-questions if unsure, retry once confirmed)'],['r','Released from the brand workspace (Ops POC on a launchpointhq.com email)']].map(([c,l])=>ock(`pay.${k}.ck.${np}.${c}`,l)).join('')}</div>`}).join('')||'<div class="empty">No manual payout in the next 3 days.</div>'}</div>`;
   h+=`<h2>Fraud flags <span class="sub">coach → CM → you. Your call: pay it or leave it pending</span></h2><div class="tw"><table><thead><tr><th>Flagged</th><th>Creator</th><th>Campaign</th><th>What the CM said</th><th>Decision</th><th></th></tr></thead><tbody>${F.map((f,i)=>`<tr><td>${fmtD(f.at)}</td><td>${esc(f.creator)}</td><td>${f.camp?ON(f.camp):''}</td><td>${esc(f.note||'')}</td><td>${osel(`fraud.${i}.decision`,[['','Decide…'],['pay','Pay it'],['pending','Leave pending']])}</td><td><button class="sm ghost" data-opdel="fraud:${f.id}">Remove</button></td></tr>`).join('')}<tr><td></td><td><input id="nf_creator" placeholder="Creator" style="width:150px"></td><td><select id="nf_camp">${OCAMPS().map(k=>`<option value="${k}">${ON(k)}</option>`).join('')}</select></td><td><input id="nf_note" placeholder="Why it was flagged"></td><td colspan="2"><button class="pri sm" data-opaddfraud="1">Add flag</button></td></tr></tbody></table></div>`;
@@ -2601,7 +2604,7 @@ function oPlaybook(){
   if(pr.length)h+=`<h2>Prompts that work</h2><div class="list">${pr.map((p,i)=>`<div class="item"><div class="av">${esc(p[0].slice(0,2))}</div><div><div class="ihead"><b>${esc(p[0])}</b>${p[2]?`<span class="tag">${esc(p[2])}</span>`:''}<span class="sp"></span><button class="sm" data-opcopytxt="${esc(p[1])}">Copy</button></div><div class="quote">${esc(p[1])}</div></div></div>`).join('')}</div><div class="hint" style="margin-top:6px">Operations Bot: cached only answers in under 5 seconds (data may be days old); live verify takes 30–60 seconds. One question per message; name the campaign, the person and the output you want (Slack message, CSV or table).</div>`;
   if(!q){
     h+=`<h2>Campaign Facts <span class="sub">one card per live campaign</span></h2><div class="bar"><div class="seg">${OCAMPS().map(k=>`<span class="${k===fk?'on':''}" data-opfacts="${k}">${ON(k)}</span>`).join('')}</div></div><div class="card">${FACTF.map(([f,l])=>`<div class="opfact"><span class="hint">${esc(l)}</span>${oin(`facts.${fk}.${f}`,'')}</div>`).join('')}<div class="hint" style="margin-top:6px">Signed agreement wins if the Contracts sheet or CRM disagree (flag CRM errors in #devin-questions). Live CPM, spend and views: ask Operations Bot or Devin. Pay structure: Campaign → Edit → Pay & publish → Pricing. ICP: the Client Intake Form.</div></div>`;
-    h+=`<h2>Key numbers</h2><div class="card opnums">${[['1h','client reply, 10 AM–10 PM ET, every day'],['10 AM ET','Ops POC meeting (10:10 Mon)'],['Wed 7 PM ET','Rich\'s coaching session (late = strike)'],['2 weeks','payouts, from campaign start'],['11 AM / 3 PM ET','daily release runs'],['14 days','maturation window (restarts on repost)'],['90%','budget auto-pause'],['≤5h','coach median reply (over = strike)'],['15h','longest any creator message may wait'],['125%','internal CPM red line'],['80% / 50%','scorecard green / red lines'],['90% · 80%','pay at 1 · 2 strikes'],['30 min','stuck in #devin-questions → DM Rich'],['10K / 7 days','viral alert']].map(([a,b])=>`<div><b>${a}</b><span>${b}</span></div>`).join('')}</div>`;
+    h+=`<h2>Key numbers</h2><div class="card opnums">${[['1h','client reply, 10 AM–10 PM ET, every day'],['10 AM ET','Ops POC meeting (10:10 Mon)'],['Wed 7 PM ET','Rich\'s coaching session (late = strike)'],['14th & 28th','CapCut · posts live at least 14 days'],['2 weeks','other start-date payout schedules'],['11 AM / 3 PM ET','daily release runs'],['14 days','maturation window (restarts on repost)'],['90%','budget auto-pause'],['≤5h','coach median reply (over = strike)'],['15h','longest any creator message may wait'],['125%','internal CPM red line'],['80% / 50%','scorecard green / red lines'],['90% · 80%','pay at 1 · 2 strikes'],['30 min','stuck in #devin-questions → DM Rich'],['10K / 7 days','viral alert']].map(([a,b])=>`<div><b>${a}</b><span>${b}</span></div>`).join('')}</div>`;
     h+=`<h2>Links</h2><div class="card">${LINKS.map(([l,u])=>`<a class="lk" style="display:inline-block;margin:0 14px 6px 0" href="${u}" target="_blank" rel="noopener">${esc(l)} ↗</a>`).join('')}</div>`;
     h+=`<h2>AI automation setup <span class="sub">${AISETUP.filter(([k])=>getP(OPS,'setup.ai.'+k)).length}/${AISETUP.length} · required by the Ops AI Automation Guide</span></h2><div class="card">${AISETUP.map(([k,l])=>ock('setup.ai.'+k,esc(l))).join('')}</div>`;
   }
@@ -2988,7 +2991,7 @@ document.addEventListener('click',async e=>{
     finally{t.disabled=false}
   }
   else if(d.cof){
-    COF=d.cof;render();
+    updateFilter({group:d.cof});
     if(d.seeInbox){
       const target=document.querySelector('#view [data-coachread]:not([data-visible-ids])');
       target?.scrollIntoView({block:'center'});target?.focus({preventScroll:true});
