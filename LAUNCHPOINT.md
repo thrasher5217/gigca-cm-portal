@@ -117,8 +117,10 @@ posts with an APP tag. Delegated connections require the owner's Autonomous
 permission for execution. The portal requests execution only after you confirm
 the reviewed reply and the live channel check passes. The portal never falls back to a Mini send on error.
 
-Choose **Draft in my voice** and pick a private Markdown guide once per page
-session. Keep the file outside the repository. A supported local browser model
+**Draft in my voice** uses the built-in style for creator and coach replies.
+For a temporary override, choose a private Markdown guide under **Settings →
+Connections**. Use **Use default** or reload to clear it. Keep private guides
+outside the repository. A supported local browser model
 can draft on-device. If local AI is unavailable, cloud drafting requires both
 `ANTHROPIC_API_KEY` and `DISCORD_DRAFT_MODEL` in Railway and a consent prompt
 before the guide and recent context go to the cloud. Pattern filters only

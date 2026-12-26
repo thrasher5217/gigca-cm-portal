@@ -136,6 +136,8 @@ function enhanceWorkspace(v,sub){
  child.hidden=index!==k;
  }
  $('#view .areaBar').insertAdjacentHTML('afterend','<div class="areaBar">'+labels.map((l,i)=>'<a href="#settings/'+encodeURIComponent(l)+'" '+(i===k?'aria-current="page"':'')+'>'+l+'</a>').join('')+'</div>');
+ if(k===5)$('#view .areaBar + .areaBar').insertAdjacentHTML('afterend',
+  '<section class="card"><h3>Discord draft voice</h3><p>'+(voiceGuide?'Using your custom guide in this tab.':'Using Ty’s built-in style for creator and coach replies.')+'</p><div class="actions"><button id="changeVoiceGuide">Choose a guide for this tab</button>'+(voiceGuide?'<button id="resetVoiceGuide">Use default</button>':'')+'</div></section>');
  if(k===2)$('#view').insertAdjacentHTML('beforeend',policyLog());
  if(k===3)$('#view').insertAdjacentHTML('beforeend',systemHealth());
  }

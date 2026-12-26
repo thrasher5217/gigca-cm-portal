@@ -15,7 +15,7 @@ async function replyRequest(path,body){
 let voiceGuide='';
 function chooseGuide(){
  return new Promise((resolve,reject)=>{
-  const d=pop('<h2>Choose your voice guide</h2><p>Choose your private Markdown file once per tab. The portal uses it only for drafts. It stays out of the public repository.</p><input type="file" accept=".md,.txt,text/plain,text/markdown" aria-label="Voice guide">');
+  const d=pop('<h2>Choose your voice guide</h2><p>This file replaces the built-in style for drafts in this tab. Reload to restore the default.</p><input type="file" accept=".md,.txt,text/plain,text/markdown" aria-label="Voice guide">');
   d.addEventListener('close',()=>reject(Error('Draft cancelled.')),{once:true});
   d.querySelector('input').onchange=async e=>{
    const file=e.target.files[0];
@@ -30,7 +30,7 @@ function chooseGuide(){
 }
 let cloudApproved=false;
 async function getVoiceDraft(target){
- const guide=voiceGuide||await chooseGuide();
+ const guide=voiceGuide||undefined;
  const availability=typeof globalThis.LanguageModel?.availability==='function'&&await LanguageModel.availability().catch(()=>null);
  const local=availability==='available'||availability==='downloading'||(availability==='downloadable'&&confirm('Download the browser’s on-device model for private drafts? This may take several minutes.'));
  if(!local&&!cloudApproved){
@@ -152,6 +152,11 @@ function followUp(r=activeGroup()?.at(-1)){
  };
 }
 document.addEventListener('click',e=>{
+ if(e.target.id==='changeVoiceGuide'){
+  chooseGuide().then(()=>{cloudApproved=false;render()}).catch(()=>{});
+  return;
+ }
+ if(e.target.id==='resetVoiceGuide'){voiceGuide='';cloudApproved=false;render();return}
  const draft=e.target.closest('[data-voice]');
  if(draft)proposeReply(draft);
  if(e.target.id==='followUp')followUp();
