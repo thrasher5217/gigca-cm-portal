@@ -113,7 +113,9 @@ Replies to incoming messages in Coaches and supported creator channels use
 Railway's direct Launchpoint connection. The account must have permission
 to read the selected channel and use the Discord send tool. The read-only
 pairing checks above cannot establish send permission. The linked account
-posts with an APP tag. The portal never falls back to a Mini send on error.
+posts with an APP tag. Delegated connections require the owner's Autonomous
+permission for execution. The portal requests execution only after you confirm
+the reviewed reply and the live channel check passes. The portal never falls back to a Mini send on error.
 
 Choose **Draft in my voice** and pick a private Markdown guide once per page
 session. Keep the file outside the repository. A supported local browser model

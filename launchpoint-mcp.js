@@ -227,6 +227,8 @@ module.exports.readReplyChannel=channelId=>{
 };
 module.exports.sendReviewedReply=({chatId,text,operationId,replyToMessageId,confirm_token})=>{
   if(!direct()||![chatId,replyToMessageId].every(x=>/^\d{17,20}$/.test(x)))throw Error('Invalid Discord target');
-  return request('internal_dashboard_send_message',{provider:'discord',chatId,text,operationId,replyToMessageId,
+  // Only called after the portal confirmation and fresh channel check.
+  // Delegated connections otherwise preview only. Preserve this on confirmation.
+  return request('internal_dashboard_send_message',{provider:'discord',chatId,text,operationId,replyToMessageId,execute:true,
     ...(confirm_token?{confirm_token}:{})});
 };
