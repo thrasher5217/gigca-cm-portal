@@ -7,6 +7,8 @@ const writes = () => !mini && enabled() && process.env.LAUNCHPOINT_MCP_WRITES ==
 const { oauthStore, endpoint } = require('./launchpoint-oauth');
 const { reads, discord } = require('./mini-bridge');
 let connection, oauth;
+const {feedReader,errorStatus,feeds}=require('./mcp-feed');
+const feedRead=feedReader();
 const direct = () => !!oauth?.active();
 function setupOAuth(dir, key) {
   if (mini && key && key.length >= 16) oauth = oauthStore(dir, key);
@@ -103,9 +105,9 @@ async function request(name, args) {
 function unpack(name, result) {
   let data;
   try { data = result.structuredContent ?? JSON.parse(result.content[0].text); }
-  catch { throw failure(name); }
+  catch { throw failure(name,errorStatus({message:result?.content?.[0]?.text})); }
   if (result.isError || !data || data.error || data.ok === false || data.success === false || data.partial || data.truncated)
-    throw failure(name, data?.error?.status ?? data?.status);
+    throw failure(name, errorStatus(data));
   return data;
 }
 function failure(name, code) {
@@ -143,6 +145,10 @@ async function call(name, args) {
       return mini.request(name,args);
     }
   }
+  if(feeds.has(name))return feedRead(name,async()=>{
+    if(name==='list_posts'&&!args.changed_since)await pacePosts();
+    return request(name,args);
+  });
   const readOnly = /^(list_|get_|preview_|internal_dashboard_(list_|get_))/.test(name);
   for (let attempt=0; ; attempt++) {
     if(name==='list_posts'&&!args.changed_since)await pacePosts();

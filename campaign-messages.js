@@ -55,14 +55,21 @@ function campaignMessages({ call, programs, active, batch=()=>false, answered=()
       const base=call('internal_dashboard_list_discord_activity',args).then(result=>{
         if(result.answerLimit&&args.limit>4)return call('internal_dashboard_list_discord_activity',{...args,limit:4});
         return result;
+      }).catch(error=>{
+        // Do not amplify a quota or access failure across the whole roster.
+        if([401,403,429].includes(error.status))throw error;
+        return {items:[]};
       });
       const tasks=group.map(({cid,id})=>{
         const task=(async()=>{
           try{
             const result=await base;
             const hits=result.items?.filter(x=>x.id===id);
-            if(result.answerLimit||hits?.length!==1||hits[0].state!=='available'||!hits[0].value)throw Error('Missing campaign');
-            await refresh(cid,id,{to,from,first:hits[0].value});
+            // A capped batch can omit one member. Retry only that campaign with
+            // the same time window, never advance on a gap.
+            const first=!result.answerLimit&&hits?.length===1&&hits[0].state==='available'&&hits[0].value;
+            if(first&&!first.answerLimit)await refresh(cid,id,{to,from,first});
+            else await refresh(cid,id,{to,from});
           }catch{failures.add(cid)}
           return !failures.has(cid);
         })();

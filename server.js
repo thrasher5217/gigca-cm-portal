@@ -898,11 +898,9 @@ if (lpMcp.enabled()) {
     messages.poll(undefined,until).catch(()=>console.error('Campaign message sync failed'));
   };
   const mentions=()=>{if(transport.direct()){syncClock.mentions=new Date().toISOString();personal.poll()}};
-  setTimeout(mentions,1000);
-  setInterval(mentions,60000);
+  setTimeout(()=>{mentions();setInterval(mentions,60000)},12000);
   const pollVideos=()=>{syncClock.video=new Date().toISOString();videos.poll()};
-  setTimeout(pollVideos, 1000);
-  setInterval(pollVideos, INTERVAL);
+  setTimeout(()=>{pollVideos();setInterval(pollVideos,INTERVAL)},22000);
   const staffTick=()=>{if(transport.direct())refreshStaff().catch(()=>console.error('Staff sync delayed'))};
   setTimeout(staffTick,30000);
   setInterval(staffTick,INTERVAL);
@@ -911,8 +909,7 @@ if (lpMcp.enabled()) {
     if(transport.direct()&&!coachesStatus.running&&!coachesStatus.problem)
       eod.step().catch(()=>console.error('Coach report history delayed'));
   },15000);
-  setTimeout(tick, 1000);
-  setInterval(tick, INTERVAL);
+  setTimeout(()=>{tick();setInterval(tick,INTERVAL)},1000);
 }
 const policy=require('./campaign-policy');
 function suspended(c,card){

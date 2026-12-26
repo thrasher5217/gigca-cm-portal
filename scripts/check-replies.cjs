@@ -12,8 +12,7 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
    await page.route('**/*',async r=>{
     const req=r.request(),u=new URL(req.url());
     if(u.origin!==origin)return r.abort();
-    if(u.pathname==='/api/ask')return r.fulfill({status:202,json:{id:'sample'}});
-    if(u.pathname==='/api/ask/sample')return r.fulfill({json:{answer:'sample draft'}});
+    if(u.pathname==='/api/discord-reply/draft')return r.fulfill({json:{answer:'sample draft'}});
     if(req.method()!=='GET'){writes.push(u.pathname);return r.fulfill({status:204})}
     if(u.pathname!=='/api/views/inbox')return r.continue();
     const data=await (await r.fetch()).json();
@@ -23,7 +22,10 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
     return r.fulfill({json:data});
    });
    await page.goto(origin+'/#inbox?show=Coaches');
+   await page.evaluate(()=>Object.defineProperty(globalThis,'LanguageModel',{value:undefined}));
+   page.once('dialog',d=>d.accept());
    await page.locator('[data-voice]').click();
+   await page.locator('input[aria-label="Voice guide"]').setInputFiles({name:'sample.md',mimeType:'text/markdown',buffer:Buffer.from('Use short sentences.')});
    await page.waitForFunction(()=>document.querySelector('.tri textarea')?.value==='sample draft');
    await page.evaluate(()=>render());
    assert.equal(await page.inputValue('.tri textarea'),'sample draft');

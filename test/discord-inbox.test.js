@@ -63,3 +63,28 @@ test('Coaches tracker suppressed in personal inbox, human format follow-up retai
   tracker.text+=' @Ty please review';
   await inbox.poll();assert.equal(inbox.view(state).discordInbox.items.length,1);
 });
+test('a capped batch retries the omitted campaign without dropping the others',async()=>{
+ const page=campaignId=>({campaignId,connected:true,guildId:guild,rows:[],nextOffset:null});
+ const calls=[];
+ const sync=campaignMessages({batch:()=>true,active:()=>true,programs:['a','b'].map(cid=>({cid,id:cid})),now:()=>time,call:async(name,args)=>{
+  calls.push(args);
+  if(args.campaignId)return page(args.campaignId);
+  return {items:[{id:'a',state:'available',value:page('a')}]};
+ }});
+ await sync.poll();
+ assert.equal(calls.length,2);assert.equal(calls[1].campaignId,'b');
+ assert.equal(calls[1].to,calls[0].to);
+ assert.deepEqual(sync.view({campaigns:['a','b'].map(id=>({id,lpId:id}))}).messageSync,{a:'ok',b:'ok'});
+});
+test('failed batch falls back to scoped reads except for access or rate limits',async()=>{
+ for(const status of [503,403,429]){
+  const ids=[];
+  const sync=campaignMessages({batch:()=>true,active:()=>true,programs:['a','b'].map(cid=>({cid,id:cid})),now:()=>time,call:async(name,args)=>{
+   if(args.campaignIds)throw Object.assign(Error(),{status});
+   ids.push(args.campaignId);
+   return {campaignId:args.campaignId,connected:true,guildId:guild,rows:[],nextOffset:null};
+  }});
+  await sync.poll();
+  assert.deepEqual(ids,status===503?['a','b']:[]);
+ }
+});
